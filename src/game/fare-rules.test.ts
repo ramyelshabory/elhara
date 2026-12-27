@@ -50,10 +50,10 @@ test("a cargo run pays more than a passenger fare of the same length", () => {
   const loads = dealCargo(4);
   assert.deepEqual([...loads.map((offer) => offer.meters)].sort((a, b) => a - b), [60, 120, 220]);
   assert.ok(loads.every((offer) => offer.haul));
-  assert.equal(cargoFare(120), 85);
+  assert.equal(cargoFare(120), 64);
   assert.ok(cargoFare(120) > baseFare(120));
   const paid = settleFare({ meters: 120, clock: 48, perk: "none", haul: true }, quiet, 1);
-  assert.equal(paid, 85);
+  assert.equal(paid, 64);
 });
 
 test("the rival races the far fare and cannot steal a customer the player has reached", () => {

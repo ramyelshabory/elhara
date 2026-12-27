@@ -34,6 +34,14 @@ for (const name of readdirSync(modelsDir)) {
   models[name] = readFileSync(join(modelsDir, name)).toString("base64");
 }
 
+const adsDir = join(root, "public", "ads");
+const ads = {};
+for (const name of readdirSync(adsDir)) {
+  const type = name.endsWith(".png") ? "image/png" : name.endsWith(".jpg") ? "image/jpeg" : "";
+  if (!type) continue;
+  ads[name] = `data:${type};base64,${readFileSync(join(adsDir, name)).toString("base64")}`;
+}
+
 const css = readFileSync(join(root, "src/styles.css"), "utf8");
 const gameCss = css.slice(css.indexOf(".game-root"));
 const style =
@@ -54,6 +62,7 @@ const html = `<!DOCTYPE html>
 <div id="game" class="game-root"></div>
 <script>
 window.HARA_MODELS=${JSON.stringify(models)};
+window.HARA_ADS=${JSON.stringify(ads)};
 const rawFetch=window.fetch.bind(window);
 window.fetch=function(input,init){
   const url=typeof input==="string"?input:input&&input.url?input.url:"";

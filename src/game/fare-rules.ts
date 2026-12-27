@@ -56,9 +56,9 @@ export function dealOffers(seed: number): Offer[] {
 }
 
 export function cargoFare(meters: number) {
-  if (meters <= 60) return 40;
-  if (meters <= 120) return 85;
-  return 140;
+  if (meters <= 60) return 22;
+  if (meters <= 120) return 64;
+  return 102;
 }
 
 export const CARGO: Rider[] = [

@@ -13,9 +13,16 @@ export function bestStorageKey(trackId: string, laps: number, variantId: string)
 
 /** Rivals pace the player's car, so a clean driver can win on every shape. */
 export function rivalCruise(playerMax: number, level: AiLevel, index: number) {
-  const factor = level === "easy" ? 0.74 : level === "hard" ? 0.93 : 0.86;
+  const factor = level === "easy" ? 0.78 : level === "hard" ? 0.99 : 0.91;
   const spread = 0.97 + (index % 5) * 0.008;
   return playerMax * factor * spread;
+}
+
+/** Rivals left behind push harder, so the race stays close. `behind` is in meters. */
+export function chaseBoost(behind: number, level: AiLevel) {
+  if (behind < 6) return 1;
+  const most = level === "easy" ? 0.02 : level === "hard" ? 0.09 : 0.05;
+  return 1 + Math.min(most, (behind - 6) * 0.004);
 }
 
 export type Persona = {

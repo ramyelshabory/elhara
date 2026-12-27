@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { previewPathPrefix } from "../lib/preview-path-prefix";
-import { bestStorageKey, nitroTop, personaAt, racePlace, rivalCruise, type Persona } from "./race-rules";
+import { bestStorageKey, nitroTop, personaAt, racePlace, chaseBoost, rivalCruise, type Persona } from "./race-rules";
 import { crossedStage, stageFor, TUK_LADDER } from "./garage";
-import { driveFactor, fuelCost, fuelUse, repairCost, stageReward, wearUse } from "./service";
+import { driveFactor, fuelCost, jobPace, fuelUse, repairCost, stageReward, wearUse } from "./service";
 import { bumpCombo, breakCombo } from "./combo";
 import { baseFare, canSteal, cargoFare, closePassPay, dealCargo, dealOffers, farthestIndex, grantShift, isFastDrop, perkMark, settleFare, SHIFT_MAX, SHIFT_START, trafficForStage, type Offer } from "./fare-rules";
-import { quoteSupply, stationMarks } from "./pits";
+import { BAY_OFFSETS, nextBay, onServiceBay, quoteSupply, stationMarks } from "./pits";
+import { boxGap, boxPush, loopGap } from "./traffic-rules";
+import { mergeStatic } from "./merge-static";
 import { shiftStars, starText } from "./stars";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import { buildHaraKit, type StreetBox } from "./street-kit";
@@ -343,6 +345,7 @@ const SIGNS = ["بقالة", "قهوة", "مخبز", "حلاق", "عطارة", "
 
 declare global {
   interface Window {
+    HARA_ADS?: Record<string, string>;
     __controlsTest?: {
       getYaw: () => number;
       getSpeed: () => number;
@@ -845,7 +848,9 @@ export function mountRace(host: HTMLElement) {
       adImages[index] = img;
       paintAdCanvas(index);
     };
-    img.src = ad.src;
+    const file = ad.src.split("/").pop() ?? "";
+    const prefix = previewPathPrefix(window.location.hostname, window.location.pathname) ?? "";
+    img.src = window.HARA_ADS?.[file] ?? `${prefix}${ad.src}`;
   });
 
   function sticker(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -1571,38 +1576,92 @@ export function mountRace(host: HTMLElement) {
   disposables.push(envMaps.day, envMaps.sunset, envMaps.night);
 
   function makeAsphaltMap() {
+    const size = quality === "low" ? 512 : 1024;
     const board = document.createElement("canvas");
-    board.width = 256;
-    board.height = 256;
+    board.width = size;
+    board.height = size;
     const ctx = board.getContext("2d");
     if (!ctx) return null;
-    ctx.fillStyle = "#0c0d10";
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 2600; i++) {
-      const shade = 8 + Math.random() * 28;
-      ctx.fillStyle = `rgba(${shade},${shade},${shade + 2},${0.25 + Math.random() * 0.45})`;
-      ctx.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2.4, 1 + Math.random() * 2.4);
+    const rnd = mulberry32(7);
+    const px = size / 1024;
+    ctx.fillStyle = "#5b5c5e";
+    ctx.fillRect(0, 0, size, size);
+    // Worn wheel tracks and dusty edges run along the road.
+    const wear = ctx.createLinearGradient(0, 0, size, 0);
+    wear.addColorStop(0, "rgba(196,168,120,0.5)");
+    wear.addColorStop(0.07, "rgba(150,132,104,0.12)");
+    wear.addColorStop(0.24, "rgba(34,35,38,0.26)");
+    wear.addColorStop(0.36, "rgba(110,110,112,0.08)");
+    wear.addColorStop(0.5, "rgba(120,120,122,0.1)");
+    wear.addColorStop(0.64, "rgba(110,110,112,0.08)");
+    wear.addColorStop(0.76, "rgba(34,35,38,0.26)");
+    wear.addColorStop(0.93, "rgba(150,132,104,0.12)");
+    wear.addColorStop(1, "rgba(196,168,120,0.5)");
+    ctx.fillStyle = wear;
+    ctx.fillRect(0, 0, size, size);
+    // Repair patches.
+    for (let i = 0; i < 6; i++) {
+      const w = (90 + rnd() * 150) * px;
+      const h = (70 + rnd() * 170) * px;
+      const x = rnd() * (size - w);
+      const y = rnd() * (size - h);
+      ctx.fillStyle = i % 2 ? "rgba(48,49,52,0.55)" : "rgba(122,121,118,0.32)";
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "rgba(28,28,30,0.5)";
+      ctx.lineWidth = 3 * px;
+      ctx.strokeRect(x, y, w, h);
     }
-    ctx.strokeStyle = "rgba(20,22,26,0.35)";
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 14; i++) {
+    // Gravel grain.
+    const grains = quality === "low" ? 9000 : 26000;
+    for (let i = 0; i < grains; i++) {
+      const shade = rnd() < 0.55 ? 40 + rnd() * 40 : 120 + rnd() * 60;
+      ctx.fillStyle = `rgba(${shade},${shade},${shade - 2},${0.18 + rnd() * 0.3})`;
+      const dot = (1 + rnd() * 2.2) * px;
+      ctx.fillRect(rnd() * size, rnd() * size, dot, dot);
+    }
+    // Cracks.
+    ctx.strokeStyle = "rgba(24,24,26,0.72)";
+    for (let i = 0; i < 9; i++) {
+      let x = rnd() * size;
+      let y = rnd() * size;
+      let turn = rnd() * Math.PI * 2;
+      ctx.lineWidth = (1.4 + rnd() * 2) * px;
       ctx.beginPath();
-      ctx.moveTo(Math.random() * 256, Math.random() * 256);
-      ctx.lineTo(Math.random() * 256, Math.random() * 256);
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 12; k++) {
+        turn += (rnd() - 0.5) * 1.3;
+        x += Math.cos(turn) * 26 * px;
+        y += Math.sin(turn) * 26 * px;
+        ctx.lineTo(x, y);
+      }
       ctx.stroke();
+    }
+    // Oil stains.
+    for (let i = 0; i < 5; i++) {
+      const x = (0.2 + rnd() * 0.6) * size;
+      const y = (0.1 + rnd() * 0.8) * size;
+      const radius = (18 + rnd() * 34) * px;
+      const oil = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      oil.addColorStop(0, "rgba(22,22,24,0.5)");
+      oil.addColorStop(1, "rgba(22,22,24,0)");
+      ctx.fillStyle = oil;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
     const tex = new THREE.CanvasTexture(board);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
+    tex.anisotropy = 8;
     disposables.push(tex);
     return tex;
   }
   const asphaltMap = makeAsphaltMap();
-  const roadMat = new THREE.MeshBasicMaterial({
+  const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltMap ?? undefined,
-    color: 0xffffff,
+    color: 0xa8a8aa,
+    roughness: 0.96,
+    metalness: 0,
+    envMapIntensity: 0.35,
   });
   const sidewalkMat = new THREE.MeshStandardMaterial({
     color: 0xe6d8c6,
@@ -1614,7 +1673,7 @@ export function mountRace(host: HTMLElement) {
     roughness: 1,
     metalness: 0,
   });
-  const lineMat = new THREE.MeshBasicMaterial({ color: 0xf7f8fa });
+  const lineMat = new THREE.MeshStandardMaterial({ color: 0xd8d3c4, roughness: 0.9, metalness: 0, envMapIntensity: 0.4 });
   disposables.push(roadMat, sidewalkMat, groundMat, lineMat);
 
   let skyCtx: CanvasRenderingContext2D | null = null;
@@ -1871,7 +1930,7 @@ export function mountRace(host: HTMLElement) {
       geo.computeVertexNormals();
       disposables.push(geo);
       const mesh = new THREE.Mesh(geo, lineMat);
-      mesh.receiveShadow = false;
+      mesh.receiveShadow = true;
       city.add(mesh);
     }
     edgeLine(ROAD_HALF - 0.32, 0.28, 0.09, 0xffffff);
@@ -2301,7 +2360,9 @@ export function mountRace(host: HTMLElement) {
     disposables.push(foulMat);
     for (let s = 30; s < COURSE.length - 18; s += 56) {
       for (const sideSign of [-1, 1] as const) {
-        const point = sampleAt(s + (sideSign > 0 ? 18 : 0));
+        const cartS = s + (sideSign > 0 ? 18 : 0);
+        if (sideSign > 0 && onServiceBay(cartS, COURSE.length)) continue;
+        const point = sampleAt(cartS);
         const side = sideSign * (ROAD_HALF - 1.2);
         const group = new THREE.Group();
         const cart = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 1.85), mat(0x2f6b3a, 0.7));
@@ -2342,6 +2403,8 @@ export function mountRace(host: HTMLElement) {
         });
       }
     }
+
+    mergeStatic(city, [...motes, ...hazards.filter((hazard) => hazard.kind !== "foul").map((hazard) => hazard.mesh)]);
 
     cityOwned = disposables.splice(cityMark);
     applyAtmosphere();
@@ -2472,7 +2535,20 @@ export function mountRace(host: HTMLElement) {
 
   const rivals: Actor[] = [];
   let player: Actor | null = null;
-  type TrafficCar = { root: THREE.Object3D; wheels: Wheel[]; along: number; lane: number; speed: number; closeCd: number };
+  type TrafficCar = {
+    root: THREE.Object3D;
+    wheels: Wheel[];
+    along: number;
+    lane: number;
+    home: number;
+    speed: number;
+    cruise: number;
+    halfLong: number;
+    halfWide: number;
+    closeCd: number;
+    hitCd: number;
+    brushed: boolean;
+  };
   const traffic: TrafficCar[] = [];
   let poacher: Actor | null = null;
   let poachIndex = 0;
@@ -2526,6 +2602,7 @@ export function mountRace(host: HTMLElement) {
 
   function spawnActor(variant: Variant, who: RiderId, x: number, z: number, cruise: number): Actor {
     const built = buildVehicle(variant.family, who, variant);
+    for (const wheel of built.wheels) mergeStatic(wheel.pivot, [], true);
     scene.add(built.root);
     return {
       kind: variant.family,
@@ -2982,7 +3059,7 @@ export function mountRace(host: HTMLElement) {
   const dropPad = makeBeacon();
   const shopPad = makeBeacon();
   const gasPad = makeBeacon();
-  const taxiArrow = new THREE.Mesh(new THREE.ConeGeometry(0.7, 2.1, 4), new THREE.MeshBasicMaterial({ color: 0xf2c14e }));
+  const taxiArrow = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.95, 4), new THREE.MeshBasicMaterial({ color: 0xf2c14e }));
   taxiArrow.visible = false;
   scene.add(taxiArrow);
   const customer = new THREE.Group();
@@ -3020,12 +3097,12 @@ export function mountRace(host: HTMLElement) {
     board.height = 256;
     const signMap = new THREE.CanvasTexture(board);
     const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: signMap, transparent: true, depthWrite: false }));
-    sign.position.set(0, 3.55, 0);
-    sign.scale.set(8.6, 4.3, 1);
+    sign.position.set(0, 2.5, 0);
+    sign.scale.set(3.2, 1.6, 1);
     group.add(body, head, arm, crate, sign);
     group.visible = false;
     scene.add(group);
-    return { pad, group, body, head, arm, crate, board, signMap, label: "" };
+    return { pad, group, body, head, arm, crate, board, signMap, sign, label: "" };
   }
   const stands = [makeStand(), makeStand(), makeStand()];
   const arrowDir = new THREE.Vector3();
@@ -3139,6 +3216,7 @@ export function mountRace(host: HTMLElement) {
   let pitPads: PitPad[] = [];
   let pitRoot: THREE.Group | null = null;
   const servicePoint = new THREE.Vector3();
+  let serviceS = 0;
   let pitLatch = "";
   let fuelWarned = false;
   const pitSignMats = new Map<string, THREE.SpriteMaterial>();
@@ -3166,8 +3244,19 @@ export function mountRace(host: HTMLElement) {
       pitSignMats.set(text, material);
     }
     const sprite = new THREE.Sprite(material);
-    sprite.scale.set(4.6, 2.3, 1);
+    sprite.scale.set(2.6, 1.3, 1);
     return sprite;
+  }
+
+  const pitRings = new Map<number, THREE.MeshBasicMaterial>();
+  function pitRing(color: number) {
+    let material = pitRings.get(color);
+    if (!material) {
+      material = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, depthWrite: false });
+      disposables.push(material);
+      pitRings.set(color, material);
+    }
+    return material;
   }
 
   function clearStations() {
@@ -3189,9 +3278,9 @@ export function mountRace(host: HTMLElement) {
     pitRoot = new THREE.Group();
     scene.add(pitRoot);
     const bays = [
-      { kind: "gas" as const, title: "بنزينة", color: 0x2f6b3a, ink: "#b7e3c0", at: 0 },
-      { kind: "market" as const, title: "سوبر", color: 0x1d4e89, ink: "#f2c14e", at: 8 },
-      { kind: "fix" as const, title: "صيانة", color: 0xc45512, ink: "#f7f1e6", at: 16 },
+      { kind: "gas" as const, title: "بنزينة", color: 0x2f6b3a, ink: "#b7e3c0", at: BAY_OFFSETS[0] },
+      { kind: "market" as const, title: "سوبر", color: 0x1d4e89, ink: "#f2c14e", at: BAY_OFFSETS[1] },
+      { kind: "fix" as const, title: "صيانة", color: 0xc45512, ink: "#f7f1e6", at: BAY_OFFSETS[2] },
     ];
     for (const mark of stationMarks(COURSE.length)) {
       for (const bay of bays) {
@@ -3203,7 +3292,7 @@ export function mountRace(host: HTMLElement) {
         const oz = point.rz * (shedSide - padSide);
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(1.05, 1.55, 24),
-          new THREE.MeshBasicMaterial({ color: bay.color, side: THREE.DoubleSide, depthWrite: false }),
+          pitRing(bay.color),
         );
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.08;
@@ -3282,6 +3371,7 @@ export function mountRace(host: HTMLElement) {
         pitPads.push({ kind: bay.kind, s: mark + bay.at, x: group.position.x, z: group.position.z });
       }
     }
+    mergeStatic(pitRoot);
   }
 
   function closestPit(kind?: PitPad["kind"]) {
@@ -3360,9 +3450,13 @@ export function mountRace(host: HTMLElement) {
 
   function showService(kind: "shop" | "gas") {
     taxiStep = kind;
-    const found = closestPit(kind === "shop" ? "fix" : "gas");
-    if (found) servicePoint.set(found.pad.x, 0, found.pad.z);
-    else if (player) servicePoint.set(player.x, 0, player.z);
+    const want = kind === "shop" ? "fix" : "gas";
+    const bays = pitPads.filter((pad) => pad.kind === want);
+    const next = bays[nextBay(player?.along ?? 0, bays.map((pad) => pad.s), COURSE.length)];
+    if (next) {
+      servicePoint.set(next.x, 0, next.z);
+      serviceS = next.s;
+    } else if (player) servicePoint.set(player.x, 0, player.z);
     pickPad.visible = false;
     dropPad.visible = false;
     customer.visible = false;
@@ -3508,7 +3602,7 @@ export function mountRace(host: HTMLElement) {
     if (arrowDir.lengthSq() < 0.04) return;
     arrowDir.normalize();
     taxiArrow.visible = true;
-    taxiArrow.position.set(player.x, 4.4 + Math.sin(raceTime * 6) * 0.2, player.z);
+    taxiArrow.position.set(player.x, 2.95 + Math.sin(raceTime * 6) * 0.12, player.z);
     taxiArrow.quaternion.setFromUnitVectors(arrowUp, arrowDir);
   }
 
@@ -3519,6 +3613,8 @@ export function mountRace(host: HTMLElement) {
       const id = TRAFFIC_IDS[traffic.length % TRAFFIC_IDS.length]!;
       const kit = variantById(id);
       const built = buildVehicle(kit.family, "boy", kit);
+      for (const wheel of built.wheels) mergeStatic(wheel.pivot, [], true);
+      mergeStatic(built.root, built.wheels.map((wheel) => wheel.pivot), true);
       scene.add(built.root);
       const lane = (traffic.length % 3 - 1) * Math.min(1.7, Math.max(0.8, ROAD_HALF * 0.35));
       const along = player.along + 26 + traffic.length * 18;
@@ -3530,8 +3626,14 @@ export function mountRace(host: HTMLElement) {
         wheels: built.wheels,
         along,
         lane,
+        home: lane,
         speed: 3.4 + (traffic.length % 5) * 1.15,
+        cruise: 3.4 + (traffic.length % 5) * 1.15,
+        halfLong: kit.family === "car" ? 1.55 : 0.9,
+        halfWide: kit.family === "car" ? 0.72 : 0.36,
         closeCd: 0,
+        hitCd: 0,
+        brushed: false,
       });
     }
   }
@@ -3539,17 +3641,80 @@ export function mountRace(host: HTMLElement) {
   function updateTraffic(dt: number) {
     if (!player || playMode !== "taxi") return;
     ensureTraffic();
+    const me = player;
+    const meLong = me.kind === "car" ? 1.55 : me.kind === "tuktuk" ? 1.05 : 0.9;
+    const meWide = me.kind === "car" ? 0.72 : me.kind === "tuktuk" ? 0.58 : 0.4;
     for (const car of traffic) {
       car.closeCd = Math.max(0, car.closeCd - dt);
+      car.hitCd = Math.max(0, car.hitCd - dt);
+      const reachLong = car.halfLong + meLong;
+      const reachWide = car.halfWide + meWide;
+      const mySide = nearestCourse(me.x, me.z, me.along).side;
+
+      // Keep a gap to whoever is ahead in the same lane.
+      let pace = car.cruise;
+      let lane = car.home;
+      for (const other of traffic) {
+        if (other === car) continue;
+        const ahead = other.along - car.along;
+        if (ahead > 0 && ahead < 6 && Math.abs(other.lane - car.lane) < 1.2) pace = Math.min(pace, other.speed * 0.9);
+      }
+      const toMe = me.along - car.along;
+      if (toMe > 0 && toMe < reachLong + 5 && Math.abs(mySide - car.lane) < reachWide + 0.2) {
+        pace = Math.min(pace, Math.max(0, me.speed));
+        lane = mySide > 0 ? mySide - reachWide - 0.6 : mySide + reachWide + 0.6;
+      }
+      const edge = ROAD_HALF - 1;
+      car.lane += clamp(clamp(lane, -edge, edge) - car.lane, -1.4 * dt, 1.4 * dt);
+      car.speed = THREE.MathUtils.damp(car.speed, pace, 4, dt);
       car.along += car.speed * dt;
-      if (player.along - car.along > 28) car.along = player.along + 22 + Math.random() * 36;
+      if (me.along - car.along > 28) {
+        const front = traffic.reduce((far, other) => Math.max(far, other.along), me.along + 14);
+        car.along = Math.min(front, me.along + 90) + 9 + Math.random() * 14;
+        car.lane = car.home;
+        car.speed = car.cruise;
+        car.brushed = false;
+      }
+
       const point = sampleAt(car.along);
-      car.root.position.set(point.x + point.rx * car.lane, 0, point.z + point.rz * car.lane);
+      const x = point.x + point.rx * car.lane;
+      const z = point.z + point.rz * car.lane;
+      car.root.position.set(x, 0, z);
       car.root.rotation.y = point.yaw;
       for (const wheel of car.wheels) wheel.pivot.rotation.x += (car.speed * dt) / Math.max(0.18, wheel.radius);
-      const pay = closePassPay(Math.hypot(player.x - car.root.position.x, player.z - car.root.position.z), Math.abs(player.speed));
-      if (pay > 0 && car.closeCd <= 0) {
+
+      const fx = -Math.sin(point.yaw);
+      const fz = -Math.cos(point.yaw);
+      const long = (me.x - x) * fx + (me.z - z) * fz;
+      const side = (me.x - x) * point.rx + (me.z - z) * point.rz;
+      const push = boxPush(long, side, reachLong, reachWide);
+      if (push) {
+        me.x += fx * push.along + point.rx * push.side;
+        me.z += fz * push.along + point.rz * push.side;
+        car.brushed = false;
         car.closeCd = 2.4;
+        const closing = me.speed - car.speed;
+        if (push.along < 0) me.speed = Math.min(me.speed, car.speed * 0.7);
+        else if (push.side !== 0) me.speed *= 1 - Math.min(0.5, 1.6 * dt);
+        if (car.hitCd <= 0 && (closing > 1.2 || push.side !== 0)) {
+          car.hitCd = 1.4;
+          if (push.side !== 0) me.speed *= 0.82;
+          scratch(6);
+          shake = Math.max(shake, 0.32);
+          thud();
+          shout("خبطت العربية!", 0.7);
+        }
+        continue;
+      }
+
+      // Money only for a clean pass, paid once the car is behind.
+      if (car.closeCd <= 0 && closePassPay(boxGap(long, side, reachLong, reachWide), me.speed) > 0 && Math.abs(long) < reachLong) {
+        car.brushed = true;
+      }
+      if (car.brushed && long > reachLong + 0.4) {
+        car.brushed = false;
+        car.closeCd = 2.4;
+        const pay = closePassPay(0, Math.max(me.speed, 9.1));
         wallet += pay;
         earned += pay;
         taxiMoney += pay;
@@ -3669,6 +3834,10 @@ export function mountRace(host: HTMLElement) {
         const offer = lives[index];
         if (!stand || !offer || !stand.group.visible) continue;
         const gap = Math.hypot(me.x - stand.group.position.x, me.z - stand.group.position.z);
+        // Grows with distance so it reads from 40 m and never fills the screen up close.
+        const wide = clamp(gap * 0.16, 1.9, 6.4);
+        stand.sign.scale.set(wide, wide / 2, 1);
+        stand.sign.position.y = 1.75 + wide * 0.27;
         if (gap < nearestGap) {
           nearestGap = gap;
           nearestOffer = offer;
@@ -3686,12 +3855,13 @@ export function mountRace(host: HTMLElement) {
       if (nearestOffer && nearestGap < 2.8 && Math.abs(me.speed) < 7) board(nearestOffer);
       return;
     }
+    if ((taxiStep === "shop" || taxiStep === "gas") && loopGap(player.along, serviceS, COURSE.length) < -14) showService(taxiStep);
     const target = taxiStep === "shop" || taxiStep === "gas" ? servicePoint : dropPad.position;
     arrowDir.set(target.x - player.x, 0, target.z - player.z);
     if (arrowDir.lengthSq() > 0.04) {
       arrowDir.normalize();
       taxiArrow.visible = true;
-      taxiArrow.position.set(player.x, 4.4 + Math.sin(raceTime * 6) * 0.2, player.z);
+      taxiArrow.position.set(player.x, 2.95 + Math.sin(raceTime * 6) * 0.12, player.z);
       taxiArrow.quaternion.setFromUnitVectors(arrowUp, arrowDir);
     }
     const gap = Math.hypot(player.x - target.x, player.z - target.z);
@@ -4067,7 +4237,7 @@ export function mountRace(host: HTMLElement) {
     }
     player.speed = clamp(player.speed, -4.2, nitroTop(stats.max, boosting));
     if (playMode === "taxi") {
-      const pace = driveFactor(fuel, condition);
+      const pace = driveFactor(fuel, condition) * jobPace(job, taxiStep === "drop");
       player.speed = clamp(player.speed, -4.2 * pace, nitroTop(stats.max, boosting) * pace);
     }
 
@@ -4128,7 +4298,7 @@ export function mountRace(host: HTMLElement) {
       const offLane = Math.abs(here.side - laneAim);
       const aimX = look.x + look.rx * laneAim - rival.x;
       const aimZ = look.z + look.rz * laneAim - rival.z;
-      let desired = offLane > 1.1 ? here.yaw : Math.atan2(-aimX, -aimZ);
+      const desired = offLane > 1.1 ? here.yaw : Math.atan2(-aimX, -aimZ);
       let dy = desired - rival.yaw;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
@@ -4141,7 +4311,7 @@ export function mountRace(host: HTMLElement) {
         if (gap > 0.4 && gap < 7 && Math.abs(other.x - rival.x) + Math.abs(other.z - rival.z) < 4.2) block = persona.block;
       }
       const burst = Math.sin(raceTime * 0.8 + rival.phase) > 0.82 ? persona.burst : 1;
-      rival.speed = THREE.MathUtils.damp(rival.speed, rival.cruise * block * burst, 1.3, dt);
+      rival.speed = THREE.MathUtils.damp(rival.speed, rival.cruise * block * burst * chaseBoost(player.along - rival.along, aiLevel), 1.3, dt);
       const rfx = -Math.sin(rival.yaw);
       const rfz = -Math.cos(rival.yaw);
       rival.x += rfx * rival.speed * dt;
@@ -4315,6 +4485,7 @@ export function mountRace(host: HTMLElement) {
     speedEl.textContent = String(Math.round(Math.abs(me.speed) * 3.6));
     const showGears = me.kind === "car" && (phase === "race" || phase === "grid");
     gearBox.classList.toggle("is-hidden", !showGears);
+    hud.classList.toggle("has-gears", showGears && gearbox === "manual");
     gearBox.classList.toggle("is-auto", gearbox !== "manual");
     if (showGears) gearEl.textContent = `${gearbox === "manual" ? "م" : "أ"}${gear}`;
     trackEl.textContent = TRACKS[Math.floor(raceTime / 7) % TRACKS.length]!;
@@ -4322,15 +4493,16 @@ export function mountRace(host: HTMLElement) {
     streak.style.opacity = String(clamp((Math.abs(me.speed) - 7) / 12, 0, 0.55));
     drawRadar(me);
 
-    const dist = 3.05 + Math.min(0.7, Math.abs(me.speed) * 0.035);
-    const shoulder = 0.42;
-    camDesired.set(me.x - fx * dist + rx * shoulder, 1.28, me.z - fz * dist + rz * shoulder);
-    camera.position.lerp(camDesired, 1 - Math.exp(-3.2 * dt));
-    look.set(me.x + fx * 4.2, 0.78, me.z + fz * 4.2);
+    const tall = camera.aspect < 0.8;
+    const dist = (me.kind === "car" ? 5.6 : 4.7) + (tall ? 0.9 : 0) + Math.min(1.1, Math.abs(me.speed) * 0.06);
+    const shoulder = 0.35;
+    camDesired.set(me.x - fx * dist + rx * shoulder, tall ? 2.75 : 2.3, me.z - fz * dist + rz * shoulder);
+    camera.position.lerp(camDesired, 1 - Math.exp(-4.2 * dt));
+    look.set(me.x + fx * 6.5, tall ? 0.95 : 0.85, me.z + fz * 6.5);
     const roll = -steer * 0.09 * speedFactor;
     camera.up.set(Math.sin(roll), Math.cos(roll), 0);
     camera.lookAt(look);
-    const targetFov = 48 + Math.min(8, Math.abs(me.speed) * 0.4);
+    const targetFov = (tall ? 60 : 54) + Math.min(9, Math.abs(me.speed) * 0.5);
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-2.5 * dt));
     camera.updateProjectionMatrix();
     if (shake > 0) {
@@ -4682,7 +4854,7 @@ export function mountRace(host: HTMLElement) {
     },
   };
 
-  (window as unknown as { __taxiSim?: Record<string, unknown> }).__taxiSim = {
+  if (import.meta.env.DEV) (window as unknown as { __taxiSim?: Record<string, unknown> }).__taxiSim = {
     snapshot: () => ({
       phase,
       mode: playMode,
