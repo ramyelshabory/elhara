@@ -5,9 +5,10 @@ import { bestStorageKey, nitroTop, personaAt, racePlace, rivalCruise, type Perso
 import { crossedStage, stageFor, TUK_LADDER } from "./garage";
 import { driveFactor, fuelCost, fuelUse, repairCost, stageReward, wearUse } from "./service";
 import { bumpCombo, breakCombo } from "./combo";
-import { baseFare, cargoFare, closePassPay, dealCargo, dealOffers, grantShift, isFastDrop, perkMark, settleFare, SHIFT_MAX, SHIFT_START, trafficForStage, type Offer } from "./fare-rules";
+import { baseFare, canSteal, cargoFare, closePassPay, dealCargo, dealOffers, farthestIndex, grantShift, isFastDrop, perkMark, settleFare, SHIFT_MAX, SHIFT_START, trafficForStage, type Offer } from "./fare-rules";
 import { quoteSupply, stationMarks } from "./pits";
 import { shiftStars, starText } from "./stars";
+import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import { buildHaraKit, type StreetBox } from "./street-kit";
 
 export type VehicleId = "tuktuk" | "bicycle" | "scooter" | "car" | "moto";
@@ -402,6 +403,11 @@ export function mountRace(host: HTMLElement) {
     "<div class='cluster steer'>" +
     "<button type='button' data-act='left' aria-label='يسار'>◀</button>" +
     "<button type='button' data-act='right' aria-label='يمين'>▶</button>" +
+    "</div>" +
+    "<div class='gears is-hidden'>" +
+    "<button type='button' data-act='gear-down' aria-label='غيار أنزل'>−</button>" +
+    "<b data-k='gear'>أ١</b>" +
+    "<button type='button' data-act='gear-up' aria-label='غيار أطلع'>+</button>" +
     "</div>";
 
   const menu = document.createElement("div");
@@ -453,6 +459,13 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice' data-vehicle='scooter'><i class='swatch scoot'></i><b>سكوتر</b><small>أبيض ووردي</small></button>" +
     "<button type='button' class='choice' data-vehicle='car'><i class='swatch car'></i><b>عربية</b><small>سريعة وثقيلة</small></button>" +
     "<button type='button' class='choice' data-vehicle='moto'><i class='swatch trike'></i><b>تروسيكل</b><small>عجلة قدام واتنين ورا</small></button>" +
+    "</div>" +
+    "<div id='gearbox' class='is-hidden'>" +
+    "<p class='label'>ناقل العربية</p>" +
+    "<div class='choices rules'>" +
+    "<button type='button' class='choice selected' data-box='auto'><b>أوتوماتيك</b><small>الغيار لوحده</small></button>" +
+    "<button type='button' class='choice' data-box='manual'><b>مانيوال</b><small>أنت اللي تغيّر</small></button>" +
+    "</div>" +
     "</div>" +
     "<p class='label'>الشكل والسرعة</p>" +
     "<div class='choices variants' id='variants'></div>" +
@@ -537,6 +550,8 @@ export function mountRace(host: HTMLElement) {
   const bodyLabel = hud.querySelector<HTMLElement>("[data-k='body-label']")!;
   const shiftEl = hud.querySelector<HTMLElement>("[data-k='shift']")!;
   const comboEl = hud.querySelector<HTMLElement>("[data-k='combo']")!;
+  const gearEl = touch.querySelector<HTMLElement>("[data-k='gear']")!;
+  const gearBox = touch.querySelector<HTMLElement>(".gears")!;
   const speedEl = hud.querySelector<HTMLElement>("[data-k='speed']")!;
   const nitroFill = hud.querySelector<HTMLElement>("[data-k='nitro']")!;
   const trackEl = hud.querySelector<HTMLElement>("[data-k='track']")!;
@@ -561,6 +576,8 @@ export function mountRace(host: HTMLElement) {
   let aiLevel: "easy" | "normal" | "hard" = "normal";
   let playMode: "race" | "taxi" = "race";
   let job: "tuk" | "car" | "cargo" = "tuk";
+  let gearbox: "auto" | "manual" = "auto";
+  let gear = 1;
   let taxiClock = 0;
   let shiftLeft = SHIFT_START;
   let shiftElapsed = 0;
@@ -769,51 +786,67 @@ export function mountRace(host: HTMLElement) {
   }
 
   const ADS = [
-    { brand: "كولا الحارة", line: "البردة دي ليك", bg: "#c0392b", fg: "#fff6ee", accent: "#f2c14e" },
-    { brand: "موبايل مصر", line: "شبكة أسرع في الشارع", bg: "#1d4e89", fg: "#f4f8ff", accent: "#7ec8e3" },
-    { brand: "بيتزا الشارع", line: "توصيل لحد الرصيف", bg: "#e07a32", fg: "#fff8ef", accent: "#ffe08a" },
-    { brand: "بنك النيل", line: "حسابك في جيبك", bg: "#123524", fg: "#f3fff6", accent: "#d4af37" },
-    { brand: "سباق بلس", line: "طاقة قبل اللفة", bg: "#6b3f8c", fg: "#faf4ff", accent: "#f2c14e" },
-    { brand: "عطر ياسمين", line: "ريحة الحارة", bg: "#8c2f55", fg: "#fff5f8", accent: "#f7c1d4" },
-    { brand: "تاكسي فوري", line: "اطلبها في دقيقة", bg: "#f0c014", fg: "#1a1c20", accent: "#1a1c20" },
-    { brand: "قهوة أبو العز", line: "فنجان على الرصيف", bg: "#4a2c1a", fg: "#fff4e6", accent: "#e7c39a" },
+    { src: "/ads/elyoum.png", brand: "اليوم مباشر" },
+    { src: "/ads/era.png", brand: "إيرا للتنمية" },
+    { src: "/ads/quiz.png", brand: "مسابقة الإسلام" },
+    { src: "/ads/san3a-shop.jpg", brand: "صانع في مصر" },
+    { src: "/ads/san3a-machines.jpg", brand: "ورش الصانع" },
+    { src: "/ads/san3a-tee.jpg", brand: "تيشيرت الصانع" },
+    { src: "/ads/san3a-hoodie.jpg", brand: "هودي الصانع" },
+    { src: "/ads/san3a-work2.jpg", brand: "ورشة الصانع" },
   ];
+  const adImages: Array<HTMLImageElement | null> = ADS.map(() => null);
+  const adCanvases: HTMLCanvasElement[] = [];
+  const adTextures: THREE.CanvasTexture[] = [];
+
+  function paintAdCanvas(index: number) {
+    const canvas = adCanvases[index];
+    const ad = ADS[index];
+    if (!canvas || !ad) return;
+    const g = canvas.getContext("2d");
+    if (!g) return;
+    g.fillStyle = "#14110e";
+    g.fillRect(0, 0, 1024, 512);
+    const img = adImages[index];
+    if (img && img.naturalWidth > 0) {
+      const scale = Math.max(1024 / img.naturalWidth, 400 / img.naturalHeight);
+      const w = img.naturalWidth * scale;
+      const h = img.naturalHeight * scale;
+      g.drawImage(img, (1024 - w) / 2, (400 - h) / 2, w, h);
+    }
+    g.fillStyle = "rgba(18,16,14,0.82)";
+    g.fillRect(0, 400, 1024, 112);
+    g.fillStyle = "#f2c14e";
+    g.font = "700 58px Cairo, Noto Naskh Arabic, sans-serif";
+    g.textAlign = "right";
+    g.direction = "rtl";
+    g.fillText(ad.brand, 980, 472);
+    const tex = adTextures[index];
+    if (tex) tex.needsUpdate = true;
+  }
 
   function makeAdTexture(ad: (typeof ADS)[number]) {
-    const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = 512;
-    const g = c.getContext("2d");
-    if (!g) return null;
-    g.fillStyle = ad.bg;
-    g.fillRect(0, 0, 1024, 512);
-    g.fillStyle = ad.accent;
-    g.fillRect(0, 0, 36, 512);
-    g.beginPath();
-    g.arc(168, 250, 108, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = ad.bg;
-    g.font = "800 92px 'FreeSerif', 'DejaVu Sans', sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(ad.brand.slice(0, 1), 168, 258);
-    g.fillStyle = ad.fg;
-    g.textAlign = "right";
-    g.font = "800 108px 'FreeSerif', 'DejaVu Sans', sans-serif";
-    g.fillText(ad.brand, 980, 190);
-    g.font = "600 48px 'FreeSerif', 'DejaVu Sans', sans-serif";
-    g.fillText(ad.line, 980, 300);
-    g.fillStyle = ad.accent;
-    g.fillRect(620, 380, 340, 72);
-    g.fillStyle = ad.bg;
-    g.font = "700 36px 'FreeSerif', 'DejaVu Sans', sans-serif";
-    g.textAlign = "center";
-    g.fillText("مساحة إعلان", 790, 418);
-    const tex = new THREE.CanvasTexture(c);
+    const index = ADS.indexOf(ad);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 512;
+    adCanvases[index] = canvas;
+    paintAdCanvas(index);
+    const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    adTextures[index] = tex;
     disposables.push(tex);
     return tex;
   }
+
+  ADS.forEach((ad, index) => {
+    const img = new Image();
+    img.onload = () => {
+      adImages[index] = img;
+      paintAdCanvas(index);
+    };
+    img.src = ad.src;
+  });
 
   function sticker(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
     const board = document.createElement("canvas");
@@ -2204,13 +2237,13 @@ export function mountRace(host: HTMLElement) {
     bar.rotation.y = gate.yaw;
     city.add(banner, poleL, poleR, bar);
 
-    const kinds = ["bump", "foul", "cat"] as const;
+    const kinds = ["bump", "cat"] as const;
     let hazardNo = 0;
-    for (let s = 42; s < COURSE.length - 28; s += 52) {
-      const kind = kinds[hazardNo % 3]!;
+    for (let s = 42; s < COURSE.length - 28; s += 70) {
+      const kind = kinds[hazardNo % 2]!;
       hazardNo++;
       const point = sampleAt(s);
-      const side = ((hazardNo % 5) - 2) * ROAD_HALF * 0.28;
+      const side = ((hazardNo % 5) - 2) * ROAD_HALF * 0.22;
       const group = new THREE.Group();
       if (kind === "bump") {
         const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.14, 0.55), mat(0xf0c014, 0.55));
@@ -2218,14 +2251,6 @@ export function mountRace(host: HTMLElement) {
         const band = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.16, 0.16), mat(0x1a1a1a, 0.7));
         band.position.y = 0.1;
         group.add(stripe, band);
-      } else if (kind === "foul") {
-        const cart = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.72, 1.55), mat(0x2f6b3a, 0.72));
-        cart.position.y = 0.46;
-        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.32, 8), mat(0xc0392b, 0.5));
-        pot.position.set(0, 0.95, 0.15);
-        const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.08, 1.7), mat(0xe07a32, 0.55));
-        canopy.position.y = 1.5;
-        group.add(cart, pot, canopy);
       } else {
         const fur = mat(0xd7a57a, 0.65);
         const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.26, 3, 6), fur);
@@ -2248,13 +2273,74 @@ export function mountRace(host: HTMLElement) {
         x,
         z,
         yaw: point.yaw,
-        radius: kind === "cat" ? 0.42 : kind === "bump" ? 0.85 : 0.95,
+        radius: kind === "cat" ? 0.42 : 0.85,
         side,
         s,
         mesh: group,
         hitCd: 0,
         flee: 0,
       });
+    }
+
+    const foulBoard = document.createElement("canvas");
+    foulBoard.width = 256;
+    foulBoard.height = 128;
+    const foulCtx = foulBoard.getContext("2d");
+    if (foulCtx) {
+      foulCtx.fillStyle = "#2f6b3a";
+      foulCtx.fillRect(0, 0, 256, 128);
+      foulCtx.fillStyle = "#f7f1e6";
+      foulCtx.textAlign = "center";
+      foulCtx.direction = "rtl";
+      foulCtx.font = "700 78px Cairo, Noto Naskh Arabic, sans-serif";
+      foulCtx.fillText("فول", 128, 92);
+    }
+    const foulMap = new THREE.CanvasTexture(foulBoard);
+    disposables.push(foulMap);
+    const foulMat = new THREE.SpriteMaterial({ map: foulMap, transparent: true, depthWrite: false });
+    disposables.push(foulMat);
+    for (let s = 30; s < COURSE.length - 18; s += 56) {
+      for (const sideSign of [-1, 1] as const) {
+        const point = sampleAt(s + (sideSign > 0 ? 18 : 0));
+        const side = sideSign * (ROAD_HALF - 1.2);
+        const group = new THREE.Group();
+        const cart = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 1.85), mat(0x2f6b3a, 0.7));
+        cart.position.y = 0.5;
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.38, 10), mat(0xc0392b, 0.48));
+        pot.position.set(0, 1.05, 0.2);
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 10), mat(0xe7c98a, 0.4, 0.4));
+        lid.position.set(0, 1.26, 0.2);
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.08, 2.05), mat(0xe07a32, 0.55));
+        canopy.position.y = 1.72;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.15, 6), mat(0x1a1a1a, 0.6));
+        pole.position.set(0.45, 1.15, -0.7);
+        const wheelL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 8), mat(0x1a1a1a, 0.7));
+        wheelL.rotation.z = Math.PI / 2;
+        wheelL.position.set(-0.48, 0.18, 0.45);
+        const wheelR = wheelL.clone();
+        wheelR.position.z = -0.55;
+        const sign = new THREE.Sprite(foulMat);
+        sign.position.set(0, 2.15, 0);
+        sign.scale.set(2.2, 1.1, 1);
+        group.add(cart, pot, lid, canopy, pole, wheelL, wheelR, sign);
+        const x = point.x + point.rx * side;
+        const z = point.z + point.rz * side;
+        group.position.set(x, 0, z);
+        group.rotation.y = point.yaw + (sideSign > 0 ? 0.15 : -0.15);
+        city.add(group);
+        hazards.push({
+          kind: "foul",
+          x,
+          z,
+          yaw: point.yaw,
+          radius: 0.95,
+          side,
+          s: point.s,
+          mesh: group,
+          hitCd: 0,
+          flee: 0,
+        });
+      }
     }
 
     cityOwned = disposables.splice(cityMark);
@@ -2390,6 +2476,7 @@ export function mountRace(host: HTMLElement) {
   const traffic: TrafficCar[] = [];
   let poacher: Actor | null = null;
   let poachIndex = 0;
+  let poachCd = 0;
   const TRAFFIC_IDS = ["car-city", "car-taxi", "moto-work"];
   let showcase: { root: THREE.Group; wheels: Wheel[]; kind: VehicleId; who: RiderId; variant: string } | null = null;
 
@@ -2752,6 +2839,7 @@ export function mountRace(host: HTMLElement) {
     hud.classList.add("is-hidden");
     hud.classList.remove("is-taxi");
     touch.classList.add("is-hidden");
+    gearBox.classList.add("is-hidden");
     menu.classList.remove("is-hidden");
     if (location.protocol !== "file:") downloadChip.classList.remove("is-hidden");
     hideTaxi();
@@ -3111,21 +3199,84 @@ export function mountRace(host: HTMLElement) {
         const padSide = Math.max(1.35, ROAD_HALF - 1.15);
         const shedSide = ROAD_HALF + 1.55;
         const group = new THREE.Group();
+        const ox = point.rx * (shedSide - padSide);
+        const oz = point.rz * (shedSide - padSide);
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.9, 1.25, 20),
+          new THREE.RingGeometry(1.05, 1.55, 24),
           new THREE.MeshBasicMaterial({ color: bay.color, side: THREE.DoubleSide, depthWrite: false }),
         );
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.08;
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.6, 6), mat(bay.color, 0.5));
-        pole.position.y = 1.3;
-        const shed = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 2.5), mat(bay.color, 0.74));
-        shed.position.set(point.rx * (shedSide - padSide), 1.1, point.rz * (shedSide - padSide));
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.14, 3.2), mat(0xf2c14e, 0.42));
-        roof.position.set(shed.position.x, 2.28, shed.position.z);
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 3.4), mat(0x2a2622, 0.9));
+        slab.position.set(ox, 0.04, oz);
+        group.add(ring, slab);
+        if (bay.kind === "gas") {
+          const pump = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.35, 0.38), mat(0xf4f6f8, 0.35, 0.4));
+          pump.position.set(ox, 0.75, oz - 0.2);
+          const screen = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.04), mat(0x16351f, 0.3));
+          screen.position.set(ox, 1.15, oz + 0.02);
+          const hose = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 6, 10, Math.PI), mat(0x1a1a1a, 0.6));
+          hose.position.set(ox + 0.34, 0.7, oz);
+          for (const px of [-1.5, 1.5]) {
+            for (const pz of [-1.15, 1.15]) {
+              const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.5, 6), mat(0xf2c14e, 0.4, 0.35));
+              post.position.set(ox + px, 1.25, oz + pz);
+              group.add(post);
+            }
+          }
+          const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.12, 3.2), mat(0x1f6b3a, 0.45));
+          canopy.position.set(ox, 2.55, oz);
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.08, 0.35), mat(0xf2c14e, 0.4));
+          stripe.position.set(ox, 2.46, oz);
+          const totem = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.3, 0.9), mat(0xf2c14e, 0.4));
+          totem.position.set(ox + 1.7, 1.15, oz);
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.55, 8), mat(0x1d4e89, 0.5));
+          barrel.position.set(ox - 1.3, 0.32, oz + 0.8);
+          group.add(pump, screen, hose, canopy, stripe, totem, barrel);
+        } else if (bay.kind === "market") {
+          const shop = new THREE.Mesh(new THREE.BoxGeometry(3.3, 2.15, 2.4), mat(0xf4efe4, 0.8));
+          shop.position.set(ox, 1.1, oz);
+          const glass = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.15, 0.08), mat(0x9fd4e8, 0.15, 0.35));
+          glass.position.set(ox, 1.15, oz + 1.22);
+          const awningA = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 1.3), mat(0xf2c14e, 0.5));
+          const awningB = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 1.3), mat(0xc0392b, 0.5));
+          awningA.position.set(ox - 0.7, 2.15, oz + 1.35);
+          awningB.position.set(ox + 0.15, 2.15, oz + 1.35);
+          const awningC = awningA.clone();
+          awningC.position.x = ox + 1;
+          const crate = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.4, 0.55), mat(0xc45512, 0.7));
+          crate.position.set(ox - 1.15, 0.28, oz + 1.35);
+          const tomatoes = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), mat(0xc0392b, 0.45));
+          tomatoes.position.set(ox - 1.15, 0.55, oz + 1.35);
+          const bread = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.28, 0.4), mat(0xe7c98a, 0.7));
+          bread.position.set(ox + 1.15, 0.22, oz + 1.2);
+          const cooler = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.85, 0.55), mat(0xd8e8ef, 0.3, 0.3));
+          cooler.position.set(ox + 0.4, 0.48, oz + 0.3);
+          group.add(shop, glass, awningA, awningB, awningC, crate, tomatoes, bread, cooler);
+        } else {
+          const bayBox = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.3, 2.6), mat(0x3a342c, 0.75));
+          bayBox.position.set(ox, 1.15, oz);
+          const opening = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.5, 0.08), mat(0x14110e, 0.9));
+          opening.position.set(ox, 0.9, oz + 1.28);
+          const liftL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.7, 0.12), mat(0xf2c14e, 0.4, 0.45));
+          const liftR = liftL.clone();
+          liftL.position.set(ox - 0.7, 0.9, oz + 0.7);
+          liftR.position.set(ox + 0.7, 0.9, oz + 0.7);
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 0.14), mat(0xf2c14e, 0.4, 0.45));
+          beam.position.set(ox, 1.7, oz + 0.7);
+          const tire = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 8, 14), mat(0x1a1a1a, 0.7));
+          tire.position.set(ox - 1.35, 0.32, oz + 1.1);
+          const tire2 = tire.clone();
+          tire2.position.y = 0.78;
+          const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.9, 0.4), mat(0xc45512, 0.55));
+          cabinet.position.set(ox + 1.35, 0.5, oz + 0.4);
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mat(0xffe1a8, 0.3));
+          lamp.position.set(ox, 2.15, oz + 0.4);
+          group.add(bayBox, opening, liftL, liftR, beam, tire, tire2, cabinet, lamp);
+        }
         const sign = pitSign(bay.title, bay.ink);
-        sign.position.set(shed.position.x, 3.25, shed.position.z);
-        group.add(ring, pole, shed, roof, sign);
+        sign.position.set(ox, 3.35, oz);
+        group.add(sign);
         group.position.set(point.x + point.rx * padSide, 0, point.z + point.rz * padSide);
         pitRoot.add(group);
         pitPads.push({ kind: bay.kind, s: mark + bay.at, x: group.position.x, z: group.position.z });
@@ -3250,7 +3401,9 @@ export function mountRace(host: HTMLElement) {
       pickS: base + 24 + index * 18,
       side: index === 1 ? -1 : 1,
     }));
-    poachIndex = 0;
+    poachIndex = farthestIndex(lives.map((offer) => offer.pickS));
+    poachCd = 1.6;
+    parkPoacherBehind();
     active = null;
     taxiStep = "choose";
     fareAge = 0;
@@ -3340,6 +3493,7 @@ export function mountRace(host: HTMLElement) {
     finishTime.textContent = `مكسب الوردية ${taxiMoney} جنيه. ${bestNote}الزباين ${taxiDrops}. أعلى كومبو x${bestCombo}.`;
     sheet.classList.remove("is-hidden");
     touch.classList.add("is-hidden");
+    gearBox.classList.add("is-hidden");
     paintGarage();
     sayCd = 0;
     shout("الوردية خلصت", 0.8);
@@ -3405,24 +3559,38 @@ export function mountRace(host: HTMLElement) {
     }
   }
 
+  function parkPoacherBehind() {
+    if (!poacher || !player) return;
+    const along = player.along - 14;
+    const point = sampleAt(along);
+    poacher.along = along;
+    poacher.x = point.x + point.rx * poacher.baseX;
+    poacher.z = point.z + point.rz * poacher.baseX;
+    poacher.yaw = point.yaw;
+    poacher.root.position.set(poacher.x, 0, poacher.z);
+  }
+
   function ensurePoacher() {
     if (poacher || !player || playMode !== "taxi") return;
-    const kit = variantById("tuk-night");
-    const along = player.along + 20;
+    const kit = job === "car" ? variantById("car-city") : job === "cargo" ? variantById("moto-work") : variantById("tuk-night");
+    const along = player.along - 14;
     const side = Math.min(ROAD_HALF - 1.1, 1.5);
     const point = sampleAt(along);
-    poacher = spawnActor(kit, "boy", point.x + point.rx * side, point.z + point.rz * side, 7.4);
+    const pace = Math.max(6.4, taxiKit().stats.max * 0.9);
+    poacher = spawnActor(kit, "boy", point.x + point.rx * side, point.z + point.rz * side, pace);
     poacher.along = along;
     poacher.yaw = point.yaw;
-    poacher.speed = 7.4;
+    poacher.speed = pace;
     poacher.baseX = side;
   }
 
   function updatePoacher(dt: number) {
     if (playMode !== "taxi" || taxiStep !== "choose" || !lives.length) return;
     ensurePoacher();
-    if (!poacher) return;
-    poachIndex %= lives.length;
+    if (!poacher || !player) return;
+    const me = player;
+    poachCd = Math.max(0, poachCd - dt);
+    poachIndex = farthestIndex(lives.map((offer) => offer.pickS - me.along));
     const offer = lives[poachIndex];
     const stand = stands[poachIndex];
     if (!offer || !stand) return;
@@ -3432,7 +3600,7 @@ export function mountRace(host: HTMLElement) {
     let delta = goal - local;
     if (delta > len * 0.5) delta -= len;
     if (delta < -len * 0.5) delta += len;
-    poacher.speed = 7.6;
+    poacher.speed = Math.max(6.4, taxiKit().stats.max * 0.9);
     poacher.along += Math.sign(delta || 1) * poacher.speed * dt;
     const point = sampleAt(poacher.along);
     poacher.x = point.x + point.rx * poacher.baseX;
@@ -3440,13 +3608,14 @@ export function mountRace(host: HTMLElement) {
     poacher.yaw = point.yaw + (delta < 0 ? Math.PI : 0);
     poacher.root.position.set(poacher.x, 0, poacher.z);
     syncActor(poacher, dt, 0);
-    if (Math.hypot(poacher.x - stand.group.position.x, poacher.z - stand.group.position.z) < 2.5) {
-      shout(job === "cargo" ? "خطف الطلب!" : "خطف الزبون!", 0.9);
-      lives.splice(poachIndex, 1);
-      poachIndex = 0;
-      if (!lives.length) rollOffers();
-      else showOffers();
-    }
+    const playerGap = Math.hypot(me.x - stand.group.position.x, me.z - stand.group.position.z);
+    const rivalGap = Math.hypot(poacher.x - stand.group.position.x, poacher.z - stand.group.position.z);
+    if (poachCd > 0 || !canSteal(rivalGap, playerGap)) return;
+    shout(job === "cargo" ? "خطف الطلب!" : "خطف الزبون!", 0.9);
+    lives.splice(poachIndex, 1);
+    poachCd = 4;
+    if (!lives.length) rollOffers();
+    else showOffers();
   }
 
   function updateTaxi(dt: number) {
@@ -3643,6 +3812,7 @@ export function mountRace(host: HTMLElement) {
     }
     phase = "grid";
     countdown = playMode === "taxi" ? 3 : 5;
+    gear = 1;
     countShown = 0;
     raceTime = 0;
     finishedOnce = false;
@@ -3685,6 +3855,7 @@ export function mountRace(host: HTMLElement) {
     finishTime.textContent = `${raceTime.toFixed(2)} ثانية. ${bestLine}`;
     sheet.classList.remove("is-hidden");
     touch.classList.add("is-hidden");
+    gearBox.classList.add("is-hidden");
     showBest();
     if (engineGain) engineGain.gain.value = 0.0001;
     if (windGain) windGain.gain.value = 0.0001;
@@ -3884,10 +4055,16 @@ export function mountRace(host: HTMLElement) {
       player.speed += stats.accel * 0.85 * dt;
     } else boosting = false;
 
-    if (throttle > 0 && brake === 0) player.speed += stats.accel * dt;
+    const carBox = player.kind === "car";
+    if (carBox && gearbox === "auto") gear = autoGear(player.speed);
+    const pull = carBox && gearbox === "manual" ? gearFactor(player.speed, gear) : 1;
+    if (throttle > 0 && brake === 0) player.speed += stats.accel * pull * dt;
     else if (brake > 0) player.speed -= stats.brake * (drifting ? 0.45 : 1) * dt;
     else player.speed -= Math.sign(player.speed) * stats.drag * dt;
     if (Math.abs(player.speed) < 0.04 && throttle === 0) player.speed = 0;
+    if (carBox && gearbox === "manual" && player.speed > 0) {
+      player.speed = Math.min(player.speed, gearCap(gear, stats.max));
+    }
     player.speed = clamp(player.speed, -4.2, nitroTop(stats.max, boosting));
     if (playMode === "taxi") {
       const pace = driveFactor(fuel, condition);
@@ -4136,6 +4313,10 @@ export function mountRace(host: HTMLElement) {
     distEl.textContent = laps > 1 ? `ل${lapNow}/${laps} · ${Math.max(0, Math.round(intoLap))} م` : `${Math.max(0, Math.round(me.along))} م`;
     }
     speedEl.textContent = String(Math.round(Math.abs(me.speed) * 3.6));
+    const showGears = me.kind === "car" && (phase === "race" || phase === "grid");
+    gearBox.classList.toggle("is-hidden", !showGears);
+    gearBox.classList.toggle("is-auto", gearbox !== "manual");
+    if (showGears) gearEl.textContent = `${gearbox === "manual" ? "م" : "أ"}${gear}`;
     trackEl.textContent = TRACKS[Math.floor(raceTime / 7) % TRACKS.length]!;
     playRadio();
     streak.style.opacity = String(clamp((Math.abs(me.speed) - 7) / 12, 0, 0.55));
@@ -4268,6 +4449,18 @@ export function mountRace(host: HTMLElement) {
   const ro = new ResizeObserver(() => resize());
   ro.observe(host);
 
+  function shiftBy(dir: number) {
+    if (!player || player.kind !== "car" || gearbox !== "manual") return;
+    if (phase !== "race" && phase !== "grid") return;
+    gear = shiftGear(gear, dir);
+    gearEl.textContent = `م${gear}`;
+  }
+
+  function syncGearMenu() {
+    const carOn = (playMode === "taxi" && job === "car") || (playMode !== "taxi" && vehicle === "car");
+    menu.querySelector("#gearbox")?.classList.toggle("is-hidden", !carOn);
+  }
+
   function onKeyDown(e: KeyboardEvent) {
     if (e.code === "F3") {
       e.preventDefault();
@@ -4280,6 +4473,8 @@ export function mountRace(host: HTMLElement) {
       togglePause();
       return;
     }
+    if (e.code === "KeyQ" && !e.repeat) shiftBy(-1);
+    if (e.code === "KeyE" && !e.repeat) shiftBy(1);
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     keys.add(e.code);
   }
@@ -4326,6 +4521,8 @@ export function mountRace(host: HTMLElement) {
     if (act === "right") bindHold(button, (d) => (touchState.right = d));
     if (act === "horn") bindHold(button, (d) => (touchState.horn = d));
     if (act === "nitro") bindHold(button, (d) => (touchState.nitro = d));
+    if (act === "gear-up") button.addEventListener("pointerdown", (event) => { event.preventDefault(); shiftBy(1); });
+    if (act === "gear-down") button.addEventListener("pointerdown", (event) => { event.preventDefault(); shiftBy(-1); });
   });
 
   function paintChoices() {
@@ -4377,6 +4574,7 @@ export function mountRace(host: HTMLElement) {
       paintChoices();
       dropShowcase();
       showBest();
+      syncGearMenu();
     });
   });
   paintChoices();
@@ -4385,6 +4583,14 @@ export function mountRace(host: HTMLElement) {
       const next = button.dataset.job;
       job = next === "car" || next === "cargo" ? next : "tuk";
       menu.querySelectorAll("[data-job]").forEach((el) => el.classList.remove("selected"));
+      button.classList.add("selected");
+      syncGearMenu();
+    });
+  });
+  menu.querySelectorAll<HTMLButtonElement>("[data-box]").forEach((button) => {
+    button.addEventListener("click", () => {
+      gearbox = button.dataset.box === "manual" ? "manual" : "auto";
+      menu.querySelectorAll("[data-box]").forEach((el) => el.classList.remove("selected"));
       button.classList.add("selected");
     });
   });
@@ -4398,6 +4604,7 @@ export function mountRace(host: HTMLElement) {
       button.classList.add("selected");
       menu.querySelector("#garage")?.classList.toggle("is-hidden", playMode !== "taxi");
       menu.querySelector("#jobs")?.classList.toggle("is-hidden", playMode !== "taxi");
+      syncGearMenu();
       const go = menu.querySelector<HTMLButtonElement>("[data-act='start']");
       if (go) go.textContent = playMode === "taxi" ? "ابدأ التوصيل" : "ابدأ السباق";
       paintGarage();

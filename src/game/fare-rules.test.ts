@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHIFT_MAX, SHIFT_START, baseFare, cargoFare, closePassPay, dealCargo, dealOffers, grantShift, isFastDrop, perkMark, settleFare, trafficForStage } from "./fare-rules.ts";
+import { SHIFT_MAX, SHIFT_START, baseFare, cargoFare, canSteal, closePassPay, dealCargo, dealOffers, farthestIndex, grantShift, isFastDrop, perkMark, settleFare, trafficForStage } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -54,6 +54,13 @@ test("a cargo run pays more than a passenger fare of the same length", () => {
   assert.ok(cargoFare(120) > baseFare(120));
   const paid = settleFare({ meters: 120, clock: 48, perk: "none", haul: true }, quiet, 1);
   assert.equal(paid, 85);
+});
+
+test("the rival races the far fare and cannot steal a customer the player has reached", () => {
+  assert.equal(farthestIndex([24, 42, 60]), 2);
+  assert.equal(canSteal(1.4, 18), true);
+  assert.equal(canSteal(1.4, 3), false);
+  assert.equal(canSteal(4, 20), false);
 });
 
 test("traffic grows with the stage and a close pass pays three", () => {

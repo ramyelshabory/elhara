@@ -726,6 +726,33 @@
   right: 0.45rem;
 }
 
+.gears {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 5.4rem;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+  pointer-events: auto;
+}
+
+.gears b {
+  min-width: 2.2rem;
+  text-align: center;
+  color: #f2c14e;
+  font-size: 1.05rem;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+.gears.is-auto button {
+  display: none;
+}
+
+.gears.is-hidden {
+  display: none;
+}
+
 .pit-card {
   position: absolute;
   left: 50%;
@@ -831,6 +858,18 @@
   .pit-card button {
     min-width: 0;
     padding: 0.28rem 0.4rem;
+  }
+
+  .gears {
+    bottom: 4.7rem;
+    right: 0.4rem;
+  }
+
+  .gears button {
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    min-height: 42px;
   }
 }
 
