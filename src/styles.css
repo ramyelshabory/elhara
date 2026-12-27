@@ -96,9 +96,76 @@
   font-weight: 800;
 }
 
+.taxi-bars {
+  position: absolute;
+  top: 3.5rem;
+  right: 0.7rem;
+  z-index: 4;
+  width: 8.2rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.8rem;
+  background: rgba(18, 16, 14, 0.78);
+  color: #f7f1e6;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.taxi-bars div + div {
+  margin-top: 0.28rem;
+}
+
+.taxi-bars i {
+  display: block;
+  height: 0.38rem;
+  margin-top: 0.15rem;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.taxi-bars [data-k="fuel"] {
+  height: 100%;
+  display: block;
+  width: 100%;
+  background: #3d9a4a;
+}
+
+.taxi-bars [data-k="body"] {
+  height: 100%;
+  display: block;
+  width: 100%;
+  background: #e07a32;
+}
+
+.fare-chip {
+  position: absolute;
+  top: 6.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 10rem;
+  text-align: center;
+  background: rgba(18, 16, 14, 0.82);
+  color: #f7f1e6;
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+  border: 2px solid #f2c14e;
+  z-index: 4;
+}
+
+.fare-chip b {
+  display: block;
+  color: #f2c14e;
+  font-size: 0.95rem;
+}
+
+.fare-chip span {
+  display: block;
+  font-size: 0.8rem;
+}
+
 .radio {
   position: absolute;
-  top: 0.7rem;
+  top: 3.6rem;
   left: 50%;
   transform: translateX(-50%);
   min-width: 11rem;
@@ -179,9 +246,81 @@
   mask-image: linear-gradient(90deg, #000, transparent 18%, transparent 82%, #000);
 }
 
+.perf {
+  position: absolute;
+  top: 3.4rem;
+  right: 0.7rem;
+  z-index: 5;
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.6rem;
+  background: rgba(12, 10, 8, 0.78);
+  color: #f2c14e;
+  font-size: 0.72rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.pause-btn {
+  position: absolute;
+  top: 0.7rem;
+  left: 0.7rem;
+  z-index: 4;
+  pointer-events: auto;
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  background: rgba(18, 16, 14, 0.78);
+  color: #f2c14e;
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.nitro-meter {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 5.2rem;
+  width: 6.2rem;
+  color: #f7f1e6;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.nitro-meter span {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #f2c14e;
+}
+
+.nitro-meter i {
+  display: block;
+  height: 0.42rem;
+  margin-top: 0.18rem;
+  border-radius: 99px;
+  background: rgba(18, 16, 14, 0.65);
+  overflow: hidden;
+}
+
+.nitro-meter b {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ff7a18, #f2c14e);
+}
+
+.touch button.nitro-btn {
+  width: 4.6rem;
+  height: 4.4rem;
+  border-radius: 1rem;
+  background: #c45512;
+  font-size: 0.82rem;
+  align-self: center;
+  margin-bottom: 1.6rem;
+}
+
 @media (hover: none), (pointer: coarse) {
-  .radar-wrap { bottom: 6.6rem; }
-  .speedo { bottom: 6.5rem; }
+  .radar-wrap { left: 0.4rem; bottom: 10.4rem; width: 5.4rem; height: 5.4rem; }
+  .speedo { bottom: 9.4rem; }
+  .nitro-meter { bottom: 13.6rem; }
 }
 
 .phrase {
