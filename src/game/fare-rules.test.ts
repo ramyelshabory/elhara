@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHIFT_MAX, SHIFT_START, baseFare, closePassPay, dealOffers, grantShift, isFastDrop, perkMark, settleFare, trafficForStage } from "./fare-rules.ts";
+import { SHIFT_MAX, SHIFT_START, baseFare, cargoFare, closePassPay, dealCargo, dealOffers, grantShift, isFastDrop, perkMark, settleFare, trafficForStage } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -44,6 +44,16 @@ test("a fast drop adds eight seconds and the whole shift stays inside five minut
   assert.equal(grantShift(20, 275, true), 25);
   assert.ok(275 + grantShift(20, 275, true) <= SHIFT_MAX);
   assert.equal(grantShift(20, 290, true), 20);
+});
+
+test("a cargo run pays more than a passenger fare of the same length", () => {
+  const loads = dealCargo(4);
+  assert.deepEqual([...loads.map((offer) => offer.meters)].sort((a, b) => a - b), [60, 120, 220]);
+  assert.ok(loads.every((offer) => offer.haul));
+  assert.equal(cargoFare(120), 85);
+  assert.ok(cargoFare(120) > baseFare(120));
+  const paid = settleFare({ meters: 120, clock: 48, perk: "none", haul: true }, quiet, 1);
+  assert.equal(paid, 85);
 });
 
 test("traffic grows with the stage and a close pass pays three", () => {

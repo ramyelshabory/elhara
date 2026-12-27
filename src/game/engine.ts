@@ -5,7 +5,8 @@ import { bestStorageKey, nitroTop, personaAt, racePlace, rivalCruise, type Perso
 import { crossedStage, stageFor, TUK_LADDER } from "./garage";
 import { driveFactor, fuelCost, fuelUse, repairCost, stageReward, wearUse } from "./service";
 import { bumpCombo, breakCombo } from "./combo";
-import { baseFare, closePassPay, dealOffers, grantShift, isFastDrop, perkMark, settleFare, SHIFT_MAX, SHIFT_START, trafficForStage, type Offer } from "./fare-rules";
+import { baseFare, cargoFare, closePassPay, dealCargo, dealOffers, grantShift, isFastDrop, perkMark, settleFare, SHIFT_MAX, SHIFT_START, trafficForStage, type Offer } from "./fare-rules";
+import { quoteSupply, stationMarks } from "./pits";
 import { shiftStars, starText } from "./stars";
 import { buildHaraKit, type StreetBox } from "./street-kit";
 
@@ -379,7 +380,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='radar-wrap'><canvas data-k='radar' width='180' height='180'></canvas></div>" +
     "<div class='speedo'><strong data-k='speed'>0</strong><span>كم/س</span></div>" +
     "<div class='nitro-meter'><span>نيترو</span><i><b data-k='nitro'></b></i></div>" +
-    "<div class='taxi-bars is-hidden'><b data-k='shift'>٢:٠٠</b><b data-k='combo'>x1</b><div><span>بنزين</span><i><b data-k='fuel'></b></i></div><div><span>حالة التوك</span><i><b data-k='body'></b></i></div></div>";
+    "<div class='taxi-bars is-hidden'><b data-k='shift'>٢:٠٠</b><b data-k='combo'>x1</b><div><span>بنزين</span><i><b data-k='fuel'></b></i></div><div><span data-k='body-label'>حالة التوك</span><i><b data-k='body'></b></i></div></div>";
 
   const streak = document.createElement("div");
   streak.className = "streak";
@@ -398,8 +399,10 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<button type='button' class='horn' data-act='horn' aria-label='كلاكس'>كلاكس</button>" +
     "<button type='button' class='nitro-btn' data-act='nitro' aria-label='نيترو'>نيترو</button>" +
-    "<div class='wheel' data-act='wheel' aria-label='دريكسيون'><i></i></div>";
-  const wheelEl = touch.querySelector<HTMLElement>(".wheel");
+    "<div class='cluster steer'>" +
+    "<button type='button' data-act='left' aria-label='يسار'>◀</button>" +
+    "<button type='button' data-act='right' aria-label='يمين'>▶</button>" +
+    "</div>";
 
   const menu = document.createElement("div");
   menu.className = "menu";
@@ -411,6 +414,15 @@ export function mountRace(host: HTMLElement) {
     "<div class='choices rules'>" +
     "<button type='button' class='choice selected' data-mode='race'><b>سباق</b><small>٨ متسابقين</small></button>" +
     "<button type='button' class='choice' data-mode='taxi'><b>كريزي توك</b><small>أوردر وتوصيل</small></button>" +
+    "</div>" +
+    "<div id='jobs' class='is-hidden'>" +
+    "<p class='label'>شغل الوردية</p>" +
+    "<div class='choices rules'>" +
+    "<button type='button' class='choice selected' data-job='tuk'><b>توك توك</b><small>توصيل زباين</small></button>" +
+    "<button type='button' class='choice' data-job='car'><b>عربية</b><small>تاكسي المدينة</small></button>" +
+    "<button type='button' class='choice' data-job='cargo'><b>تروسيكل</b><small>نقل بضاعة</small></button>" +
+    "</div>" +
+    "<p class='hint'>كل ١٥٠ متر محطة: بنزينة وسوبر ماركت وورشة. قف جواها وادفع.</p>" +
     "</div>" +
     "<p class='label'>الطريق</p>" +
     "<div class='choices tracks' id='tracks'></div>" +
@@ -483,6 +495,13 @@ export function mountRace(host: HTMLElement) {
     "</div></div>";
 
   host.append(canvas, grade, streak, hud, phrase, touch, menu, sheet, pauseSheet);
+  const pitCard = document.createElement("div");
+  pitCard.className = "pit-card is-hidden";
+  pitCard.innerHTML =
+    "<button type='button' data-supply='coffee'><b>قهوة</b><small>١٢ج · +١٠ ث</small></button>" +
+    "<button type='button' data-supply='oil'><b>زيت</b><small>١٨ج · حالة</small></button>" +
+    "<button type='button' data-supply='tire'><b>كاوتش</b><small>٢٨ج · بنزين</small></button>";
+  host.append(pitCard);
   const perf = document.createElement("div");
   perf.className = "perf is-hidden";
   host.append(perf);
@@ -515,6 +534,7 @@ export function mountRace(host: HTMLElement) {
   const taxiBars = hud.querySelector<HTMLElement>(".taxi-bars")!;
   const fuelFill = hud.querySelector<HTMLElement>("[data-k='fuel']")!;
   const bodyFill = hud.querySelector<HTMLElement>("[data-k='body']")!;
+  const bodyLabel = hud.querySelector<HTMLElement>("[data-k='body-label']")!;
   const shiftEl = hud.querySelector<HTMLElement>("[data-k='shift']")!;
   const comboEl = hud.querySelector<HTMLElement>("[data-k='combo']")!;
   const speedEl = hud.querySelector<HTMLElement>("[data-k='speed']")!;
@@ -540,6 +560,7 @@ export function mountRace(host: HTMLElement) {
   let laps = 1;
   let aiLevel: "easy" | "normal" | "hard" = "normal";
   let playMode: "race" | "taxi" = "race";
+  let job: "tuk" | "car" | "cargo" = "tuk";
   let taxiClock = 0;
   let shiftLeft = SHIFT_START;
   let shiftElapsed = 0;
@@ -2816,7 +2837,7 @@ export function mountRace(host: HTMLElement) {
     if (!stand) return;
     const ctx = stand.board.getContext("2d");
     if (!ctx) return;
-    const fare = baseFare(offer.meters);
+    const fare = offer.haul ? cargoFare(offer.meters) : baseFare(offer.meters);
     stand.label = `${offer.name} ${offer.meters}م ${fare}ج ${perkMark(offer.perk)}`;
     ctx.clearRect(0, 0, 512, 256);
     ctx.fillStyle = "rgba(18,16,14,0.92)";
@@ -2901,6 +2922,11 @@ export function mountRace(host: HTMLElement) {
     head.position.y = 1.28;
     const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.28, 3, 4), body.material);
     arm.position.set(0.24, 0.95, 0);
+    const crateMat = mat(0xc9845a, 0.7).clone();
+    disposables.push(crateMat);
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.52, 0.74), crateMat);
+    crate.position.y = 0.4;
+    crate.visible = false;
     const board = document.createElement("canvas");
     board.width = 512;
     board.height = 256;
@@ -2908,10 +2934,10 @@ export function mountRace(host: HTMLElement) {
     const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: signMap, transparent: true, depthWrite: false }));
     sign.position.set(0, 3.55, 0);
     sign.scale.set(8.6, 4.3, 1);
-    group.add(body, head, arm, sign);
+    group.add(body, head, arm, crate, sign);
     group.visible = false;
     scene.add(group);
-    return { pad, group, body, arm, board, signMap, label: "" };
+    return { pad, group, body, head, arm, crate, board, signMap, label: "" };
   }
   const stands = [makeStand(), makeStand(), makeStand()];
   const arrowDir = new THREE.Vector3();
@@ -2930,6 +2956,8 @@ export function mountRace(host: HTMLElement) {
     }
     fareChip.classList.add("is-hidden");
     taxiBars.classList.add("is-hidden");
+    pitCard.classList.add("is-hidden");
+    clearStations();
   }
 
   function saveRig() {
@@ -2972,6 +3000,12 @@ export function mountRace(host: HTMLElement) {
       parkFare(stand.pad, offer.pickS, index === 1 ? -side : side);
       parkFare(stand.group, offer.pickS, index === 1 ? -side : side);
       offer.side = index === 1 ? -side : side;
+      const haul = !!offer.haul;
+      stand.body.visible = !haul;
+      stand.head.visible = !haul;
+      stand.arm.visible = !haul;
+      stand.crate.visible = haul;
+      if (haul) stand.crate.material.color.setHex(offer.color);
       paintSign(index, offer);
       stand.pad.visible = true;
       stand.group.visible = true;
@@ -3013,19 +3047,171 @@ export function mountRace(host: HTMLElement) {
     shout(offer.ask, 1.4);
   }
 
-  function placeServices() {
-    const base = player?.along ?? 12;
-    const side = Math.min(ROAD_HALF - 0.7, 2.3);
-    parkFare(shopPad, base + 75, side);
-    parkFare(gasPad, base + 105, -side);
-    tintGroup(shopPad, 0xc45512);
-    tintGroup(gasPad, 0x2f6b3a);
-    shopPad.visible = true;
-    gasPad.visible = true;
+  type PitPad = { kind: "gas" | "market" | "fix"; s: number; x: number; z: number };
+  let pitPads: PitPad[] = [];
+  let pitRoot: THREE.Group | null = null;
+  const servicePoint = new THREE.Vector3();
+  let pitLatch = "";
+  let fuelWarned = false;
+  const pitSignMats = new Map<string, THREE.SpriteMaterial>();
+
+  function pitSign(text: string, ink: string) {
+    let material = pitSignMats.get(text);
+    if (!material) {
+      const board = document.createElement("canvas");
+      board.width = 256;
+      board.height = 128;
+      const ctx = board.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#12100e";
+        ctx.fillRect(0, 0, 256, 128);
+        ctx.fillStyle = ink;
+        ctx.textAlign = "center";
+        ctx.direction = "rtl";
+        ctx.font = "700 64px Cairo, Noto Naskh Arabic, sans-serif";
+        ctx.fillText(text, 128, 84);
+      }
+      const map = new THREE.CanvasTexture(board);
+      disposables.push(map);
+      material = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false });
+      disposables.push(material);
+      pitSignMats.set(text, material);
+    }
+    const sprite = new THREE.Sprite(material);
+    sprite.scale.set(4.6, 2.3, 1);
+    return sprite;
+  }
+
+  function clearStations() {
+    if (pitRoot) {
+      scene.remove(pitRoot);
+      pitRoot.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh) mesh.geometry?.dispose();
+      });
+      pitRoot = null;
+    }
+    pitPads = [];
+    pitLatch = "";
+  }
+
+  function buildStations() {
+    clearStations();
+    if (playMode !== "taxi") return;
+    pitRoot = new THREE.Group();
+    scene.add(pitRoot);
+    const bays = [
+      { kind: "gas" as const, title: "بنزينة", color: 0x2f6b3a, ink: "#b7e3c0", at: 0 },
+      { kind: "market" as const, title: "سوبر", color: 0x1d4e89, ink: "#f2c14e", at: 8 },
+      { kind: "fix" as const, title: "صيانة", color: 0xc45512, ink: "#f7f1e6", at: 16 },
+    ];
+    for (const mark of stationMarks(COURSE.length)) {
+      for (const bay of bays) {
+        const point = sampleAt(mark + bay.at);
+        const padSide = Math.max(1.35, ROAD_HALF - 1.15);
+        const shedSide = ROAD_HALF + 1.55;
+        const group = new THREE.Group();
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.9, 1.25, 20),
+          new THREE.MeshBasicMaterial({ color: bay.color, side: THREE.DoubleSide, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.08;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.6, 6), mat(bay.color, 0.5));
+        pole.position.y = 1.3;
+        const shed = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 2.5), mat(bay.color, 0.74));
+        shed.position.set(point.rx * (shedSide - padSide), 1.1, point.rz * (shedSide - padSide));
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.14, 3.2), mat(0xf2c14e, 0.42));
+        roof.position.set(shed.position.x, 2.28, shed.position.z);
+        const sign = pitSign(bay.title, bay.ink);
+        sign.position.set(shed.position.x, 3.25, shed.position.z);
+        group.add(ring, pole, shed, roof, sign);
+        group.position.set(point.x + point.rx * padSide, 0, point.z + point.rz * padSide);
+        pitRoot.add(group);
+        pitPads.push({ kind: bay.kind, s: mark + bay.at, x: group.position.x, z: group.position.z });
+      }
+    }
+  }
+
+  function closestPit(kind?: PitPad["kind"]) {
+    if (!player) return null;
+    let best: { pad: PitPad; gap: number } | null = null;
+    for (const pad of pitPads) {
+      if (kind && pad.kind !== kind) continue;
+      const gap = Math.hypot(player.x - pad.x, player.z - pad.z);
+      if (!best || gap < best.gap) best = { pad, gap };
+    }
+    return best;
+  }
+
+  function fillTank() {
+    if (fuel >= 98) {
+      shout("التانك مليان", 0.6);
+      return;
+    }
+    const cost = fuelCost(fuel);
+    const paid = Math.min(wallet, cost);
+    if (paid <= 0) {
+      shout("مفيش فلوس للبنزين", 0.7);
+      return;
+    }
+    wallet -= paid;
+    fuel = paid >= cost ? 100 : Math.min(100, fuel + 40);
+    saveRig();
+    shout(paid >= cost ? `فولّيت بـ ${paid} جنيه` : `دفعت ${paid} جنيه`, 0.75);
+  }
+
+  function fixBody() {
+    if (condition >= 98) {
+      shout("المركبة سليمة", 0.6);
+      return;
+    }
+    const cost = repairCost(condition);
+    const paid = Math.min(wallet, cost);
+    if (paid <= 0) {
+      shout("مفيش فلوس للصيانة", 0.7);
+      return;
+    }
+    wallet -= paid;
+    condition = paid >= cost ? 100 : Math.min(100, condition + 35);
+    saveRig();
+    shout(job === "car" ? "العربية اتصلحت" : job === "cargo" ? "التروسيكل اتصلح" : "التوك اتصلح", 0.75);
+  }
+
+  function buySupply(id: string) {
+    const next = quoteSupply({ wallet, shiftLeft, shiftElapsed, fuel, condition }, id);
+    if (!next.ok) {
+      shout(next.shout || `فاضل ${next.need} جنيه`, 0.7);
+      return;
+    }
+    wallet = next.wallet;
+    shiftLeft = next.shiftLeft;
+    fuel = next.fuel;
+    condition = next.condition;
+    saveRig();
+    shout(next.shout, 0.7);
+  }
+
+  function serviceDriveIn() {
+    if (!player) return;
+    const market = closestPit("market");
+    if (market && market.gap < 8) pitCard.classList.remove("is-hidden");
+    else pitCard.classList.add("is-hidden");
+    const near = closestPit();
+    if (!near || near.gap > 6.2) pitLatch = "";
+    if (!near || near.gap > 3.3 || Math.abs(player.speed) > 5.5) return;
+    const key = `${near.pad.kind}@${near.pad.s}`;
+    if (pitLatch === key || near.pad.kind === "market") return;
+    pitLatch = key;
+    if (near.pad.kind === "gas") fillTank();
+    else fixBody();
   }
 
   function showService(kind: "shop" | "gas") {
     taxiStep = kind;
+    const found = closestPit(kind === "shop" ? "fix" : "gas");
+    if (found) servicePoint.set(found.pad.x, 0, found.pad.z);
+    else if (player) servicePoint.set(player.x, 0, player.z);
     pickPad.visible = false;
     dropPad.visible = false;
     customer.visible = false;
@@ -3033,19 +3219,17 @@ export function mountRace(host: HTMLElement) {
       stand.pad.visible = false;
       stand.group.visible = false;
     }
-    shopPad.visible = true;
-    gasPad.visible = true;
     const color = kind === "shop" ? 0xc45512 : 0x2f6b3a;
     (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(color);
     taxiArrow.visible = true;
-    fareWho.textContent = kind === "shop" ? "ورشة الصيانة" : "البنزينة";
-    fareWhere.textContent = kind === "shop" ? `صيّن · ${repairCost(condition)} جنيه` : `بنزين · ${fuelCost(fuel)} جنيه`;
+    fareWho.textContent = kind === "shop" ? "مركز الصيانة" : "البنزينة";
+    fareWhere.textContent = kind === "shop" ? `صيّن · ${repairCost(condition)} جنيه` : `فولّي · ${fuelCost(fuel)} جنيه`;
     fareChip.classList.remove("is-hidden");
     farePop = 1.2;
   }
 
   function openPit(force: boolean) {
-    placeServices();
+    if (!pitPads.length) buildStations();
     if (force || condition < 42) {
       showService("shop");
       return;
@@ -3059,7 +3243,7 @@ export function mountRace(host: HTMLElement) {
 
   function rollOffers() {
     offerSeed += 1;
-    const dealt = dealOffers(offerSeed);
+    const dealt = (job === "cargo" ? dealCargo(offerSeed) : dealOffers(offerSeed));
     const base = player?.along ?? 10;
     lives = dealt.map((offer, index) => ({
       ...offer,
@@ -3081,6 +3265,14 @@ export function mountRace(host: HTMLElement) {
     } catch {
       return ["tuk-balad"];
     }
+  }
+
+  function taxiKit() {
+    if (job === "car") return variantById("car-taxi");
+    if (job === "cargo") return variantById("moto-heavy");
+    const current = variantById(variantId);
+    const id = current.family === "tuktuk" && ownedTuks().includes(current.id) ? current.id : "tuk-balad";
+    return variantById(id);
   }
 
   function paintGarage() {
@@ -3249,7 +3441,7 @@ export function mountRace(host: HTMLElement) {
     poacher.root.position.set(poacher.x, 0, poacher.z);
     syncActor(poacher, dt, 0);
     if (Math.hypot(poacher.x - stand.group.position.x, poacher.z - stand.group.position.z) < 2.5) {
-      shout("خطف الزبون!", 0.9);
+      shout(job === "cargo" ? "خطف الطلب!" : "خطف الزبون!", 0.9);
       lives.splice(poachIndex, 1);
       poachIndex = 0;
       if (!lives.length) rollOffers();
@@ -3285,6 +3477,13 @@ export function mountRace(host: HTMLElement) {
     }
     fuel = Math.max(0, fuel - fuelUse(player.speed, dt));
     condition = Math.max(0, condition - wearUse(player.speed, dt));
+    if (fuel <= 0 && !fuelWarned) {
+      fuelWarned = true;
+      shout("البنزين خلّص، ادخل أقرب بنزينة", 0.9);
+    }
+    if (fuel > 12) fuelWarned = false;
+    if (taxiStep === "choose" || taxiStep === "drop") serviceDriveIn();
+    else pitCard.classList.add("is-hidden");
     farePop = Math.max(0, farePop - dt);
     if (farePop <= 0) fareChip.classList.add("is-hidden");
     const slow = Math.abs(player.speed) < 6;
@@ -3318,7 +3517,7 @@ export function mountRace(host: HTMLElement) {
       if (nearestOffer && nearestGap < 2.8 && Math.abs(me.speed) < 7) board(nearestOffer);
       return;
     }
-    const target = taxiStep === "shop" ? shopPad.position : taxiStep === "gas" ? gasPad.position : dropPad.position;
+    const target = taxiStep === "shop" || taxiStep === "gas" ? servicePoint : dropPad.position;
     arrowDir.set(target.x - player.x, 0, target.z - player.z);
     if (arrowDir.lengthSq() > 0.04) {
       arrowDir.normalize();
@@ -3353,21 +3552,11 @@ export function mountRace(host: HTMLElement) {
       openPit(false);
     } else if ((taxiStep === "shop" || taxiStep === "gas") && gap < 3.2 && slow) {
       if (taxiStep === "shop") {
-        const cost = repairCost(condition);
-        const paid = Math.min(wallet, cost);
-        wallet -= paid;
-        condition = paid >= cost ? 100 : Math.min(100, condition + 35);
-        saveRig();
-        shout("التوك اتصلح", 0.7);
+        fixBody();
         if (fuel < 30) showService("gas");
         else rollOffers();
       } else {
-        const cost = fuelCost(fuel);
-        const paid = Math.min(wallet, cost);
-        wallet -= paid;
-        fuel = paid >= cost ? 100 : Math.min(100, fuel + 40);
-        saveRig();
-        shout("البنزين تمام", 0.7);
+        fillTank();
         rollOffers();
       }
     }
@@ -3382,11 +3571,7 @@ export function mountRace(host: HTMLElement) {
     const lanes = Array.from({ length: 8 }, (_, index) => -halfSpan + (halfSpan * 2 * index) / 7);
     const playerSlot = 3;
     const start = sampleAt(startS);
-    if (playMode === "taxi") {
-      vehicle = "tuktuk";
-      if (!ownedTuks().includes(variantId)) variantId = "tuk-balad";
-    }
-    const kit = variantById(variantId);
+    const kit = playMode === "taxi" ? taxiKit() : variantById(variantId);
     const options = variantsOf(kit.family);
     const playerIndex = Math.max(0, options.findIndex((item) => item.id === kit.id));
     const aiBoostNote = aiLevel;
@@ -3424,10 +3609,11 @@ export function mountRace(host: HTMLElement) {
     tripHorned = false;
     hideTaxi();
     if (playMode === "taxi") {
-      placeServices();
+      buildStations();
       taxiBars.classList.remove("is-hidden");
       fuelFill.style.width = `${Math.round(fuel)}%`;
       bodyFill.style.width = `${Math.round(condition)}%`;
+      bodyLabel.textContent = job === "car" ? "حالة العربية" : job === "cargo" ? "حالة التروسيكل" : "حالة التوك";
       shiftEl.textContent = "2:00";
       comboEl.textContent = "x1";
     }
@@ -3966,7 +4152,6 @@ export function mountRace(host: HTMLElement) {
     const targetFov = 48 + Math.min(8, Math.abs(me.speed) * 0.4);
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-2.5 * dt));
     camera.updateProjectionMatrix();
-    if (wheelEl) wheelEl.style.transform = `rotate(${(-steer * 70).toFixed(1)}deg)`;
     if (shake > 0) {
       camera.position.x += (Math.random() - 0.5) * shake;
       camera.position.y += (Math.random() - 0.5) * shake * 0.35;
@@ -4142,32 +4327,6 @@ export function mountRace(host: HTMLElement) {
     if (act === "horn") bindHold(button, (d) => (touchState.horn = d));
     if (act === "nitro") bindHold(button, (d) => (touchState.nitro = d));
   });
-  if (wheelEl) {
-    let pointer: number | null = null;
-    let origin = 0;
-    wheelEl.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      ensureAudio();
-      try {
-        wheelEl.setPointerCapture(event.pointerId);
-      } catch {
-        /* drag still works */
-      }
-      pointer = event.pointerId;
-      origin = event.clientX;
-    });
-    wheelEl.addEventListener("pointermove", (event) => {
-      if (event.pointerId !== pointer) return;
-      steerOverride = clamp(-(event.clientX - origin) / 64, -1, 1);
-    });
-    const releaseWheel = (event: PointerEvent) => {
-      if (event.pointerId !== pointer) return;
-      pointer = null;
-      steerOverride = null;
-    };
-    wheelEl.addEventListener("pointerup", releaseWheel);
-    wheelEl.addEventListener("pointercancel", releaseWheel);
-  }
 
   function paintChoices() {
     const tracks = menu.querySelector<HTMLElement>("#tracks");
@@ -4221,12 +4380,24 @@ export function mountRace(host: HTMLElement) {
     });
   });
   paintChoices();
+  menu.querySelectorAll<HTMLButtonElement>("[data-job]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const next = button.dataset.job;
+      job = next === "car" || next === "cargo" ? next : "tuk";
+      menu.querySelectorAll("[data-job]").forEach((el) => el.classList.remove("selected"));
+      button.classList.add("selected");
+    });
+  });
+  pitCard.querySelectorAll<HTMLButtonElement>("[data-supply]").forEach((button) => {
+    button.addEventListener("click", () => buySupply(button.dataset.supply || ""));
+  });
   menu.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((button) => {
     button.addEventListener("click", () => {
       playMode = button.dataset.mode === "taxi" ? "taxi" : "race";
       menu.querySelectorAll("[data-mode]").forEach((el) => el.classList.remove("selected"));
       button.classList.add("selected");
       menu.querySelector("#garage")?.classList.toggle("is-hidden", playMode !== "taxi");
+      menu.querySelector("#jobs")?.classList.toggle("is-hidden", playMode !== "taxi");
       const go = menu.querySelector<HTMLButtonElement>("[data-act='start']");
       if (go) go.textContent = playMode === "taxi" ? "ابدأ التوصيل" : "ابدأ السباق";
       paintGarage();
@@ -4308,6 +4479,8 @@ export function mountRace(host: HTMLElement) {
     snapshot: () => ({
       phase,
       mode: playMode,
+      job,
+      pits: pitPads.length,
       left: Math.round(shiftLeft),
       elapsed: Math.round(shiftElapsed),
       total: Math.round(shiftElapsed + shiftLeft),
@@ -4348,17 +4521,9 @@ export function mountRace(host: HTMLElement) {
             tz = stand.group.position.z;
           }
         });
-      } else if (taxiStep === "shop") {
-        tx = shopPad.position.x;
-        tz = shopPad.position.z;
-        const mark = nearestCourse(tx, tz);
-        const local = ((me.along % len) + len) % len;
-        let ahead = mark.s - local;
-        if (ahead < -8) ahead += len;
-        goal = me.along + ahead;
-      } else if (taxiStep === "gas") {
-        tx = gasPad.position.x;
-        tz = gasPad.position.z;
+      } else if (taxiStep === "shop" || taxiStep === "gas") {
+        tx = servicePoint.x;
+        tz = servicePoint.z;
         const mark = nearestCourse(tx, tz);
         const local = ((me.along % len) + len) % len;
         let ahead = mark.s - local;

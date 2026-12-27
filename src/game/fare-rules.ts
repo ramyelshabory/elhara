@@ -24,7 +24,12 @@ export const TIERS = [
 ] as const;
 
 export type Tier = (typeof TIERS)[number];
-export type Offer = Rider & Tier;
+export type Offer = Rider & {
+  meters: number;
+  clock: number;
+  label: string;
+  haul?: boolean;
+};
 
 export const SHIFT_START = 120;
 export const SHIFT_MAX = 300;
@@ -50,6 +55,35 @@ export function dealOffers(seed: number): Offer[] {
   return people.map((person, index) => ({ ...person, ...tiers[index]! }));
 }
 
+export function cargoFare(meters: number) {
+  if (meters <= 60) return 40;
+  if (meters <= 120) return 85;
+  return 140;
+}
+
+export const CARGO: Rider[] = [
+  { name: "خضار", dest: "السوق", color: 0x2f6b3a, perk: "hurry", ask: "قبل نص الوقت والأجرة دبل" },
+  { name: "أسمنت", dest: "العمارة", color: 0x8a8178, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
+  { name: "أجهزة", dest: "المحل", color: 0x1d4e89, perk: "none", ask: "وصّل الأجهزة سليمة" },
+  { name: "كراتين", dest: "المخزن", color: 0xc45512, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
+];
+
+const CARGO_TIERS = [
+  { meters: 60, clock: 34, label: "قريب" },
+  { meters: 120, clock: 48, label: "متوسط" },
+  { meters: 220, clock: 64, label: "بعيد" },
+] as const;
+
+/** Three cargo jobs at once. Near, mid, and far are shuffled every deal. */
+export function dealCargo(seed: number): Offer[] {
+  const loads = shuffle(CARGO, seed).slice(0, 3);
+  const tiers = shuffle(CARGO_TIERS, seed + 17);
+  return loads.map((load, index) => {
+    const tier = tiers[index]!;
+    return { ...load, meters: tier.meters, clock: tier.clock, label: tier.label, haul: true };
+  });
+}
+
 export function baseFare(meters: number) {
   if (meters <= 60) return 18;
   if (meters <= 120) return 55;
@@ -57,11 +91,11 @@ export function baseFare(meters: number) {
 }
 
 export function settleFare(
-  offer: { meters: number; clock: number; perk: Perk },
+  offer: { meters: number; clock: number; perk: Perk; haul?: boolean },
   trip: { seconds: number; hits: number; drifts: number; horned: boolean },
   combo: number,
 ) {
-  let pay = baseFare(offer.meters);
+  let pay = offer.haul ? cargoFare(offer.meters) : baseFare(offer.meters);
   if (offer.perk === "clean" && trip.hits === 0) pay = Math.round(pay * 1.5);
   if (offer.perk === "hurry" && trip.seconds < offer.clock / 2) pay *= 2;
   if (offer.perk === "drift") pay += trip.drifts * 5;

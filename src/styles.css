@@ -436,32 +436,6 @@
   touch-action: none;
 }
 
-.wheel {
-  width: 5.6rem;
-  height: 5.6rem;
-  border-radius: 50%;
-  pointer-events: auto;
-  touch-action: none;
-  border: 7px solid #f2c14e;
-  background:
-    radial-gradient(circle, #3a3228 0 18%, #1a1714 19% 34%, transparent 35%),
-    repeating-conic-gradient(from 0deg, #2a241c 0 12deg, #3d342b 12deg 24deg);
-  box-shadow: inset 0 0 0 10px #12100e, 0 8px 0 rgba(0, 0, 0, 0.28);
-  position: relative;
-}
-
-.wheel i {
-  position: absolute;
-  left: 50%;
-  top: 10px;
-  width: 8px;
-  height: 22px;
-  margin-left: -4px;
-  border-radius: 4px;
-  background: #f2c14e;
-  pointer-events: none;
-}
-
 .touch button.horn {
   width: 4.4rem;
   height: 4.4rem;
@@ -752,6 +726,43 @@
   right: 0.45rem;
 }
 
+.pit-card {
+  position: absolute;
+  left: 50%;
+  bottom: 7.4rem;
+  z-index: 6;
+  display: flex;
+  gap: 0.35rem;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.pit-card.is-hidden {
+  display: none;
+}
+
+.pit-card button {
+  width: auto;
+  min-width: 4.6rem;
+  height: auto;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: color-mix(in srgb, #1d4e89 88%, black);
+  color: var(--color-paper);
+  font-family: inherit;
+}
+
+.pit-card button b,
+.pit-card button small {
+  display: block;
+}
+
+.pit-card button small {
+  font-size: 0.68rem;
+  opacity: 0.85;
+}
+
 @media (max-width: 430px) {
   .touch {
     display: flex;
@@ -764,25 +775,21 @@
   }
 
   .touch button.horn,
-  .touch button.nitro-btn {
+  .touch button.nitro-btn,
+  .cluster.steer button {
     width: 48px;
     height: 48px;
     min-width: 48px;
     min-height: 48px;
     margin: 0;
-    font-size: 0.68rem;
+    font-size: 1rem;
     position: static;
     align-self: flex-end;
     box-sizing: border-box;
   }
 
-  .wheel {
-    width: 60px;
-    height: 60px;
-    border-width: 4px;
-    flex: 0 0 60px;
-    box-sizing: border-box;
-    margin: 0 2px 6px 0;
+  .cluster.steer {
+    gap: 0.25rem;
   }
 
   .touch button.pedal {
@@ -814,6 +821,16 @@
   .nitro-meter {
     bottom: 9.6rem;
     width: 4.4rem;
+  }
+
+  .pit-card {
+    bottom: 8.2rem;
+    max-width: 96vw;
+  }
+
+  .pit-card button {
+    min-width: 0;
+    padding: 0.28rem 0.4rem;
   }
 }
 
