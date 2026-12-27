@@ -11,7 +11,9 @@ import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { mergeStatic } from "./merge-static";
 import { shiftStars, starText } from "./stars";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
-import { buildHaraKit, type StreetBox } from "./street-kit";
+import type { StreetBox } from "./street-kit";
+import { ATLAS, buildFacades, cellRect, type FacadeKit, type Quad } from "./facade-kit";
+import { paintAtlas, paintBrick, paintPlaster } from "./facade-atlas";
 
 export type VehicleId = "tuktuk" | "bicycle" | "scooter" | "car" | "moto";
 export type RiderId = "boy" | "girl";
@@ -340,8 +342,6 @@ const PHRASES = [
 ];
 
 const PLACES = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن"];
-const BUILDING_COLORS = [0xd7c4a3, 0xc9845a, 0xe6d3b3, 0xb86b4a, 0xefe2cf, 0xc9a27a];
-const SIGNS = ["بقالة", "قهوة", "مخبز", "حلاق", "عطارة", "عصير"];
 
 declare global {
   interface Window {
@@ -431,7 +431,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice' data-job='car'><b>عربية</b><small>تاكسي المدينة</small></button>" +
     "<button type='button' class='choice' data-job='cargo'><b>تروسيكل</b><small>نقل بضاعة</small></button>" +
     "</div>" +
-    "<p class='hint'>كل ١٥٠ متر محطة: بنزينة وسوبر ماركت وورشة. قف جواها وادفع.</p>" +
+    "<p class='hint'>البنزينة على يمين الطريق كل ١٥٠ متر. ادخل الحارة اليمين وقف، أو دوس فولّي، والوردية تكمل.</p>" +
     "</div>" +
     "<p class='label'>الطريق</p>" +
     "<div class='choices tracks' id='tracks'></div>" +
@@ -514,10 +514,13 @@ export function mountRace(host: HTMLElement) {
   const pitCard = document.createElement("div");
   pitCard.className = "pit-card is-hidden";
   pitCard.innerHTML =
+    "<button type='button' class='fill is-hidden' data-act='fill'><b>فولّي</b><small>ادفع وكمل</small></button>" +
     "<button type='button' data-supply='coffee'><b>قهوة</b><small>١٢ج · +١٠ ث</small></button>" +
     "<button type='button' data-supply='oil'><b>زيت</b><small>١٨ج · حالة</small></button>" +
     "<button type='button' data-supply='tire'><b>كاوتش</b><small>٢٨ج · بنزين</small></button>";
   host.append(pitCard);
+  const fillBtn = pitCard.querySelector<HTMLButtonElement>("[data-act='fill']");
+  const supplyBtns = [...pitCard.querySelectorAll<HTMLButtonElement>("[data-supply]")];
   const perf = document.createElement("div");
   perf.className = "perf is-hidden";
   host.append(perf);
@@ -1758,12 +1761,12 @@ export function mountRace(host: HTMLElement) {
     const sunset = timeOfDay === "sunset";
     paintSky();
     scene.environment = envMaps[timeOfDay];
-    scene.environmentIntensity = night ? 0.42 : sunset ? 1.05 : 1.15;
+    scene.environmentIntensity = night ? 0.95 : sunset ? 1.05 : 1.15;
     scene.background = new THREE.Color(night ? 0x10182c : sunset ? 0xe08958 : 0x8ecff2);
     scene.fog = new THREE.Fog(night ? 0x1a2744 : sunset ? 0xd9a27c : 0xc5dff0, night ? 28 : 40, night ? 120 : sunset ? 130 : 150);
     hemi.color.set(night ? 0x9eb4de : sunset ? 0xffd7b8 : 0xd7eeff);
-    hemi.groundColor.set(night ? 0x1a140e : sunset ? 0x3e5568 : 0x8d9a6a);
-    hemi.intensity = night ? 0.62 : sunset ? 0.68 : 0.85;
+    hemi.groundColor.set(night ? 0x4a3a2c : sunset ? 0x3e5568 : 0x8d9a6a);
+    hemi.intensity = night ? 1.9 : sunset ? 0.68 : 0.85;
     sun.color.set(night ? 0xd5def2 : sunset ? 0xffc27a : 0xfff6e4);
     sun.intensity = night ? 0.85 : sunset ? 2.35 : 2.55;
     sun.position.set(night ? 18 : sunset ? -14 : 8, night ? 28 : sunset ? 16 : 32, night ? -6 : sunset ? 10 : 6);
@@ -1772,13 +1775,104 @@ export function mountRace(host: HTMLElement) {
     renderer.toneMappingExposure = night ? 0.95 : sunset ? 1.02 : 1.06;
     if (lampGlow) lampGlow.emissiveIntensity = night ? 4.2 : sunset ? 0.35 : 0.05;
     if (windowGlow) windowGlow.emissiveIntensity = night ? 1.7 : sunset ? 0.28 : 0.08;
-    poolMat.opacity = night ? 0.38 : 0;
+    poolMat.opacity = night ? 0.3 : 0;
     let kept = 0;
     for (const light of streetLights) {
       const on = night && kept < 2;
       light.intensity = on ? 8 : 0;
       if (on) kept += 1;
     }
+  }
+
+  // Facade paint is made once and shared by every track.
+  function canvasTexture(source: HTMLCanvasElement | null | undefined) {
+    if (!source) return null;
+    const tex = new THREE.CanvasTexture(source);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    disposables.push(tex);
+    return tex;
+  }
+  const atlas = paintAtlas(quality === "low" ? 0.5 : 1);
+  const atlasMap = canvasTexture(atlas?.map);
+  const facadeMat = new THREE.MeshStandardMaterial({
+    map: atlasMap,
+    vertexColors: true,
+    alphaTest: 0.45,
+    side: THREE.DoubleSide,
+    roughness: 0.82,
+    metalness: 0,
+    envMapIntensity: 0.6,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: canvasTexture(atlas?.glow),
+    emissiveIntensity: 0.08,
+  });
+  windowGlow = facadeMat;
+  const wallSize = quality === "low" ? 256 : 512;
+  const plasterMat = new THREE.MeshStandardMaterial({ map: canvasTexture(paintPlaster(wallSize)), roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
+  const brickMat = new THREE.MeshStandardMaterial({ map: canvasTexture(paintBrick(wallSize)), roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
+  disposables.push(facadeMat, plasterMat, brickMat);
+
+  function quadMesh(list: Quad[], material: THREE.Material, wholeImage = false) {
+    const positions = new Float32Array(list.length * 12);
+    const uvs = new Float32Array(list.length * 8);
+    const colors = new Float32Array(list.length * 12);
+    const indices: number[] = [];
+    const tint = new THREE.Color();
+    list.forEach((quad, i) => {
+      quad.corners.forEach((corner, k) => positions.set(corner, i * 12 + k * 3));
+      const [x, y, w, h] = wholeImage ? [0, 0, ATLAS.width, ATLAS.height] : cellRect(quad.cell);
+      const pad = wholeImage ? 0 : 1.5;
+      const u0 = (x + pad) / ATLAS.width;
+      const u1 = (x + w - pad) / ATLAS.width;
+      const v0 = 1 - (y + h - pad) / ATLAS.height;
+      const v1 = 1 - (y + pad) / ATLAS.height;
+      uvs.set([u0, v0, u1, v0, u1, v1, u0, v1], i * 8);
+      tint.setHex(quad.tint);
+      for (let k = 0; k < 4; k++) colors.set([tint.r, tint.g, tint.b], i * 12 + k * 3);
+      const at = i * 4;
+      indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    if (!wholeImage) geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  function placeFacades(kit: FacadeKit, adMaterials: THREE.Material[]) {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const fill = (geo: THREE.BufferGeometry, list: StreetBox[], material: THREE.Material) => {
+      if (!list.length) return;
+      const mesh = new THREE.InstancedMesh(geo, material, list.length);
+      list.forEach((item, index) => {
+        dummy.position.set(item.x, item.y, item.z);
+        dummy.rotation.set(0, item.yaw, 0);
+        dummy.scale.set(item.sx, item.sy, item.sz);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(index, dummy.matrix);
+        mesh.setColorAt(index, color.setHex(item.tint));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.castShadow = quality !== "low";
+      mesh.receiveShadow = true;
+      city.add(mesh);
+    };
+    fill(new THREE.BoxGeometry(1, 1, 1), kit.walls, plasterMat);
+    fill(new THREE.BoxGeometry(1, 1, 1), kit.bricks, brickMat);
+    fill(new THREE.BoxGeometry(1, 1, 1), kit.boxes, mat(0xffffff, 0.9));
+    fill(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), kit.rounds, mat(0xffffff, 0.9));
+    if (kit.quads.length) city.add(quadMesh(kit.quads, facadeMat));
+    adMaterials.forEach((material, index) => {
+      const list = kit.ads.filter((ad) => ad.ad === index);
+      if (list.length) city.add(quadMesh(list, material, true));
+    });
   }
 
   let cityOwned: Array<{ dispose: () => void }> = [];
@@ -1967,29 +2061,7 @@ export function mountRace(host: HTMLElement) {
       city.add(stripe);
     }
 
-    const buildings = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, 0.92), 80);
-    buildings.receiveShadow = true;
-    const windowMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.16,
-      metalness: 0.12,
-      emissive: new THREE.Color(0xffe2b8),
-      emissiveIntensity: 0.28,
-    });
-    windowGlow = windowMat;
-    disposables.push(windowMat);
-    const windows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), windowMat, 420);
     persons = [];
-    let bi = 0;
-    let wi = 0;
-    const signColors = ["#1d4e89", "#8c2f2f", "#2f6b3a", "#c45512", "#3d348b", "#1f6b6b"];
-    const shopGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xffe1b0,
-      emissive: new THREE.Color(0xffb15a),
-      emissiveIntensity: 0.9,
-      roughness: 0.4,
-    });
-    disposables.push(shopGlowMat);
     const samples = COURSE.samples;
     const adMaterials = ADS.map((ad) => {
       const tex = makeAdTexture(ad);
@@ -2005,138 +2077,19 @@ export function mountRace(host: HTMLElement) {
       disposables.push(material);
       return material;
     });
-    function placeHaraStreet() {
-      const kit = buildHaraKit(samples, ROAD_HALF);
-      const plaster = mat(0xffffff, 0.9);
-      const fill = (geo: THREE.BufferGeometry, list: StreetBox[], material: THREE.Material = plaster, colored = true) => {
-        if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(geo, material, list.length);
-        list.forEach((item, index) => {
-          dummy.position.set(item.x, item.y, item.z);
-          dummy.rotation.set(0, item.yaw, 0);
-          dummy.scale.set(item.sx, item.sy, item.sz);
-          dummy.updateMatrix();
-          mesh.setMatrixAt(index, dummy.matrix);
-          if (colored) mesh.setColorAt(index, color.setHex(item.tint));
-        });
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        mesh.castShadow = quality !== "low";
-        mesh.receiveShadow = true;
-        city.add(mesh);
-      };
-      fill(new THREE.BoxGeometry(1, 1, 1), [...kit.masses, ...kit.trims, ...kit.bases, ...kit.awnings, ...kit.balconies, ...kit.laundry, ...kit.units, ...kit.props]);
-      fill(new THREE.PlaneGeometry(1, 1), kit.windows, windowMat);
-      fill(new THREE.PlaneGeometry(1, 1), kit.screens);
-      fill(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), kit.dishes);
-      fill(new THREE.CylinderGeometry(0.45, 0.5, 1, 8), kit.tanks);
-      for (let shop = 0; shop < adMaterials.length; shop++) {
-        fill(new THREE.PlaneGeometry(1, 1), kit.ads.filter((ad) => ad.tint === shop), adMaterials[shop]!, false);
-      }
-      const room = quality === "low" ? 20 : 40;
-      for (const person of kit.people) {
-        if (persons.length >= room) break;
-        persons.push(person);
-      }
+    const kit: FacadeKit = buildFacades(
+      samples,
+      ROAD_HALF,
+      trackId === "corniche" ? "corniche" : trackId === "alleys" ? "alleys" : "hara",
+      adMaterials.length,
+      quality === "low",
+    );
+    placeFacades(kit, adMaterials);
+    const room = quality === "low" ? 20 : 40;
+    for (const person of kit.people) {
+      if (persons.length >= room) break;
+      persons.push(person);
     }
-    if (trackId === "hara") placeHaraStreet();
-    else for (let i = 0; i < samples.length && bi < 80; i += 6) {
-      const point = samples[i]!;
-      const ahead = samples[(i + 2) % samples.length]!;
-      const bend = Math.hypot(point.tx - ahead.tx, point.tz - ahead.tz);
-      if (bend > 0.45) continue;
-      for (const side of [-1, 1] as const) {
-        if (bi >= 80) break;
-        const h = 6 + rand() * 6;
-        const depth = 5.2;
-        const width = 7.2;
-        const outward = ROAD_HALF + 1.8 + depth / 2;
-        dummy.position.set(point.x + point.rx * side * outward, h / 2, point.z + point.rz * side * outward);
-        dummy.rotation.set(0, point.yaw, 0);
-        dummy.scale.set(depth, h, width);
-        dummy.updateMatrix();
-        buildings.setMatrixAt(bi, dummy.matrix);
-        color.setHex(BUILDING_COLORS[bi % BUILDING_COLORS.length]!);
-        buildings.setColorAt(bi, color);
-
-        const face = ROAD_HALF + 1.62;
-        const faceYaw = Math.atan2(-side * point.rx, -side * point.rz);
-        const awningColors = [0xc0392b, 0x1d4e89, 0xe07a32, 0x2f6b3a, 0xf0c014, 0x6b3f8c];
-        const front = solidBox(0.22, 2.15, 6.2, 0x1c1714, 0.84);
-        front.position.set(point.x + point.rx * side * (ROAD_HALF + 1.55), 1.08, point.z + point.rz * side * (ROAD_HALF + 1.55));
-        front.rotation.y = point.yaw;
-        const awning = solidBox(0.85, 0.12, 6.4, awningColors[bi % awningColors.length]!, 0.62);
-        awning.position.set(point.x + point.rx * side * (ROAD_HALF + 1.15), 2.25, point.z + point.rz * side * (ROAD_HALF + 1.15));
-        awning.rotation.y = point.yaw;
-        const shopGlow = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 5.6), shopGlowMat);
-        shopGlow.position.set(point.x + point.rx * side * (ROAD_HALF + 1.22), 2.08, point.z + point.rz * side * (ROAD_HALF + 1.22));
-        shopGlow.rotation.y = point.yaw;
-        city.add(front, awning, shopGlow);
-        for (let row = 0; row < 3; row++) {
-          for (let col = 0; col < 2; col++) {
-            const yy = 1.8 + row * 2.1;
-            if (yy > h - 0.8 || wi >= 420) continue;
-            const along = (col - 0.5) * 2.2;
-            dummy.position.set(
-              point.x + point.rx * side * face + point.tx * along,
-              yy,
-              point.z + point.rz * side * face + point.tz * along,
-            );
-            dummy.rotation.set(0, faceYaw, 0);
-            dummy.scale.set(0.9, 1.15, 1);
-            dummy.updateMatrix();
-            windows.setMatrixAt(wi, dummy.matrix);
-            color.setHex(rand() > 0.7 ? 0xf3d7a4 : 0xb7d7e6);
-            windows.setColorAt(wi, color);
-            wi++;
-          }
-        }
-
-        if (h > 6.4 && persons.length < (quality === "low" ? 16 : 40) && bi % 2 === 0) {
-          const by = 3.2;
-          const slab = solidBox(2.1, 0.1, 0.7, 0x8a8178, 0.85);
-          slab.position.set(point.x + point.rx * side * (face + 0.2), by, point.z + point.rz * side * (face + 0.2));
-          slab.rotation.y = point.yaw;
-          city.add(slab);
-          persons.push({
-            x: point.x + point.rx * side * face,
-            y: by + 0.42,
-            z: point.z + point.rz * side * face,
-            phase: rand() * 6,
-            yaw: Math.atan2(side * point.rx, side * point.rz),
-            spot: "balcony",
-            scale: 0.88 + rand() * 0.16,
-          });
-        }
-
-        if (bi % 3 === 0) {
-          const label = SIGNS[bi % SIGNS.length]!;
-          const tex = makeSignTexture(label, signColors[bi % signColors.length]!, "#f7f1e6");
-          if (tex) {
-            const signMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
-            disposables.push(signMat);
-            const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.15), signMat);
-            sign.position.set(point.x + point.rx * side * (face - 0.05) + point.tx * 1.6, 2.55, point.z + point.rz * side * (face - 0.05) + point.tz * 1.6);
-            sign.rotation.y = faceYaw;
-            city.add(sign);
-          }
-        }
-
-        const board = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 2.35), adMaterials[bi % adMaterials.length]!);
-        const adY = Math.min(h - 1.35, 4.7);
-        board.position.set(point.x + point.rx * side * (face - 0.02), adY, point.z + point.rz * side * (face - 0.02));
-        board.rotation.y = faceYaw;
-        city.add(board);
-        bi++;
-      }
-    }
-    buildings.count = bi;
-    windows.count = wi;
-    if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true;
-    if (windows.instanceColor) windows.instanceColor.needsUpdate = true;
-    buildings.instanceMatrix.needsUpdate = true;
-    windows.instanceMatrix.needsUpdate = true;
-    if (trackId !== "hara" && bi > 0) city.add(buildings, windows);
 
     const crowdCap = quality === "low" ? 72 : quality === "high" ? 180 : 120;
     const crowdStep = quality === "low" ? 6 : 3;
@@ -2161,16 +2114,16 @@ export function mountRace(host: HTMLElement) {
 
     const clothMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0 });
     disposables.push(clothMat);
-    bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.16, 0.36, 3, 6), clothMat, persons.length);
-    heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.145, 10, 8), mat(0xf0c2a2, 0.62), persons.length);
+    bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.16, 0.36, 2, 6), clothMat, persons.length);
+    heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.145, 8, 5), mat(0xf0c2a2, 0.62), persons.length);
     bodies.castShadow = true;
     heads.castShadow = true;
     const shirtColors = [0x2457a6, 0xc23b5a, 0x2f6b3a, 0xf2c14e, 0x6b3f8c, 0xe07a32];
-    const armGeo = new THREE.CapsuleGeometry(0.045, 0.18, 3, 5);
+    const armGeo = new THREE.CapsuleGeometry(0.045, 0.18, 1, 4);
     armsL = new THREE.InstancedMesh(armGeo, clothMat, persons.length);
     armsR = new THREE.InstancedMesh(armGeo, clothMat, persons.length);
-    pants = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.15, 0.2, 2, 5), clothMat, persons.length);
-    hair = new THREE.InstancedMesh(new THREE.SphereGeometry(0.135, 8, 6), clothMat, persons.length);
+    pants = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.15, 0.2, 1, 5), clothMat, persons.length);
+    hair = new THREE.InstancedMesh(new THREE.SphereGeometry(0.135, 6, 4), clothMat, persons.length);
     armsL.castShadow = true;
     armsR.castShadow = true;
     pants.castShadow = true;
@@ -2199,17 +2152,15 @@ export function mountRace(host: HTMLElement) {
     const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 3.1, 5), mat(0x8a5a32, 0.9), 40);
     const crowns = new THREE.InstancedMesh(new THREE.SphereGeometry(0.95, 6, 5), mat(0x2f7d46, 0.85), 40);
     let palms = 0;
-    for (let i = 0; i < COURSE.samples.length && palms < 40; i += 14) {
-      const point = COURSE.samples[i]!;
-      const side = i % 28 === 0 ? -1 : 1;
-      const out = ROAD_HALF + 3.4;
-      dummy.position.set(point.x + point.rx * side * out, 1.55, point.z + point.rz * side * out);
+    for (const gap of kit.gaps) {
+      if (palms >= 40) break;
+      dummy.position.set(gap.x, 1.55, gap.z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       trunks.setMatrixAt(palms, dummy.matrix);
       dummy.position.y = 3.25;
-      dummy.scale.set(1, 0.45, 1);
+      dummy.scale.set(1, 0.7, 1);
       dummy.updateMatrix();
       crowns.setMatrixAt(palms, dummy.matrix);
       palms++;
@@ -2553,6 +2504,7 @@ export function mountRace(host: HTMLElement) {
   let poacher: Actor | null = null;
   let poachIndex = 0;
   let poachCd = 0;
+  let poacherHitCd = 0;
   const TRAFFIC_IDS = ["car-city", "car-taxi", "moto-work"];
   let showcase: { root: THREE.Group; wheels: Wheel[]; kind: VehicleId; who: RiderId; variant: string } | null = null;
 
@@ -3104,9 +3056,10 @@ export function mountRace(host: HTMLElement) {
     scene.add(group);
     return { pad, group, body, head, arm, crate, board, signMap, sign, label: "" };
   }
-  const stands = [makeStand(), makeStand(), makeStand()];
+  const stands = Array.from({ length: 10 }, () => makeStand());
   const arrowDir = new THREE.Vector3();
   const arrowUp = new THREE.Vector3(0, 1, 0);
+  const gasAim = new THREE.Vector3();
 
   function hideTaxi() {
     taxiArrow.visible = false;
@@ -3162,9 +3115,10 @@ export function mountRace(host: HTMLElement) {
       if (!stand) return;
       stand.body.material.color.setHex(offer.color);
       tintGroup(stand.pad, offer.color);
-      parkFare(stand.pad, offer.pickS, index === 1 ? -side : side);
-      parkFare(stand.group, offer.pickS, index === 1 ? -side : side);
-      offer.side = index === 1 ? -side : side;
+      const sideSign = index % 2 === 0 ? 1 : -1;
+      parkFare(stand.pad, offer.pickS, sideSign * side);
+      parkFare(stand.group, offer.pickS, sideSign * side);
+      offer.side = sideSign * side;
       const haul = !!offer.haul;
       stand.body.visible = !haul;
       stand.head.visible = !haul;
@@ -3183,7 +3137,7 @@ export function mountRace(host: HTMLElement) {
       stand.label = "";
     }
     fareWho.textContent = "اختار زبون";
-    fareWhere.textContent = lives.map((offer) => `${offer.label} ${offer.meters}`).join(" · ");
+    fareWhere.textContent = `${lives.length} زباين على الطريق`;
     fareChip.classList.remove("is-hidden");
     farePop = 1.5;
   }
@@ -3285,7 +3239,7 @@ export function mountRace(host: HTMLElement) {
     for (const mark of stationMarks(COURSE.length)) {
       for (const bay of bays) {
         const point = sampleAt(mark + bay.at);
-        const padSide = Math.max(1.35, ROAD_HALF - 1.15);
+        const padSide = Math.max(1.6, ROAD_HALF - 2.05);
         const shedSide = ROAD_HALF + 1.55;
         const group = new THREE.Group();
         const ox = point.rx * (shedSide - padSide);
@@ -3433,19 +3387,80 @@ export function mountRace(host: HTMLElement) {
     shout(next.shout, 0.7);
   }
 
+  function shoulderBay(kind: PitPad["kind"]) {
+    if (!player) return null;
+    const len = Math.max(1, COURSE.length);
+    const me = nearestCourse(player.x, player.z, player.along);
+    let best: { pad: PitPad; along: number } | null = null;
+    for (const pad of pitPads) {
+      if (pad.kind !== kind) continue;
+      const along = Math.abs(loopGap(player.along, pad.s, len));
+      if (!best || along < best.along) best = { pad, along };
+    }
+    if (!best) return null;
+    return { ...best, onShoulder: me.side > Math.max(0.9, ROAD_HALF - 2.7) };
+  }
+
+  function enteredBay(bay: { along: number; onShoulder: boolean } | null) {
+    if (!bay || !player) return false;
+    if (Math.abs(player.speed) > 7.5 || bay.along > 7) return false;
+    return bay.onShoulder || bay.along < 4.5;
+  }
+
+  function resumeShift() {
+    if (taxiStep === "drop" && active) {
+      dropPad.visible = true;
+      taxiArrow.visible = true;
+      return;
+    }
+    if (lives.length) {
+      taxiStep = "choose";
+      showOffers();
+      return;
+    }
+    rollOffers();
+  }
+
   function serviceDriveIn() {
     if (!player) return;
     const market = closestPit("market");
-    if (market && market.gap < 8) pitCard.classList.remove("is-hidden");
-    else pitCard.classList.add("is-hidden");
-    const near = closestPit();
-    if (!near || near.gap > 6.2) pitLatch = "";
-    if (!near || near.gap > 3.3 || Math.abs(player.speed) > 5.5) return;
-    const key = `${near.pad.kind}@${near.pad.s}`;
-    if (pitLatch === key || near.pad.kind === "market") return;
-    pitLatch = key;
-    if (near.pad.kind === "gas") fillTank();
-    else fixBody();
+    const gas = shoulderBay("gas");
+    const fix = shoulderBay("fix");
+    const nearMarket = !!market && market.gap < 8;
+    const nearGas = !!gas && gas.along < 12;
+    pitCard.classList.toggle("is-hidden", !(nearMarket || nearGas));
+    fillBtn?.classList.toggle("is-hidden", !nearGas);
+    for (const button of supplyBtns) button.classList.toggle("is-hidden", !nearMarket);
+    if (gas && gas.along > 12 && pitLatch.startsWith("gas@")) pitLatch = "";
+    if (fix && fix.along > 12 && pitLatch.startsWith("fix@")) pitLatch = "";
+    if (enteredBay(gas) && fuel < 92) {
+      const key = `gas@${gas!.pad.s}`;
+      if (pitLatch !== key) {
+        pitLatch = key;
+        fillTank();
+        if (taxiStep === "gas" || taxiStep === "shop") resumeShift();
+      }
+    } else if (enteredBay(fix)) {
+      const key = `fix@${fix!.pad.s}`;
+      if (pitLatch !== key) {
+        pitLatch = key;
+        fixBody();
+        if ((taxiStep === "shop" || taxiStep === "gas") && fuel < 30) showService("gas");
+        else if (taxiStep === "shop" || taxiStep === "gas") resumeShift();
+      }
+    }
+  }
+
+  function pumpHere() {
+    const gas = shoulderBay("gas");
+    if (!player || !gas || gas.along > 12) {
+      shout("قرب من البنزينة", 0.7);
+      return;
+    }
+    player.speed *= 0.15;
+    pitLatch = `gas@${gas.pad.s}`;
+    fillTank();
+    if (taxiStep === "gas" || taxiStep === "shop") resumeShift();
   }
 
   function showService(kind: "shop" | "gas") {
@@ -3479,10 +3494,7 @@ export function mountRace(host: HTMLElement) {
       showService("shop");
       return;
     }
-    if (fuel < 24) {
-      showService("gas");
-      return;
-    }
+    if (fuel < 24) shout("ادخل البنزينة وكمل الوردية", 0.9);
     rollOffers();
   }
 
@@ -3490,11 +3502,16 @@ export function mountRace(host: HTMLElement) {
     offerSeed += 1;
     const dealt = (job === "cargo" ? dealCargo(offerSeed) : dealOffers(offerSeed));
     const base = player?.along ?? 10;
-    lives = dealt.map((offer, index) => ({
-      ...offer,
-      pickS: base + 24 + index * 18,
-      side: index === 1 ? -1 : 1,
-    }));
+    const len = Math.max(1, COURSE.length);
+    lives = dealt.map((offer, index) => {
+      let pickS = base + 18 + index * 14;
+      let guard = 0;
+      while (onServiceBay(((pickS % len) + len) % len, len) && guard < 6) {
+        pickS += 7;
+        guard += 1;
+      }
+      return { ...offer, pickS, side: index % 2 === 0 ? 1 : -1 };
+    });
     poachIndex = farthestIndex(lives.map((offer) => offer.pickS));
     poachCd = 1.6;
     parkPoacherBehind();
@@ -3749,6 +3766,33 @@ export function mountRace(host: HTMLElement) {
     poacher.baseX = side;
   }
 
+  /** The rival tuk blocks the player like any other vehicle, but never shoves a player who is ahead of it. */
+  function bumpPoacher(dt: number) {
+    if (!poacher || !player) return;
+    poacherHitCd = Math.max(0, poacherHitCd - dt);
+    const me = player;
+    const reachLong = (me.kind === "car" ? 1.55 : 1.05) + (poacher.kind === "car" ? 1.55 : 1.05);
+    const reachWide = (me.kind === "car" ? 0.72 : 0.58) + (poacher.kind === "car" ? 0.72 : 0.58);
+    const fx = -Math.sin(poacher.yaw);
+    const fz = -Math.cos(poacher.yaw);
+    const rx = Math.cos(poacher.yaw);
+    const rz = -Math.sin(poacher.yaw);
+    const long = (me.x - poacher.x) * fx + (me.z - poacher.z) * fz;
+    const side = (me.x - poacher.x) * rx + (me.z - poacher.z) * rz;
+    const push = boxPush(long, side, reachLong, reachWide);
+    if (!push) return;
+    me.x += fx * push.along + rx * push.side;
+    me.z += fz * push.along + rz * push.side;
+    if (poacherHitCd > 0) return;
+    poacherHitCd = 1.4;
+    if (Math.abs(me.speed) < 1.5) return;
+    me.speed *= 0.6;
+    scratch(6);
+    shake = Math.max(shake, 0.32);
+    thud();
+    shout("خبطت المنافس!", 0.7);
+  }
+
   function updatePoacher(dt: number) {
     if (playMode !== "taxi" || taxiStep !== "choose" || !lives.length) return;
     ensurePoacher();
@@ -3766,6 +3810,15 @@ export function mountRace(host: HTMLElement) {
     if (delta > len * 0.5) delta -= len;
     if (delta < -len * 0.5) delta += len;
     poacher.speed = Math.max(6.4, taxiKit().stats.max * 0.9);
+    // Swing around the player instead of driving through.
+    const gapToMe = loopGap(poacher.along, me.along, len) * Math.sign(delta || 1);
+    const mySide = nearestCourse(me.x, me.z, me.along).side;
+    const room = (me.kind === "car" ? 0.72 : 0.58) + (poacher.kind === "car" ? 0.72 : 0.58) + 0.35;
+    const homeSide = Math.min(ROAD_HALF - 1.1, 1.5);
+    let aimSide = homeSide;
+    if (gapToMe > -2.6 && gapToMe < 9 && Math.abs(mySide - homeSide) < room) aimSide = mySide > 0 ? mySide - room : mySide + room;
+    poacher.baseX += clamp(aimSide - poacher.baseX, -3 * dt, 3 * dt);
+    if (gapToMe > 0 && gapToMe < 3.2 && Math.abs(mySide - poacher.baseX) < room - 0.2) poacher.speed = Math.min(poacher.speed, Math.max(0, me.speed));
     poacher.along += Math.sign(delta || 1) * poacher.speed * dt;
     const point = sampleAt(poacher.along);
     poacher.x = point.x + point.rx * poacher.baseX;
@@ -3799,6 +3852,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     updateTraffic(dt);
+    bumpPoacher(dt);
     if (taxiStep === "drop" && active) {
       taxiClock -= dt;
       fareAge += dt;
@@ -3813,11 +3867,10 @@ export function mountRace(host: HTMLElement) {
     condition = Math.max(0, condition - wearUse(player.speed, dt));
     if (fuel <= 0 && !fuelWarned) {
       fuelWarned = true;
-      shout("البنزين خلّص، ادخل أقرب بنزينة", 0.9);
+      shout("البنزين خلّص، ادخل البنزينة على اليمين", 0.9);
     }
     if (fuel > 12) fuelWarned = false;
-    if (taxiStep === "choose" || taxiStep === "drop") serviceDriveIn();
-    else pitCard.classList.add("is-hidden");
+    serviceDriveIn();
     farePop = Math.max(0, farePop - dt);
     if (farePop <= 0) fareChip.classList.add("is-hidden");
     const slow = Math.abs(player.speed) < 6;
@@ -3849,7 +3902,14 @@ export function mountRace(host: HTMLElement) {
         rollOffers();
         return;
       }
-      if (nearestOffer && nearestAt) pointArrow(nearestAt, nearestOffer.color);
+      if (fuel < 22) {
+        const pads = pitPads.filter((pad) => pad.kind === "gas");
+        const bay = pads[nextBay(me.along, pads.map((pad) => pad.s), COURSE.length)];
+        if (bay) {
+          gasAim.set(bay.x, 0, bay.z);
+          pointArrow(gasAim, 0x2f6b3a);
+        }
+      } else if (nearestOffer && nearestAt) pointArrow(nearestAt, nearestOffer.color);
       updatePoacher(dt);
       if (taxiStep !== "choose") return;
       if (nearestOffer && nearestGap < 2.8 && Math.abs(me.speed) < 7) board(nearestOffer);
@@ -3889,15 +3949,6 @@ export function mountRace(host: HTMLElement) {
       }
       shout(`+${pay} جنيه`, 0.65);
       openPit(false);
-    } else if ((taxiStep === "shop" || taxiStep === "gas") && gap < 3.2 && slow) {
-      if (taxiStep === "shop") {
-        fixBody();
-        if (fuel < 30) showService("gas");
-        else rollOffers();
-      } else {
-        fillTank();
-        rollOffers();
-      }
     }
   }
 
@@ -4136,9 +4187,10 @@ export function mountRace(host: HTMLElement) {
         phase = "race";
         launchGrace = 0.85;
         if (playMode === "taxi") {
-          if (condition < 42 || fuel < 24) openPit(false);
-          else rollOffers();
-          shout("أول أوردر", 0.6);
+          rollOffers();
+          if (fuel < 24) shout("البنزين ناقص، ادخل البنزينة وكمل", 1.1);
+          else if (condition < 42) shout("عدّي على الورشة والوردية مكملة", 1.1);
+          else shout("أول أوردر", 0.6);
         } else {
           shout("يلا بينا!");
           say("يلا بينا! السباق بدأ");
@@ -4769,6 +4821,7 @@ export function mountRace(host: HTMLElement) {
   pitCard.querySelectorAll<HTMLButtonElement>("[data-supply]").forEach((button) => {
     button.addEventListener("click", () => buySupply(button.dataset.supply || ""));
   });
+  pitCard.querySelector("[data-act='fill']")?.addEventListener("click", () => pumpHere());
   menu.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((button) => {
     button.addEventListener("click", () => {
       playMode = button.dataset.mode === "taxi" ? "taxi" : "race";

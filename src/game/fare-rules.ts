@@ -15,6 +15,10 @@ export const RIDERS: Rider[] = [
   { name: "الحاج سيد", dest: "الجامع", color: 0x1d4e89, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
   { name: "سلمى", dest: "المدرسة", color: 0xf2c14e, perk: "none", ask: "على المدرسة بسرعة" },
   { name: "عبده", dest: "الورشة", color: 0x6b3f8c, perk: "none", ask: "وديني الورشة" },
+  { name: "محمود", dest: "البيت", color: 0x3d348b, perk: "hurry", ask: "على البيت بسرعة" },
+  { name: "فاطمة", dest: "السوق", color: 0xc45512, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
+  { name: "كريم", dest: "السنترال", color: 0x1f6b6b, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
+  { name: "دينا", dest: "العيادة", color: 0xe4378b, perk: "drift", ask: "كل انجراف بخمسة جنيه" },
 ];
 
 export const TIERS = [
@@ -48,11 +52,16 @@ export function shuffle<T>(list: readonly T[], seed: number) {
   return out;
 }
 
-/** Three customers at once. Near, mid, and far are shuffled every deal. */
+/** Up to ten customers at once. Near, mid, and far stay in the mix. */
+export const OFFER_OPEN = 10;
+
 export function dealOffers(seed: number): Offer[] {
-  const people = shuffle(RIDERS, seed).slice(0, 3);
-  const tiers = shuffle(TIERS, seed + 17);
-  return people.map((person, index) => ({ ...person, ...tiers[index]! }));
+  const people = shuffle(RIDERS, seed);
+  const tiers = shuffle(
+    Array.from({ length: OFFER_OPEN }, (_, index) => TIERS[index % TIERS.length]!),
+    seed + 17,
+  );
+  return tiers.map((tier, index) => ({ ...people[index % people.length]!, ...tier }));
 }
 
 export function cargoFare(meters: number) {
@@ -66,6 +75,12 @@ export const CARGO: Rider[] = [
   { name: "أسمنت", dest: "العمارة", color: 0x8a8178, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
   { name: "أجهزة", dest: "المحل", color: 0x1d4e89, perk: "none", ask: "وصّل الأجهزة سليمة" },
   { name: "كراتين", dest: "المخزن", color: 0xc45512, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
+  { name: "موبيليا", dest: "الشقة", color: 0x8c5a3c, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
+  { name: "مياه", dest: "العمارة", color: 0x3d7ea6, perk: "hurry", ask: "قبل نص الوقت والأجرة دبل" },
+  { name: "حدايد", dest: "الموقع", color: 0x5c6670, perk: "none", ask: "وصّل الحدايد سليمة" },
+  { name: "قماش", dest: "التجار", color: 0x8c2f5b, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
+  { name: "فراخ", dest: "المطعم", color: 0xc9845a, perk: "hurry", ask: "قبل نص الوقت والأجرة دبل" },
+  { name: "كتب", dest: "المكتبة", color: 0x2f4f6b, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
 ];
 
 const CARGO_TIERS = [
@@ -74,14 +89,20 @@ const CARGO_TIERS = [
   { meters: 220, clock: 64, label: "بعيد" },
 ] as const;
 
-/** Three cargo jobs at once. Near, mid, and far are shuffled every deal. */
+/** Up to ten cargo jobs at once. Near, mid, and far stay in the mix. */
 export function dealCargo(seed: number): Offer[] {
-  const loads = shuffle(CARGO, seed).slice(0, 3);
-  const tiers = shuffle(CARGO_TIERS, seed + 17);
-  return loads.map((load, index) => {
-    const tier = tiers[index]!;
-    return { ...load, meters: tier.meters, clock: tier.clock, label: tier.label, haul: true };
-  });
+  const loads = shuffle(CARGO, seed);
+  const tiers = shuffle(
+    Array.from({ length: OFFER_OPEN }, (_, index) => CARGO_TIERS[index % CARGO_TIERS.length]!),
+    seed + 17,
+  );
+  return tiers.map((tier, index) => ({
+    ...loads[index % loads.length]!,
+    meters: tier.meters,
+    clock: tier.clock,
+    label: tier.label,
+    haul: true,
+  }));
 }
 
 export function baseFare(meters: number) {

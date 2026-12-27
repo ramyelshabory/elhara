@@ -12,7 +12,10 @@ test("a full shift resolves on every track", () => {
     let left = SHIFT_START;
     let drops = 0;
     const offers = dealOffers(track.length * 11);
-    assert.deepEqual(offers.map((offer) => offer.meters).sort((a, b) => a - b), [60, 120, 220]);
+    assert.equal(offers.length, 10);
+    assert.ok(offers.some((offer) => offer.meters === 60));
+    assert.ok(offers.some((offer) => offer.meters === 120));
+    assert.ok(offers.some((offer) => offer.meters === 220));
     for (const offer of offers) {
       const seconds = offer.clock * 0.4;
       const hits = offer.meters === 220 ? 1 : 0;

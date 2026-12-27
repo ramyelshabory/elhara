@@ -785,9 +785,8 @@
   display: block;
 }
 
-.pit-card button small {
-  font-size: 0.68rem;
-  opacity: 0.85;
+.pit-card button.fill {
+  background: color-mix(in srgb, #2f6b3a 90%, black);
 }
 
 @media (max-width: 430px) {

@@ -7,10 +7,11 @@ const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 test("every deal shows near, mid, and far in a shuffled order", () => {
   const first = dealOffers(3).map((offer) => offer.meters);
   const second = dealOffers(9).map((offer) => offer.meters);
-  assert.deepEqual([...first].sort((a, b) => a - b), [60, 120, 220]);
-  assert.equal(first.length, 3);
+  assert.equal(first.length, 10);
+  assert.ok(first.includes(60) && first.includes(120) && first.includes(220));
   const orders = [3, 4, 5, 8, 9].map((seed) => dealOffers(seed).map((offer) => offer.meters).join(","));
   assert.ok(new Set(orders).size > 1);
+  assert.notEqual(first.join(","), second.join(","));
   assert.equal(baseFare(120), 55);
   assert.ok(baseFare(60) < baseFare(120));
   assert.ok(baseFare(120) < baseFare(220));
@@ -48,7 +49,10 @@ test("a fast drop adds eight seconds and the whole shift stays inside five minut
 
 test("a cargo run pays more than a passenger fare of the same length", () => {
   const loads = dealCargo(4);
-  assert.deepEqual([...loads.map((offer) => offer.meters)].sort((a, b) => a - b), [60, 120, 220]);
+  assert.equal(loads.length, 10);
+  assert.ok(loads.some((offer) => offer.meters === 60));
+  assert.ok(loads.some((offer) => offer.meters === 120));
+  assert.ok(loads.some((offer) => offer.meters === 220));
   assert.ok(loads.every((offer) => offer.haul));
   assert.equal(cargoFare(120), 64);
   assert.ok(cargoFare(120) > baseFare(120));
