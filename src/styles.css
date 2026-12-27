@@ -110,6 +110,13 @@
   font-weight: 800;
 }
 
+.taxi-bars > b {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: #f2c14e;
+  font-size: 0.85rem;
+}
+
 .taxi-bars div + div {
   margin-top: 0.28rem;
 }
@@ -315,6 +322,56 @@
   font-size: 0.82rem;
   align-self: center;
   margin-bottom: 1.6rem;
+}
+
+@media (max-width: 820px) {
+  .touch {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: end;
+    column-gap: 0.35rem;
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+  }
+
+  .cluster.steer {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .cluster.steer button {
+    width: 3.5rem;
+    height: 3.5rem;
+  }
+
+  .pedals {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .touch button.horn,
+  .touch button.nitro-btn {
+    grid-row: 1;
+    grid-column: 2;
+    width: 3.15rem;
+    height: 3.15rem;
+    margin-bottom: 0;
+    font-size: 0.68rem;
+    justify-self: center;
+  }
+
+  .touch button.horn {
+    align-self: end;
+  }
+
+  .touch button.nitro-btn {
+    align-self: start;
+    margin-top: 0.2rem;
+  }
+
+  .touch button.pedal {
+    width: 4.3rem;
+  }
 }
 
 @media (hover: none), (pointer: coarse) {

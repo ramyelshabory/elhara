@@ -15,6 +15,11 @@ test("a fare that passes the target counts as a cleared stage", () => {
   assert.equal(crossedStage(40, 80), false);
 });
 
+test("the last thousand still counts as a cleared stage", () => {
+  assert.equal(crossedStage(980, 1040), true);
+  assert.equal(crossedStage(1040, 1200), false);
+});
+
 test("each tuk upgrade costs the stage you just cleared", () => {
   assert.deepEqual(
     TUK_LADDER.map((tuk) => tuk.price),

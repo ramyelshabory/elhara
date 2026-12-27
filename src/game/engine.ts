@@ -377,7 +377,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='radar-wrap'><canvas data-k='radar' width='180' height='180'></canvas></div>" +
     "<div class='speedo'><strong data-k='speed'>0</strong><span>كم/س</span></div>" +
     "<div class='nitro-meter'><span>نيترو</span><i><b data-k='nitro'></b></i></div>" +
-    "<div class='taxi-bars is-hidden'><div><span>بنزين</span><i><b data-k='fuel'></b></i></div><div><span>حالة التوك</span><i><b data-k='body'></b></i></div></div>";
+    "<div class='taxi-bars is-hidden'><b data-k='shift'>٣:٠٠</b><div><span>بنزين</span><i><b data-k='fuel'></b></i></div><div><span>حالة التوك</span><i><b data-k='body'></b></i></div></div>";
 
   const streak = document.createElement("div");
   streak.className = "streak";
@@ -489,7 +489,7 @@ export function mountRace(host: HTMLElement) {
   let showPerf = false;
   const downloadChip = document.createElement("a");
   downloadChip.className = "download-chip";
-  downloadChip.title = "موديلات المركبات: Vinish.dev · CC BY 4.0";
+  downloadChip.textContent = "نزّل اللعبة";
   downloadChip.download = "سباق-الحارة.html";
   host.append(downloadChip);
   const prefix =
@@ -515,6 +515,7 @@ export function mountRace(host: HTMLElement) {
   const taxiBars = hud.querySelector<HTMLElement>(".taxi-bars")!;
   const fuelFill = hud.querySelector<HTMLElement>("[data-k='fuel']")!;
   const bodyFill = hud.querySelector<HTMLElement>("[data-k='body']")!;
+  const shiftEl = hud.querySelector<HTMLElement>("[data-k='shift']")!;
   const speedEl = hud.querySelector<HTMLElement>("[data-k='speed']")!;
   const nitroFill = hud.querySelector<HTMLElement>("[data-k='nitro']")!;
   const trackEl = hud.querySelector<HTMLElement>("[data-k='track']")!;
@@ -539,6 +540,7 @@ export function mountRace(host: HTMLElement) {
   let aiLevel: "easy" | "normal" | "hard" = "normal";
   let playMode: "race" | "taxi" = "race";
   let taxiClock = 0;
+  let shiftLeft = 180;
   let taxiMoney = 0;
   let taxiDrops = 0;
   let fareIndex = 0;
@@ -970,12 +972,13 @@ export function mountRace(host: HTMLElement) {
     visual.add(turn);
     const wheels = collectWheels(model);
     if (!wheels.length && kit.family === "tuktuk") {
-      const radius = Math.max(0.22, size.y * 0.18);
+      const radius = Math.max(0.16, Math.min(0.32, size.y * 0.11));
+      const ground = -model.position.y;
       const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.92 });
       const spots: Array<[number, number, number]> = [
-        [0, radius, size.z * 0.36],
-        [size.x * 0.34, radius, -size.z * 0.3],
-        [-size.x * 0.34, radius, -size.z * 0.3],
+        [0, ground + radius, size.z * 0.36],
+        [size.x * 0.36, ground + radius, -size.z * 0.3],
+        [-size.x * 0.36, ground + radius, -size.z * 0.3],
       ];
       for (const [x, y, z] of spots) {
         const pivot = new THREE.Group();
@@ -1724,7 +1727,7 @@ export function mountRace(host: HTMLElement) {
         const b = a + 1;
         const c = j * 2;
         const d = c + 1;
-        indices.push(a, c, b, b, c, d);
+        indices.push(a, b, c, b, d, c);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -1752,7 +1755,7 @@ export function mountRace(host: HTMLElement) {
         const ib = ia + 1;
         const ja = j * 2;
         const jb = ja + 1;
-        indices.push(ia, ja, ib, ib, ja, jb);
+        indices.push(ia, ib, ja, ib, jb, ja);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -1793,7 +1796,7 @@ export function mountRace(host: HTMLElement) {
         const b = a + 1;
         const c = j * 2;
         const d = c + 1;
-        indices.push(a, c, b, b, c, d);
+        indices.push(a, b, c, b, d, c);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -2730,6 +2733,9 @@ export function mountRace(host: HTMLElement) {
     phase = "paused";
     pauseSheet.classList.remove("is-hidden");
     if (radioGain) radioGain.gain.value = 0.0001;
+    if (engineGain) engineGain.gain.value = 0.0001;
+    if (windGain) windGain.gain.value = 0.0001;
+    if (skidGain) skidGain.gain.value = 0.0001;
   }
 
   function bestKey() {
@@ -2876,8 +2882,10 @@ export function mountRace(host: HTMLElement) {
   }
 
   function placeServices() {
-    parkFare(shopPad, COURSE.length * 0.3, Math.min(ROAD_HALF - 0.7, 2.3));
-    parkFare(gasPad, COURSE.length * 0.66, -Math.min(ROAD_HALF - 0.7, 2.3));
+    const base = player?.along ?? 12;
+    const side = Math.min(ROAD_HALF - 0.7, 2.3);
+    parkFare(shopPad, base + 75, side);
+    parkFare(gasPad, base + 105, -side);
     tintGroup(shopPad, 0xc45512);
     tintGroup(gasPad, 0x2f6b3a);
     shopPad.visible = true;
@@ -2889,6 +2897,8 @@ export function mountRace(host: HTMLElement) {
     pickPad.visible = false;
     dropPad.visible = false;
     customer.visible = false;
+    shopPad.visible = true;
+    gasPad.visible = true;
     const color = kind === "shop" ? 0xc45512 : 0x2f6b3a;
     (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(color);
     taxiArrow.visible = true;
@@ -2899,6 +2909,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function openPit(force: boolean) {
+    placeServices();
     if (force || condition < 42) {
       showService("shop");
       return;
@@ -2997,21 +3008,24 @@ export function mountRace(host: HTMLElement) {
     }
     finishPlace.textContent = `${wallet} جنيه`;
     const stage = stageFor(earned);
-    const cleared = crossedStage(Math.max(0, earned - taxiMoney), earned);
-    finishTime.textContent = cleared
-      ? `المرحلة خلصت. معاك ${wallet} جنيه. حدّث التوك من تحت.`
-      : `وصّلت ${taxiDrops} زباين. معاك ${wallet} جنيه. التارجت ${stage.done ? "كامل" : `${earned}/${stage.goal}`}.`;
+    finishTime.textContent = `الوردية خلصت. وصّلت ${taxiDrops} زباين. التارجت ${stage.done ? "كامل" : `${earned}/${stage.goal}`}.`;
     sheet.classList.remove("is-hidden");
     touch.classList.add("is-hidden");
     paintGarage();
     sayCd = 0;
-    shout(cleared ? "التارجت خلص" : "الوقت خلص", 0.8);
+    shout("الوردية خلصت", 0.8);
     if (engineGain) engineGain.gain.value = 0.0001;
     finishCheer();
   }
 
   function updateTaxi(dt: number) {
     if (!player || phase !== "race") return;
+    shiftLeft -= dt;
+    if (shiftLeft <= 0) {
+      shiftLeft = 0;
+      finishTaxi();
+      return;
+    }
     if ((taxiStep === "pickup" || taxiStep === "drop") && fare) {
       taxiClock -= dt;
       fareAge += dt;
@@ -3098,10 +3112,6 @@ export function mountRace(host: HTMLElement) {
     if (playMode === "taxi") {
       vehicle = "tuktuk";
       if (!ownedTuks().includes(variantId)) variantId = "tuk-balad";
-      placeServices();
-      taxiBars.classList.remove("is-hidden");
-      fuelFill.style.width = `${Math.round(fuel)}%`;
-      bodyFill.style.width = `${Math.round(condition)}%`;
     }
     const kit = variantById(variantId);
     const options = variantsOf(kit.family);
@@ -3131,7 +3141,15 @@ export function mountRace(host: HTMLElement) {
     fareIndex = 0;
     fare = null;
     taxiClock = 75;
+    shiftLeft = 180;
     hideTaxi();
+    if (playMode === "taxi") {
+      placeServices();
+      taxiBars.classList.remove("is-hidden");
+      fuelFill.style.width = `${Math.round(fuel)}%`;
+      bodyFill.style.width = `${Math.round(condition)}%`;
+      shiftEl.textContent = "3:00";
+    }
     if (playMode === "race") {
     let rivalSlot = 0;
     for (let index = 0; index < 7; index++) {
@@ -3367,6 +3385,9 @@ export function mountRace(host: HTMLElement) {
 
     if (phase === "paused") {
       if (radioGain) radioGain.gain.value = 0.0001;
+      if (engineGain) engineGain.gain.value = 0.0001;
+      if (windGain) windGain.gain.value = 0.0001;
+      if (skidGain) skidGain.gain.value = 0.0001;
       layoutPeople();
       return;
     }
@@ -3618,6 +3639,8 @@ export function mountRace(host: HTMLElement) {
         taxiStep === "shop" ? "ورشة" : taxiStep === "gas" ? "بنزينة" : left == null ? `${Math.max(0, Math.ceil(taxiClock))} ث` : `${Math.max(0, Math.ceil(taxiClock))} ث · ${left} م`;
       fuelFill.style.width = `${Math.round(fuel)}%`;
       bodyFill.style.width = `${Math.round(condition)}%`;
+      const leftClock = Math.max(0, Math.ceil(shiftLeft));
+      shiftEl.textContent = `${Math.floor(leftClock / 60)}:${String(leftClock % 60).padStart(2, "0")}`;
     } else {
     placeEl.textContent = String(ahead + 1);
     if (raceTime > 2) {

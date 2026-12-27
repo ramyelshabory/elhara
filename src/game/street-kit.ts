@@ -56,13 +56,12 @@ export function buildHaraKit(samples: StreetSample[], roadHalf: number) {
   const people: StreetPerson[] = [];
   let n = 0;
 
-  for (let i = 0; i < samples.length && n < 36; i += 8) {
+  for (let i = 0; i < samples.length; i += 8) {
     const point = samples[i]!;
     const ahead = samples[(i + 2) % samples.length]!;
     const bend = Math.hypot(point.tx - ahead.tx, point.tz - ahead.tz);
     if (bend > 0.42) continue;
     for (const side of [-1, 1] as const) {
-      if (n >= 36) break;
       const floors = 3 + (n % 3);
       const depth = 4.3 + (n % 3) * 0.3;
       const width = 6.1 + (n % 4) * 0.2;

@@ -14,5 +14,5 @@ export function stageFor(wallet: number) {
 }
 
 export function crossedStage(before: number, after: number) {
-  return stageFor(before).level !== stageFor(after).level;
+  return STAGE_GOALS.some((goal) => before < goal && after >= goal);
 }

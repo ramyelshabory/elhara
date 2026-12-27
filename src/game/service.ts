@@ -25,7 +25,7 @@ export function stageReward(level: number) {
 
 /** How much of the tuk's pace is left. Empty tank or a wrecked body slows it down. */
 export function driveFactor(fuel: number, condition: number) {
-  const gas = fuel <= 0 ? 0.18 : fuel < 18 ? 0.6 : 1;
+  const gas = fuel <= 0 ? 0.42 : fuel < 18 ? 0.7 : 1;
   const body = condition < 30 ? 0.62 : condition < 55 ? 0.84 : 1;
   return gas * body;
 }
