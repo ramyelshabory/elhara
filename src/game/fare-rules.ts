@@ -1,0 +1,79 @@
+export type Perk = "clean" | "hurry" | "drift" | "quiet" | "none";
+
+export type Rider = {
+  name: string;
+  dest: string;
+  color: number;
+  perk: Perk;
+  ask: string;
+};
+
+export const RIDERS: Rider[] = [
+  { name: "أم علي", dest: "القهوة", color: 0xe07a32, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
+  { name: "حمادة", dest: "البقالة", color: 0x2f6b3a, perk: "hurry", ask: "قبل نص الوقت والأجرة دبل" },
+  { name: "نورا", dest: "الصيدلية", color: 0xc23b5a, perk: "drift", ask: "كل انجراف بخمسة جنيه" },
+  { name: "الحاج سيد", dest: "الجامع", color: 0x1d4e89, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
+  { name: "سلمى", dest: "المدرسة", color: 0xf2c14e, perk: "none", ask: "على المدرسة بسرعة" },
+  { name: "عبده", dest: "الورشة", color: 0x6b3f8c, perk: "none", ask: "وديني الورشة" },
+];
+
+export const TIERS = [
+  { meters: 60, clock: 26, label: "قريب" },
+  { meters: 120, clock: 40, label: "متوسط" },
+  { meters: 220, clock: 52, label: "بعيد" },
+] as const;
+
+export type Tier = (typeof TIERS)[number];
+export type Offer = Rider & Tier;
+
+export const SHIFT_START = 120;
+export const SHIFT_MAX = 300;
+export const FAST_BONUS = 8;
+
+export function shuffle<T>(list: readonly T[], seed: number) {
+  const out = list.slice();
+  let state = (seed || 1) >>> 0;
+  for (let i = out.length - 1; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = state % (i + 1);
+    const swap = out[i]!;
+    out[i] = out[j]!;
+    out[j] = swap;
+  }
+  return out;
+}
+
+/** Three customers at once. Near, mid, and far are shuffled every deal. */
+export function dealOffers(seed: number): Offer[] {
+  const people = shuffle(RIDERS, seed).slice(0, 3);
+  const tiers = shuffle(TIERS, seed + 17);
+  return people.map((person, index) => ({ ...person, ...tiers[index]! }));
+}
+
+export function baseFare(meters: number) {
+  if (meters <= 60) return 18;
+  if (meters <= 120) return 42;
+  return 88;
+}
+
+export function settleFare(
+  offer: { meters: number; clock: number; perk: Perk },
+  trip: { seconds: number; hits: number; drifts: number; horned: boolean },
+  combo: number,
+) {
+  let pay = baseFare(offer.meters);
+  if (offer.perk === "clean" && trip.hits === 0) pay = Math.round(pay * 1.5);
+  if (offer.perk === "hurry" && trip.seconds < offer.clock / 2) pay *= 2;
+  if (offer.perk === "drift") pay += trip.drifts * 5;
+  if (offer.perk === "quiet" && !trip.horned) pay = Math.round(pay * 1.5);
+  return Math.round(pay * combo);
+}
+
+export function isFastDrop(seconds: number, clock: number) {
+  return seconds < clock * 0.65;
+}
+
+export function grantShift(left: number, fast: boolean) {
+  if (!fast) return left;
+  return Math.min(SHIFT_MAX, left + FAST_BONUS);
+}

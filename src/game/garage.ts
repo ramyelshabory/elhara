@@ -1,10 +1,10 @@
-export const STAGE_GOALS = [150, 320, 600, 1000];
+export const STAGE_GOALS = [400, 1200, 3000, 6000];
 
 export const TUK_LADDER = [
   { id: "tuk-balad", name: "توك البلد", price: 0 },
-  { id: "tuk-night", name: "توك ليلي", price: 150 },
-  { id: "tuk-gold", name: "توك ذهبي", price: 320 },
-  { id: "tuk-race", name: "توك سباق", price: 600 },
+  { id: "tuk-night", name: "توك ليلي", price: 300 },
+  { id: "tuk-gold", name: "توك ذهبي", price: 900 },
+  { id: "tuk-race", name: "توك سباق", price: 2200 },
 ] as const;
 
 export function stageFor(wallet: number) {

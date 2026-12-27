@@ -3,8 +3,10 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { previewPathPrefix } from "../lib/preview-path-prefix";
 import { bestStorageKey, nitroTop, personaAt, racePlace, rivalCruise, type Persona } from "./race-rules";
 import { crossedStage, stageFor, TUK_LADDER } from "./garage";
-import { driveFactor, fareClock, fuelCost, fuelUse, repairCost, stageReward, wearUse } from "./service";
-import { CUSTOMERS, farePay } from "./fares";
+import { driveFactor, fuelCost, fuelUse, repairCost, stageReward, wearUse } from "./service";
+import { bumpCombo, breakCombo } from "./combo";
+import { dealOffers, grantShift, isFastDrop, settleFare, SHIFT_START, type Offer } from "./fare-rules";
+import { shiftStars, starText } from "./stars";
 import { buildHaraKit, type StreetBox } from "./street-kit";
 
 export type VehicleId = "tuktuk" | "bicycle" | "scooter" | "car" | "moto";
@@ -377,7 +379,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='radar-wrap'><canvas data-k='radar' width='180' height='180'></canvas></div>" +
     "<div class='speedo'><strong data-k='speed'>0</strong><span>كم/س</span></div>" +
     "<div class='nitro-meter'><span>نيترو</span><i><b data-k='nitro'></b></i></div>" +
-    "<div class='taxi-bars is-hidden'><b data-k='shift'>٣:٠٠</b><div><span>بنزين</span><i><b data-k='fuel'></b></i></div><div><span>حالة التوك</span><i><b data-k='body'></b></i></div></div>";
+    "<div class='taxi-bars is-hidden'><b data-k='shift'>٢:٠٠</b><b data-k='combo'>x1</b><div><span>بنزين</span><i><b data-k='fuel'></b></i></div><div><span>حالة التوك</span><i><b data-k='body'></b></i></div></div>";
 
   const streak = document.createElement("div");
   streak.className = "streak";
@@ -516,6 +518,7 @@ export function mountRace(host: HTMLElement) {
   const fuelFill = hud.querySelector<HTMLElement>("[data-k='fuel']")!;
   const bodyFill = hud.querySelector<HTMLElement>("[data-k='body']")!;
   const shiftEl = hud.querySelector<HTMLElement>("[data-k='shift']")!;
+  const comboEl = hud.querySelector<HTMLElement>("[data-k='combo']")!;
   const speedEl = hud.querySelector<HTMLElement>("[data-k='speed']")!;
   const nitroFill = hud.querySelector<HTMLElement>("[data-k='nitro']")!;
   const trackEl = hud.querySelector<HTMLElement>("[data-k='track']")!;
@@ -540,12 +543,22 @@ export function mountRace(host: HTMLElement) {
   let aiLevel: "easy" | "normal" | "hard" = "normal";
   let playMode: "race" | "taxi" = "race";
   let taxiClock = 0;
-  let shiftLeft = 180;
+  let shiftLeft = SHIFT_START;
+  let combo = 1;
+  let bestCombo = 1;
+  let tripHits = 0;
+  let tripDrifts = 0;
+  let tripHorned = false;
+  let driftHeld = false;
+  let offerSeed = 1;
+  type LiveOffer = Offer & { pickS: number; side: number };
+  let lives: LiveOffer[] = [];
+  let active: LiveOffer | null = null;
   let taxiMoney = 0;
   let taxiDrops = 0;
   let fareIndex = 0;
   let fareAge = 0;
-  let taxiStep: "pickup" | "drop" | "shop" | "gas" = "pickup";
+  let taxiStep: "choose" | "drop" | "shop" | "gas" = "choose";
   let fare: { name: string; dest: string; color: number; pickS: number; dropS: number; pickSide: number; meters: number } | null = null;
   let farePop = 0;
   let wallet = 0;
@@ -1755,7 +1768,8 @@ export function mountRace(host: HTMLElement) {
         const ib = ia + 1;
         const ja = j * 2;
         const jb = ja + 1;
-        indices.push(ia, ib, ja, ib, jb, ja);
+        if (b < a) indices.push(ia, ja, ib, ib, ja, jb);
+        else indices.push(ia, ib, ja, ib, jb, ja);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -2826,6 +2840,24 @@ export function mountRace(host: HTMLElement) {
   customer.add(customerBody, customerHead, customerArm);
   customer.visible = false;
   scene.add(customer);
+  function makeStand() {
+    const pad = makeBeacon();
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.18, 0.42, 4, 8),
+      new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.6 }),
+    );
+    body.position.y = 0.72;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf3c2a5, roughness: 0.55 }));
+    head.position.y = 1.28;
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.28, 3, 4), body.material);
+    arm.position.set(0.24, 0.95, 0);
+    group.add(body, head, arm);
+    group.visible = false;
+    scene.add(group);
+    return { pad, group, body, arm };
+  }
+  const stands = [makeStand(), makeStand(), makeStand()];
   const arrowDir = new THREE.Vector3();
   const arrowUp = new THREE.Vector3(0, 1, 0);
 
@@ -2836,6 +2868,10 @@ export function mountRace(host: HTMLElement) {
     shopPad.visible = false;
     gasPad.visible = false;
     customer.visible = false;
+    for (const stand of stands) {
+      stand.pad.visible = false;
+      stand.group.visible = false;
+    }
     fareChip.classList.add("is-hidden");
     taxiBars.classList.add("is-hidden");
   }
@@ -2854,6 +2890,10 @@ export function mountRace(host: HTMLElement) {
   function scratch(amount: number) {
     if (playMode !== "taxi") return;
     condition = Math.max(0, condition - amount);
+    if (taxiStep === "drop" || taxiStep === "choose") {
+      tripHits += 1;
+      combo = breakCombo();
+    }
   }
 
   function parkFare(group: THREE.Object3D, s: number, side: number) {
@@ -2862,23 +2902,51 @@ export function mountRace(host: HTMLElement) {
     group.rotation.y = point.yaw;
   }
 
-  function showFare() {
-    if (!fare) return;
-    tintGroup(pickPad, fare.color);
-    tintGroup(dropPad, fare.color);
-    (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(fare.color);
-    customerBody.material.color.setHex(fare.color);
-    parkFare(pickPad, fare.pickS, fare.pickSide);
-    parkFare(customer, fare.pickS, fare.pickSide);
-    parkFare(dropPad, fare.dropS, -fare.pickSide);
-    pickPad.visible = taxiStep === "pickup";
-    customer.visible = taxiStep === "pickup";
-    dropPad.visible = taxiStep === "drop";
-    taxiArrow.visible = phase === "race" || phase === "paused";
-    fareWho.textContent = taxiStep === "pickup" ? `${fare.name} مستني` : `وصّل ${fare.name}`;
-    fareWhere.textContent = fare.dest;
+  function showOffers() {
+    pickPad.visible = false;
+    dropPad.visible = false;
+    customer.visible = false;
+    taxiArrow.visible = false;
+    const side = Math.min(ROAD_HALF - 0.8, 2.2);
+    lives.forEach((offer, index) => {
+      const stand = stands[index];
+      if (!stand) return;
+      stand.body.material.color.setHex(offer.color);
+      tintGroup(stand.pad, offer.color);
+      parkFare(stand.pad, offer.pickS, index === 1 ? -side : side);
+      parkFare(stand.group, offer.pickS, index === 1 ? -side : side);
+      offer.side = index === 1 ? -side : side;
+      stand.pad.visible = true;
+      stand.group.visible = true;
+    });
+    fareWho.textContent = "اختار زبون";
+    fareWhere.textContent = lives.map((offer) => `${offer.label} ${offer.meters}`).join(" · ");
     fareChip.classList.remove("is-hidden");
-    farePop = 0.85;
+    farePop = 1.5;
+  }
+
+  function board(offer: LiveOffer) {
+    active = offer;
+    taxiStep = "drop";
+    tripHits = 0;
+    tripDrifts = 0;
+    tripHorned = false;
+    fareAge = 0;
+    taxiClock = offer.clock;
+    for (const stand of stands) {
+      stand.pad.visible = false;
+      stand.group.visible = false;
+    }
+    tintGroup(dropPad, offer.color);
+    (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(offer.color);
+    parkFare(dropPad, offer.pickS + offer.meters, -offer.side);
+    dropPad.visible = true;
+    taxiArrow.visible = true;
+    fareWho.textContent = offer.name;
+    fareWhere.textContent = offer.ask;
+    fareChip.classList.remove("is-hidden");
+    farePop = 1.6;
+    shout(offer.ask, 1.4);
   }
 
   function placeServices() {
@@ -2897,6 +2965,10 @@ export function mountRace(host: HTMLElement) {
     pickPad.visible = false;
     dropPad.visible = false;
     customer.visible = false;
+    for (const stand of stands) {
+      stand.pad.visible = false;
+      stand.group.visible = false;
+    }
     shopPad.visible = true;
     gasPad.visible = true;
     const color = kind === "shop" ? 0xc45512 : 0x2f6b3a;
@@ -2918,28 +2990,22 @@ export function mountRace(host: HTMLElement) {
       showService("gas");
       return;
     }
-    rollFare();
+    rollOffers();
   }
 
-  function rollFare() {
-    const customerInfo = CUSTOMERS[fareIndex % CUSTOMERS.length]!;
+  function rollOffers() {
+    offerSeed += 1;
+    const dealt = dealOffers(offerSeed);
     const base = player?.along ?? 10;
-    const pickS = base + 32 + (fareIndex % 3) * 14;
-    const meters = 75 + (fareIndex % 5) * 18;
-    fare = {
-      name: customerInfo.name,
-      dest: customerInfo.dest,
-      color: customerInfo.color,
-      pickS,
-      dropS: pickS + meters,
-      pickSide: (fareIndex % 2 === 0 ? 1 : -1) * Math.min(ROAD_HALF - 0.8, 2.4),
-      meters,
-    };
-    fareIndex += 1;
+    lives = dealt.map((offer, index) => ({
+      ...offer,
+      pickS: base + 24 + index * 18,
+      side: index === 1 ? -1 : 1,
+    }));
+    active = null;
+    taxiStep = "choose";
     fareAge = 0;
-    taxiStep = "pickup";
-    taxiClock = 40;
-    showFare();
+    showOffers();
   }
 
   function ownedTuks() {
@@ -3006,9 +3072,9 @@ export function mountRace(host: HTMLElement) {
     } catch {
       /* ignore quota */
     }
-    finishPlace.textContent = `${wallet} جنيه`;
-    const stage = stageFor(earned);
-    finishTime.textContent = `الوردية خلصت. وصّلت ${taxiDrops} زباين. التارجت ${stage.done ? "كامل" : `${earned}/${stage.goal}`}.`;
+    finishPlace.textContent = `${starText(shiftStars(taxiMoney, taxiDrops, bestCombo))}  ${taxiMoney} جنيه`;
+    const bestNote = taxiMoney >= best ? "رقم جديد" : `أحسن رقم ${best}`;
+    finishTime.textContent = `مكسب الوردية ${taxiMoney} جنيه. ${bestNote}. الزباين ${taxiDrops}. أعلى كومبو x${bestCombo}.`;
     sheet.classList.remove("is-hidden");
     touch.classList.add("is-hidden");
     paintGarage();
@@ -3026,13 +3092,13 @@ export function mountRace(host: HTMLElement) {
       finishTaxi();
       return;
     }
-    if ((taxiStep === "pickup" || taxiStep === "drop") && fare) {
+    if (taxiStep === "drop" && active) {
       taxiClock -= dt;
       fareAge += dt;
       if (taxiClock <= 0) {
-        shout(taxiStep === "drop" ? "الزبون نزل زعلان" : "الزبون مشي", 0.7);
-        scratch(4);
-        rollFare();
+        shout("الزبون نزل زعلان", 0.7);
+        combo = breakCombo();
+        rollOffers();
         return;
       }
     }
@@ -3040,8 +3106,28 @@ export function mountRace(host: HTMLElement) {
     condition = Math.max(0, condition - wearUse(player.speed, dt));
     farePop = Math.max(0, farePop - dt);
     if (farePop <= 0) fareChip.classList.add("is-hidden");
-    const target =
-      taxiStep === "shop" ? shopPad.position : taxiStep === "gas" ? gasPad.position : taxiStep === "pickup" ? customer.position : dropPad.position;
+    const slow = Math.abs(player.speed) < 6;
+    if (taxiStep === "choose") {
+      const me = player;
+      stands.forEach((stand) => {
+        if (stand.group.visible) stand.arm.rotation.z = Math.sin(raceTime * 7) * 0.7;
+      });
+      let nearestGap = Infinity;
+      let nearestOffer: LiveOffer | null = null;
+      for (let index = 0; index < lives.length; index++) {
+        const stand = stands[index];
+        const offer = lives[index];
+        if (!stand || !offer) continue;
+        const gap = Math.hypot(me.x - stand.group.position.x, me.z - stand.group.position.z);
+        if (gap < nearestGap) {
+          nearestGap = gap;
+          nearestOffer = offer;
+        }
+      }
+      if (nearestOffer && nearestGap < 2.8 && Math.abs(me.speed) < 7) board(nearestOffer);
+      return;
+    }
+    const target = taxiStep === "shop" ? shopPad.position : taxiStep === "gas" ? gasPad.position : dropPad.position;
     arrowDir.set(target.x - player.x, 0, target.z - player.z);
     if (arrowDir.lengthSq() > 0.04) {
       arrowDir.normalize();
@@ -3049,25 +3135,21 @@ export function mountRace(host: HTMLElement) {
       taxiArrow.position.set(player.x, 4.4 + Math.sin(raceTime * 6) * 0.2, player.z);
       taxiArrow.quaternion.setFromUnitVectors(arrowUp, arrowDir);
     }
-    customerArm.rotation.z = Math.sin(raceTime * 7) * 0.7;
     const gap = Math.hypot(player.x - target.x, player.z - target.z);
-    const slow = Math.abs(player.speed) < 6;
-    if (taxiStep === "pickup" && fare && gap < 2.7 && Math.abs(player.speed) < 7) {
-      taxiStep = "drop";
-      fareAge = 0;
-      taxiClock = fareClock(fare.meters);
-      showFare();
-      shout(`${fare.name}: على ${fare.dest}`, 0.7);
-    } else if (taxiStep === "drop" && fare && gap < 3.1 && slow) {
-      const pay = farePay(fare.meters, fareAge);
+    if (taxiStep === "drop" && active && gap < 3.1 && slow) {
+      if (tripHits === 0) combo = bumpCombo(combo);
+      bestCombo = Math.max(bestCombo, combo);
+      const pay = settleFare(active, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
       const before = earned;
       earned += pay;
       wallet += pay;
       taxiMoney += pay;
       taxiDrops += 1;
+      shiftLeft = grantShift(shiftLeft, isFastDrop(fareAge, active.clock));
       saveRig();
       tone(880, 0.1, "square", 0.05);
       tone(1174, 0.2, "triangle", 0.04);
+      comboEl.textContent = `x${combo}`;
       if (crossedStage(before, earned)) {
         const reward = stageReward(stageFor(before).level);
         wallet += reward;
@@ -3087,7 +3169,7 @@ export function mountRace(host: HTMLElement) {
         saveRig();
         shout("التوك اتصلح", 0.7);
         if (fuel < 30) showService("gas");
-        else rollFare();
+        else rollOffers();
       } else {
         const cost = fuelCost(fuel);
         const paid = Math.min(wallet, cost);
@@ -3095,7 +3177,7 @@ export function mountRace(host: HTMLElement) {
         fuel = paid >= cost ? 100 : Math.min(100, fuel + 40);
         saveRig();
         shout("البنزين تمام", 0.7);
-        rollFare();
+        rollOffers();
       }
     }
   }
@@ -3140,15 +3222,21 @@ export function mountRace(host: HTMLElement) {
     taxiDrops = 0;
     fareIndex = 0;
     fare = null;
-    taxiClock = 75;
-    shiftLeft = 180;
+    taxiClock = 40;
+    shiftLeft = SHIFT_START;
+    combo = 1;
+    bestCombo = 1;
+    tripHits = 0;
+    tripDrifts = 0;
+    tripHorned = false;
     hideTaxi();
     if (playMode === "taxi") {
       placeServices();
       taxiBars.classList.remove("is-hidden");
       fuelFill.style.width = `${Math.round(fuel)}%`;
       bodyFill.style.width = `${Math.round(condition)}%`;
-      shiftEl.textContent = "3:00";
+      shiftEl.textContent = "2:00";
+      comboEl.textContent = "x1";
     }
     if (playMode === "race") {
     let rivalSlot = 0;
@@ -3328,7 +3416,7 @@ export function mountRace(host: HTMLElement) {
         launchGrace = 0.85;
         if (playMode === "taxi") {
           if (condition < 42 || fuel < 24) openPit(false);
-          else rollFare();
+          else rollOffers();
           shout("أول أوردر", 0.6);
         } else {
           shout("يلا بينا!");
@@ -3405,6 +3493,8 @@ export function mountRace(host: HTMLElement) {
     steer = clamp(steer, -1, 1);
     const horn = touchState.horn || pressed("Space") || pressed("KeyH");
     const drifting = brake > 0 && Math.abs(steer) > 0.35 && player.speed > 6;
+    if (playMode === "taxi" && taxiStep === "drop" && drifting && !driftHeld) tripDrifts += 1;
+    driftHeld = drifting;
     if (drifting) nitro = Math.min(1, nitro + dt * 0.22);
     const wantBoost = (touchState.nitro || pressed("ShiftLeft") || pressed("ShiftRight")) && nitro > 0.04 && player.speed > 1;
     if (wantBoost) {
@@ -3462,6 +3552,7 @@ export function mountRace(host: HTMLElement) {
     player.along = advanceAlong(player.along, nearestCourse(player.x, player.z, player.along).s);
 
     if (horn && hornCd <= 0) {
+      if (playMode === "taxi" && taxiStep === "drop") tripHorned = true;
       cheer = 1.8;
       hornCd = 0.9;
       shout();
@@ -3636,11 +3727,20 @@ export function mountRace(host: HTMLElement) {
       placeEl.textContent = stage.done ? String(wallet) : `${earned}/${stage.goal}`;
       const left = taxiStep === "drop" ? Math.round(Math.hypot(me.x - dropPad.position.x, me.z - dropPad.position.z)) : null;
       distEl.textContent =
-        taxiStep === "shop" ? "ورشة" : taxiStep === "gas" ? "بنزينة" : left == null ? `${Math.max(0, Math.ceil(taxiClock))} ث` : `${Math.max(0, Math.ceil(taxiClock))} ث · ${left} م`;
+        taxiStep === "shop"
+          ? "ورشة"
+          : taxiStep === "gas"
+            ? "بنزينة"
+            : taxiStep === "choose"
+              ? "اختار"
+              : left == null
+                ? `${Math.max(0, Math.ceil(taxiClock))} ث`
+                : `${Math.max(0, Math.ceil(taxiClock))} ث · ${left} م`;
       fuelFill.style.width = `${Math.round(fuel)}%`;
       bodyFill.style.width = `${Math.round(condition)}%`;
       const leftClock = Math.max(0, Math.ceil(shiftLeft));
       shiftEl.textContent = `${Math.floor(leftClock / 60)}:${String(leftClock % 60).padStart(2, "0")}`;
+      comboEl.textContent = `x${combo}`;
     } else {
     placeEl.textContent = String(ahead + 1);
     if (raceTime > 2) {
@@ -3694,7 +3794,13 @@ export function mountRace(host: HTMLElement) {
     sun.target.updateMatrixWorld();
 
     crowdEnergy = Math.max(0, crowdEnergy - dt);
-    if (engineOsc && engineOsc2 && engineFilter && engineGain && windGain && skidGain && crowdGain) {
+    if (finishedOnce) {
+      if (engineGain) engineGain.gain.value = 0.0001;
+      if (windGain) windGain.gain.value = 0.0001;
+      if (skidGain) skidGain.gain.value = 0.0001;
+      if (crowdGain) crowdGain.gain.value = 0.0001;
+      if (radioGain) radioGain.gain.value = 0.0001;
+    } else if (engineOsc && engineOsc2 && engineFilter && engineGain && windGain && skidGain && crowdGain) {
       const kind = player.kind;
       const spd = Math.abs(player.speed);
       const base = kind === "car" ? 46 : kind === "moto" ? 82 : kind === "scooter" ? 96 : kind === "tuktuk" ? 62 : 0;
