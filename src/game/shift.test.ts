@@ -20,7 +20,7 @@ test("a full shift resolves on every track", () => {
       else combo = bumpCombo(combo);
       bestCombo = Math.max(bestCombo, combo);
       money += settleFare(offer, { seconds, hits, drifts: offer.perk === "drift" ? 2 : 0, horned: false }, combo);
-      left = grantShift(left, isFastDrop(seconds, offer.clock));
+      left = grantShift(left, 0, isFastDrop(seconds, offer.clock));
       drops += 1;
     }
     assert.ok(money > offers.length * 18, track);

@@ -52,7 +52,7 @@ export function dealOffers(seed: number): Offer[] {
 
 export function baseFare(meters: number) {
   if (meters <= 60) return 18;
-  if (meters <= 120) return 42;
+  if (meters <= 120) return 55;
   return 88;
 }
 
@@ -73,7 +73,27 @@ export function isFastDrop(seconds: number, clock: number) {
   return seconds < clock * 0.65;
 }
 
-export function grantShift(left: number, fast: boolean) {
+/** Bonus time cannot push the whole shift, already played plus what is left, past five minutes. */
+export function grantShift(left: number, elapsed: number, fast: boolean) {
   if (!fast) return left;
-  return Math.min(SHIFT_MAX, left + FAST_BONUS);
+  const room = Math.max(0, SHIFT_MAX - elapsed - left);
+  return left + Math.min(FAST_BONUS, room);
+}
+
+export function trafficForStage(level: number) {
+  const step = Math.max(1, Math.min(4, Math.round(level)));
+  return 4 + step;
+}
+
+export function closePassPay(gap: number, speed: number) {
+  if (gap < 1.5 && speed > 9) return 3;
+  return 0;
+}
+
+export function perkMark(perk: Perk) {
+  if (perk === "clean") return "ن";
+  if (perk === "hurry") return "د";
+  if (perk === "drift") return "ل";
+  if (perk === "quiet") return "ه";
+  return "ع";
 }

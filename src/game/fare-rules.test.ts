@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHIFT_MAX, SHIFT_START, baseFare, dealOffers, grantShift, isFastDrop, settleFare } from "./fare-rules.ts";
+import { SHIFT_MAX, SHIFT_START, baseFare, closePassPay, dealOffers, grantShift, isFastDrop, perkMark, settleFare, trafficForStage } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -11,6 +11,7 @@ test("every deal shows near, mid, and far in a shuffled order", () => {
   assert.equal(first.length, 3);
   const orders = [3, 4, 5, 8, 9].map((seed) => dealOffers(seed).map((offer) => offer.meters).join(","));
   assert.ok(new Set(orders).size > 1);
+  assert.equal(baseFare(120), 55);
   assert.ok(baseFare(60) < baseFare(120));
   assert.ok(baseFare(120) < baseFare(220));
 });
@@ -35,10 +36,20 @@ test("riders pay for the promise they made", () => {
   assert.equal(honked, baseFare(60));
 });
 
-test("a fast drop adds eight seconds and the shift cannot pass five minutes", () => {
+test("a fast drop adds eight seconds and the whole shift stays inside five minutes", () => {
   assert.equal(isFastDrop(10, 26), true);
   assert.equal(isFastDrop(20, 26), false);
-  assert.equal(grantShift(SHIFT_START, true), SHIFT_START + 8);
-  assert.equal(grantShift(SHIFT_MAX - 3, true), SHIFT_MAX);
-  assert.equal(grantShift(40, false), 40);
+  assert.equal(grantShift(SHIFT_START, 0, true), SHIFT_START + 8);
+  assert.equal(grantShift(40, 0, false), 40);
+  assert.equal(grantShift(20, 275, true), 25);
+  assert.ok(275 + grantShift(20, 275, true) <= SHIFT_MAX);
+  assert.equal(grantShift(20, 290, true), 20);
+});
+
+test("traffic grows with the stage and a close pass pays three", () => {
+  assert.deepEqual([1, 2, 3, 4].map((level) => trafficForStage(level)), [5, 6, 7, 8]);
+  assert.equal(closePassPay(1.2, 10), 3);
+  assert.equal(closePassPay(1.2, 8), 0);
+  assert.equal(closePassPay(2, 12), 0);
+  assert.equal(perkMark("hurry"), "د");
 });
