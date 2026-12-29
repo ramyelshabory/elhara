@@ -355,6 +355,14 @@
   transform: translateX(-50%) translateY(0);
 }
 
+.phrase.talk {
+  white-space: normal;
+  text-align: center;
+  max-width: min(18rem, calc(100% - 1.4rem));
+  line-height: 1.35;
+  border-radius: 1rem;
+}
+
 .phrase.count {
   font-size: 4.4rem;
   line-height: 0.95;
@@ -434,6 +442,7 @@
   font-weight: 800;
   backdrop-filter: blur(6px);
   touch-action: none;
+  pointer-events: auto;
 }
 
 .touch button.horn {
@@ -443,6 +452,12 @@
   font-size: 0.95rem;
   align-self: center;
   margin-bottom: 1.6rem;
+  z-index: 6;
+}
+
+.touch button.horn.is-hot {
+  background: var(--color-gold);
+  color: var(--color-ink);
 }
 
 .touch button:active {
@@ -535,6 +550,110 @@
   font-size: 0.86rem;
   text-decoration: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.install-offer {
+  pointer-events: none;
+}
+
+.install-pill {
+  position: fixed;
+  z-index: 32;
+  top: max(0.55rem, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-35%);
+  pointer-events: auto;
+  min-height: 2.75rem;
+  background: var(--color-ink);
+  color: var(--color-gold);
+  border: 1px solid var(--color-gold);
+  border-radius: 999px;
+  padding: 0.35rem 1rem;
+  font-weight: 800;
+  font-size: 0.95rem;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-ink) 45%, transparent);
+}
+
+.install-card {
+  position: fixed;
+  z-index: 33;
+  top: calc(max(0.55rem, env(safe-area-inset-top)) + 3.2rem);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(22rem, calc(100vw - 1.2rem));
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--color-paper) 96%, transparent);
+  color: var(--color-ink);
+  border: 1px solid var(--color-gold);
+  border-radius: var(--radius);
+  padding: 0.85rem 0.95rem 0.75rem;
+  box-shadow: 0 18px 40px color-mix(in srgb, var(--color-ink) 40%, transparent);
+}
+
+.install-card h2 {
+  margin: 0.1rem 0 0.35rem;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.install-card p {
+  margin: 0 0 0.55rem;
+  color: var(--color-muted);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.install-card ol {
+  margin: 0 0 0.7rem;
+  padding-inline-start: 1.15rem;
+  color: var(--color-ink);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.install-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.install-actions button {
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.9rem;
+  background: var(--color-gold);
+  color: var(--color-ink);
+  font-weight: 800;
+}
+
+.install-actions .ghost {
+  background: transparent;
+  color: var(--color-ink);
+  border: 1px solid var(--color-sand);
+}
+
+.install-card a {
+  display: block;
+  margin-top: 0.55rem;
+  color: var(--color-clay);
+  font-size: 0.86rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .install-pill {
+    left: auto;
+    right: 0.45rem;
+    transform: none;
+  }
+
+  .install-card {
+    left: 0.6rem;
+    right: 0.6rem;
+    width: auto;
+    transform: none;
+  }
 }
 
 .card h1 {
@@ -724,6 +843,11 @@
 .hud.is-taxi .race-chip {
   top: 0.45rem;
   right: 0.45rem;
+}
+
+.hud.is-taxi .race-chip strong[data-k="place"] {
+  color: #f2c14e;
+  font-size: 1.35rem;
 }
 
 .gears {

@@ -89,6 +89,8 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     return near;
   };
   let n = 0;
+  const cx = samples.reduce((sum, point) => sum + point.x, 0) / Math.max(1, samples.length);
+  const cz = samples.reduce((sum, point) => sum + point.z, 0) / Math.max(1, samples.length);
 
   for (const side of [-1, 1] as const) {
     const line = samples.map((p) => ({ x: p.x + p.rx * side * (roadHalf + FACE), z: p.z + p.rz * side * (roadHalf + FACE), nx: p.rx * side, nz: p.rz * side }));
@@ -117,6 +119,21 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
         continue;
       }
       const mid = at(dist + w / 2);
+      if (theme === "corniche") {
+        let nearest = Infinity;
+        let roadD = 0;
+        for (const point of samples) {
+          const gap = Math.hypot(point.x - mid.x, point.z - mid.z);
+          if (gap < nearest) {
+            nearest = gap;
+            roadD = Math.hypot(point.x - cx, point.z - cz);
+          }
+        }
+        if (Math.hypot(mid.x - cx, mid.z - cz) > roadD + 0.8) {
+          dist += w;
+          continue;
+        }
+      }
       let nx = -(b.z - a.z) / chord;
       let nz = (b.x - a.x) / chord;
       if (nx * mid.nx + nz * mid.nz < 0) {

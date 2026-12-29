@@ -1,4 +1,4 @@
-import { r as __toESM, t as __commonJSMin } from "../../_runtime.mjs";
+import { o as __toESM, t as __commonJSMin } from "../../_runtime.mjs";
 import { i as parseHref, r as normalizeProtocolRelative } from "../tanstack__history.mjs";
 import { PassThrough, Readable } from "node:stream";
 import { createRequire as __createRequire } from "node:module";
@@ -436,9 +436,1334 @@ function redirect(opts) {
 function isRedirect(obj) {
 	return obj instanceof Response && !!obj.options;
 }
+/** Parse a serialized redirect object back into a redirect Response. */
+function parseRedirect(obj) {
+	if (obj !== null && typeof obj === "object" && obj.isSerializedRedirect) return redirect(obj);
+}
 // node_modules/@tanstack/router-core/dist/esm/root.js
 /** Stable identifier used for the root route in a route tree. */
 var rootRouteId = "__root__";
+// node_modules/@tanstack/router-core/dist/esm/ssr/ssr-match-id.js
+function dehydrateSsrMatchId(id) {
+	return id.replaceAll("/", "#");
+}
+// node_modules/@tanstack/router-core/dist/esm/load-client.js
+function preloadComponent(route, type) {
+	return route.options[type]?.preload?.();
+}
+function loadComponents(route, onPendingReady) {
+	const component = preloadComponent(route, "component");
+	let pending = preloadComponent(route, "pendingComponent");
+	if (onPendingReady) {
+		if (pending) pending = pending.then(onPendingReady);
+		else onPendingReady();
+	}
+	if (component && pending) return Promise.all([component, pending]).then(() => {});
+	return component ?? pending;
+}
+function loadRouteChunk(route, componentType, onPendingReady) {
+	const afterLazy = () => componentType === false ? void 0 : componentType ? preloadComponent(route, componentType) : loadComponents(route, onPendingReady);
+	const current = route._lazy;
+	if (current) return current === true ? afterLazy() : current.then(afterLazy);
+	if (!route.lazyFn) return afterLazy();
+	const promise = route.lazyFn().then((lazyRoute) => {
+		{
+			const { id: _id, ...options } = lazyRoute.options;
+			Object.assign(route.options, options);
+			route._lazy = true;
+		}
+	}, (error) => {
+		route._lazy = void 0;
+		throw error;
+	});
+	route._lazy = promise;
+	return promise.then(afterLazy);
+}
+/** Return the structural lane through the first terminal render boundary. */
+function _getRenderedMatches(matches) {
+	const end = matches.findIndex((match) => match.status !== "success" || match._notFound) + 1;
+	return end && end < matches.length ? matches.slice(0, end) : matches;
+}
+/** Return the lane whose document assets belong to the current presentation. */
+function _getAssetMatches(matches) {
+	let end = matches.length;
+	for (let index = 0; index < end; index++) {
+		const match = matches[index];
+		if (match._assetEnd !== void 0) {
+			end = Math.min(end, Math.max(index + 1, match._assetEnd));
+			continue;
+		}
+		if (match.status !== "success" || match._notFound) {
+			end = index + 1;
+			break;
+		}
+	}
+	return end < matches.length ? matches.slice(0, end) : matches;
+}
+var SUCCESS$1 = 0;
+var ERROR$1 = 1;
+var NOT_FOUND$1 = 2;
+var REDIRECTED$1 = 3;
+var CANCELED_OUTCOME = [4];
+function isControl(result) {
+	return typeof result[0] === "number";
+}
+function waitFor$1(value, signal) {
+	if (signal.aborted) return Promise.race([Promise.reject(signal), value]);
+	return new Promise((resolve, reject) => {
+		const abort = () => reject(signal);
+		signal.addEventListener("abort", abort, { once: true });
+		Promise.resolve(value).then(resolve, reject).then(() => signal.removeEventListener("abort", abort));
+	});
+}
+function getRoute$1(router, match) {
+	return router.routesById[match.routeId];
+}
+function normalize$1(value, rejected, routeId) {
+	if (isRedirect(value)) return [REDIRECTED$1, value];
+	if (isNotFound(value)) {
+		value.routeId ||= routeId;
+		return [NOT_FOUND$1, value];
+	}
+	if (!rejected) return [SUCCESS$1, value];
+	if (typeof value?.then === "function") value = new Error("A Promise was thrown", { cause: value });
+	return [ERROR$1, value];
+}
+function normalizeError$1(route, cause) {
+	let outcome = normalize$1(cause, true, route.id);
+	if (outcome[0] !== ERROR$1) return outcome;
+	try {
+		route.options.onError?.(outcome[1]);
+	} catch (onErrorCause) {
+		outcome = normalize$1(onErrorCause, true, route.id);
+	}
+	return outcome;
+}
+function normalizeLaneError(router, lane, route, cause, options) {
+	if (options[0].signal.aborted) return CANCELED_OUTCOME;
+	return materializeRedirect$1(router, lane, route, normalizeError$1(route, cause), options);
+}
+async function contextualize$1(router, lane, options, end, planSuccessfulLane, retainedEnd) {
+	const [location, matches] = lane;
+	const signal = options[0].signal;
+	const preload = !!options[3];
+	for (let index = options[6] ?? 0; index < end; index++) {
+		const match = matches[index];
+		const route = getRoute$1(router, match);
+		match.abortController = options[0];
+		const parentContext = matches[index - 1]?.context ?? router.options.context ?? {};
+		const common = {
+			params: match.params,
+			location,
+			navigate: (opts) => router.navigate({
+				...opts,
+				_fromLocation: location
+			}),
+			buildLocation: router.buildLocation,
+			cause: preload ? "preload" : match.cause,
+			abortController: options[0],
+			preload,
+			matches,
+			routeId: route.id
+		};
+		try {
+			const routeContext = match._ctx ||= route.options.context ? route.options.context({
+				...common,
+				deps: match.loaderDeps,
+				context: parentContext
+			}) || {} : void 0;
+			match.context = {
+				...parentContext,
+				...routeContext
+			};
+		} catch (cause) {
+			releaseFlight(router, match);
+			return [index, normalizeLaneError(router, lane, route, cause, options)];
+		}
+		if (signal.aborted) return [index, CANCELED_OUTCOME];
+		const validationError = match.paramsError ?? match.searchError;
+		if (validationError !== void 0) {
+			releaseFlight(router, match);
+			return [index, normalizeLaneError(router, lane, route, validationError, options)];
+		}
+		const beforeLoad = route.options.beforeLoad;
+		if (!beforeLoad) continue;
+		const previousStatus = match.status;
+		if (index >= retainedEnd) {
+			match.status = "pending";
+			options[7]?.();
+		}
+		try {
+			setFetching(router, match, "beforeLoad", options[0]);
+			const value = beforeLoad({
+				...common,
+				search: match.search,
+				context: match.context,
+				...router.options.additionalContext
+			});
+			const result = await (typeof value?.then === "function" ? waitFor$1(value, signal) : value);
+			if (signal.aborted) return [index, CANCELED_OUTCOME];
+			const outcome = materializeRedirect$1(router, lane, route, normalize$1(result, false, route.id), options);
+			if (outcome[0] !== SUCCESS$1) {
+				releaseFlight(router, match);
+				return [index, outcome];
+			}
+			match.context = {
+				...match.context,
+				...result
+			};
+		} catch (cause) {
+			releaseFlight(router, match);
+			return [index, normalizeLaneError(router, lane, route, cause, options)];
+		} finally {
+			match.status = previousStatus;
+			setFetching(router, match, false, options[0]);
+		}
+	}
+	planSuccessfulLane();
+}
+function releaseOwnedFlight(router, match, flight) {
+	if (!flight || --flight[2]) return;
+	if (router._flights?.get(match.id) === flight) {
+		const current = router._tx;
+		if (current && !current[0].signal.aborted && !current[3].includes(match) && current[3].some((candidate) => candidate.id === match.id) && current[3].some((candidate) => candidate.isFetching === "beforeLoad")) return;
+		router._flights.delete(match.id);
+	}
+	return flight[1];
+}
+function releaseFlight(router, match) {
+	const flight = match._flight;
+	match._flight = void 0;
+	releaseOwnedFlight(router, match, flight)?.abort();
+}
+/**
+* Not passing in a `next` ownership recipient
+* is equivalent to discarding the match resources
+*/
+function transferMatchResources(router, previous, next, deferSameIdFlight) {
+	const abort = [];
+	for (const match of previous) if (!next?.includes(match)) {
+		const flight = match._flight;
+		match._flight = void 0;
+		if (deferSameIdFlight && flight?.[2] === 1 && router._flights?.get(match.id) === flight && next?.some((candidate) => candidate.id === match.id)) flight[2] = 0;
+		else {
+			const controller = releaseOwnedFlight(router, match, flight);
+			if (controller) abort.push(controller);
+		}
+	}
+	for (const controller of abort) controller.abort();
+}
+function acquireMatchResources(matches) {
+	for (const match of matches) {
+		const flight = match._flight;
+		if (flight) flight[2]++;
+	}
+}
+function setFetching(router, match, value, owner) {
+	match.isFetching = value;
+	if (owner && router._tx?.[0] !== owner) return;
+	const store = router.stores.byRoute.get(match.routeId);
+	const presented = store?.get();
+	if (presented?.id === match.id) store.set({
+		...presented,
+		isFetching: value
+	});
+}
+function getLoaderContext$1(router, lane, match, route, controller, parentMatchPromise, preload) {
+	const location = lane[0];
+	return {
+		params: match.params,
+		location,
+		navigate: (opts) => router.navigate({
+			...opts,
+			_fromLocation: location
+		}),
+		cause: preload ? "preload" : match.cause,
+		abortController: controller,
+		preload,
+		deps: match.loaderDeps,
+		parentMatchPromise,
+		context: match.context,
+		route,
+		...router.options.additionalContext
+	};
+}
+async function loadResource(router, lane, match, route, loader, parentMatchPromise, options) {
+	const owner = options[0];
+	const signal = owner.signal;
+	if (signal.aborted) return CANCELED_OUTCOME;
+	if (!loader) return [SUCCESS$1, void 0];
+	let flight = match._flight;
+	setFetching(router, match, "loader", owner);
+	try {
+		if (!flight) {
+			const controller = new AbortController();
+			flight = [
+				Promise.resolve().then(() => loader(getLoaderContext$1(router, lane, match, route, controller, parentMatchPromise, !!options[3]))).then((value) => normalize$1(value, false, route.id), (cause) => normalize$1(cause, true, route.id)).then((result) => {
+					if (result[0] !== SUCCESS$1 && router._flights?.get(match.id) === flight) {
+						router._flights.delete(match.id);
+						if (!flight[2]) controller.abort();
+					}
+					return result[0] === ERROR$1 && flight[2] ? normalizeError$1(route, result[1]) : result;
+				}),
+				controller,
+				1
+			];
+			(router._flights ??= /* @__PURE__ */ new Map()).set(match.id, flight);
+		}
+		match._flight = flight;
+		match.abortController = flight[1];
+		return materializeRedirect$1(router, lane, route, await waitFor$1(flight[0], signal), options);
+	} catch (cause) {
+		if (cause !== signal || !signal.aborted) throw cause;
+		releaseFlight(router, match);
+		return CANCELED_OUTCOME;
+	} finally {
+		setFetching(router, match, false, owner);
+	}
+}
+function settleInto(match, result, preload) {
+	if (result[0] === REDIRECTED$1) return;
+	match.status = "success";
+	match.error = void 0;
+	if (result[0] === SUCCESS$1) {
+		match.loaderData = result[1];
+		match.invalid = false;
+		match.updatedAt = Date.now();
+		match.preload = preload;
+	} else match.invalid = true;
+}
+function cacheLoaderMatch(router, match, planned) {
+	const current = router._cache.get(match.id);
+	if (current !== planned || router._committed.some((candidate) => candidate.id === match.id && candidate._flight === match._flight)) return;
+	const cached = {
+		...match,
+		_notFound: void 0,
+		context: {}
+	};
+	if (cached._flight) cached._flight[2]++;
+	router._cache.set(match.id, cached);
+	if (current) releaseFlight(router, current);
+}
+function getParentSnapshot(match, outcome) {
+	if (outcome[0] === ERROR$1 || outcome[0] === NOT_FOUND$1) return {
+		...match,
+		status: outcome[0] === ERROR$1 ? "error" : "notFound",
+		error: outcome[1],
+		_flight: void 0
+	};
+	return match;
+}
+function createLoaderTask$1(router, lane, index, tasks, semanticParent, options, retainedEnd) {
+	const match = lane[1][index];
+	const route = getRoute$1(router, match);
+	const preload = !!options[3];
+	const plannedCacheMatch = router._cache.get(match.id);
+	let configured;
+	let reload = false;
+	let reloadFailure;
+	try {
+		if (match.status === "success") {
+			configured = route.options.shouldReload;
+			if (typeof configured === "function") configured = configured(getLoaderContext$1(router, lane, match, route, options[0], semanticParent, preload));
+			if (options[0].signal.aborted) reloadFailure = CANCELED_OUTCOME;
+		}
+		if (!reloadFailure) {
+			if (match.status !== "success") reload = true;
+			else {
+				const staleAge = preload || match.preload ? route.options.preloadStaleTime ?? router.options.defaultPreloadStaleTime ?? 3e4 : route.options.staleTime ?? router.options.defaultStaleTime ?? 0;
+				reload = !!(match.invalid || configured || configured === void 0 && Date.now() - match.updatedAt >= staleAge && (options[5] || match.cause === "enter" || options[2].some((candidate) => candidate.routeId === match.routeId && candidate.id !== match.id)));
+			}
+		}
+	} catch (cause) {
+		match.invalid = true;
+		releaseFlight(router, match);
+		reloadFailure = normalizeLaneError(router, lane, route, cause, options);
+	}
+	const routeLoader = route.options.loader;
+	const isLoaderFn = typeof routeLoader === "function";
+	const loader = isLoaderFn ? routeLoader : routeLoader?.handler;
+	const preloadable = !preload || route.options.preload !== false;
+	let donor = preloadable && routeLoader && true ? router._flights?.get(match.id) : void 0;
+	if (donor === match._flight || reloadFailure) donor = void 0;
+	else if (donor && !reload && !preload && configured === void 0) reload = true;
+	else if (!reload) donor = void 0;
+	const background = !!(routeLoader && reload && match.status === "success" && !preload && !options[4] && ((isLoaderFn ? void 0 : routeLoader.staleReloadMode) ?? router.options.defaultStaleReloadMode) !== "blocking");
+	const loaded = reload && preloadable;
+	const blocking = loaded && !background && (match.status !== "success" || !!routeLoader);
+	const onReady = index >= retainedEnd ? options[7] : void 0;
+	const onLazyReady = route.lazyFn && route._lazy !== true ? onReady : void 0;
+	if (loaded && !routeLoader) {
+		match.invalid = false;
+		match.updatedAt = Date.now();
+	}
+	if (donor) donor[2]++;
+	if (blocking) {
+		const acceptedFlight = match._flight;
+		match._flight = donor;
+		releaseOwnedFlight(router, match, acceptedFlight)?.abort();
+		if (index >= retainedEnd) match.status = "pending";
+		onReady?.();
+	}
+	if (!loaded) match.isFetching = false;
+	const outcome = !reloadFailure && blocking ? loadResource(router, lane, match, route, loader, semanticParent, options).then((result) => {
+		settleInto(match, result, preload);
+		if (result[0] === SUCCESS$1) {
+			if (routeLoader && !options[0].signal.aborted) cacheLoaderMatch(router, match, plannedCacheMatch);
+			if (index >= retainedEnd) match.status = "pending";
+		}
+		return result;
+	}) : Promise.resolve(reloadFailure ?? [SUCCESS$1, match.loaderData]);
+	const chunkFailure = (async () => {
+		try {
+			const chunk = loadRouteChunk(route, void 0, onLazyReady);
+			if (chunk) await waitFor$1(chunk, options[0].signal);
+		} catch (cause) {
+			if (!lane[1].some((candidate, candidateIndex) => candidateIndex <= index && (candidate.status === "error" || candidate.status === "notFound" || candidate._notFound))) return [index, normalizeLaneError(router, lane, route, cause, options)];
+		}
+		const result = await outcome;
+		if (blocking && result[0] === SUCCESS$1 && match.status === "pending" && !options[0].signal.aborted) {
+			match.status = "success";
+			onReady?.();
+		}
+	})();
+	tasks.push([
+		index,
+		outcome,
+		chunkFailure
+	]);
+	if (!background) return outcome.then((result) => getParentSnapshot(match, result));
+	const candidate = {
+		...match,
+		status: "pending",
+		preload: false,
+		_flight: donor
+	};
+	match.invalid = false;
+	match.isFetching = "loader";
+	const backgroundOutcome = loadResource(router, lane, candidate, route, loader, semanticParent, options).then((result) => {
+		match.isFetching = false;
+		settleInto(candidate, result, false);
+		return result;
+	});
+	(lane[2] ??= []).push([
+		index,
+		backgroundOutcome,
+		chunkFailure,
+		candidate
+	]);
+	return backgroundOutcome.then((result) => getParentSnapshot(candidate, result));
+}
+async function getNotFoundBoundary$1(router, matches, indexed, signal, fallback = 0) {
+	const cause = indexed?.[1][1];
+	let index = cause?.routeId ? matches.findIndex((match) => match.routeId === cause.routeId) : indexed?.[0] ?? matches.length - 1;
+	if (index < 0) index = 0;
+	for (let i = index; i >= 0; i--) {
+		const route = getRoute$1(router, matches[i]);
+		try {
+			const loading = loadRouteChunk(route, false);
+			if (loading) await waitFor$1(loading, signal);
+		} catch (cause) {
+			if (cause === signal && signal.aborted) throw cause;
+		}
+		if (route.options.notFoundComponent) return i;
+	}
+	return cause?.routeId ? index : fallback;
+}
+function discardBackground(router, lane) {
+	if (lane[2]) {
+		transferMatchResources(router, lane[2].map((task) => task[3]));
+		lane[2] = void 0;
+	}
+}
+async function settleTasks(tasks, serialFailure, redirectTasks, gate) {
+	let loaderFailure;
+	try {
+		await Promise.all(tasks.map((task) => task[1].then(async (outcome) => {
+			const taskIndex = task[0];
+			if (gate && taskIndex >= await gate) return;
+			if (outcome[0] >= REDIRECTED$1) throw [taskIndex, outcome];
+			if (!loaderFailure && outcome[0] !== SUCCESS$1) {
+				loaderFailure = [taskIndex, outcome];
+				await Promise.all((redirectTasks ?? []).map((nextTask) => {
+					if (nextTask[0] <= taskIndex) return;
+					return nextTask[1].then((nextOutcome) => {
+						if (nextOutcome[0] === REDIRECTED$1) throw [nextTask[0], nextOutcome];
+					});
+				}));
+			}
+		})));
+	} catch (cause) {
+		return cause;
+	}
+	return serialFailure ?? loaderFailure;
+}
+function materializeRedirect$1(router, lane, route, outcome, options, failed) {
+	while (outcome[0] === REDIRECTED$1) {
+		const redirect = outcome[1];
+		const redirectOptions = redirect.options;
+		try {
+			if (redirectOptions.href || redirect.headers.has("Location")) {
+				router.resolveRedirect(redirect);
+				if (redirectOptions.reloadDocument) return outcome;
+			}
+			if (redirectOptions.reloadDocument ? options[3] : options[1] >= 20) return outcome;
+			const location = router.buildLocation({
+				...redirectOptions,
+				_fromLocation: lane[0],
+				_includeValidateSearch: true
+			});
+			const publicLocation = location.maskedLocation ?? location;
+			if (publicLocation.external) {
+				const resolved = redirect.clone();
+				resolved.options = { ...redirectOptions };
+				resolved.headers.set("Location", publicLocation.publicHref);
+				router.resolveRedirect(resolved);
+				return options[3] ? [REDIRECTED$1, resolved] : [
+					REDIRECTED$1,
+					resolved,
+					publicLocation
+				];
+			}
+			return [
+				REDIRECTED$1,
+				redirect,
+				location
+			];
+		} catch (cause) {
+			outcome = failed ? [ERROR$1, cause] : normalizeError$1(route, cause);
+			failed = true;
+		}
+	}
+	return outcome;
+}
+async function reduceLane(router, lane, tasks, controller, settlement, onReady) {
+	const matches = lane[1];
+	let failure = await settlement;
+	let redirectLimitExceeded = false;
+	const plannedBoundary = matches.findIndex((match) => match._notFound);
+	const boundaryOf = (found) => found[1][0] === NOT_FOUND$1 ? getNotFoundBoundary$1(router, matches, found, controller.signal) : found[0];
+	let readinessEnd = plannedBoundary < 0 ? matches.length : plannedBoundary;
+	if ((failure?.[1][0] ?? 0) >= REDIRECTED$1) readinessEnd = 0;
+	else if (failure) {
+		readinessEnd = failure[2] ??= await boundaryOf(failure);
+		for (const task of tasks) {
+			if (task[0] >= readinessEnd) break;
+			const outcome = await task[1];
+			if (outcome[0] !== SUCCESS$1 && outcome[0] < REDIRECTED$1 && !("loaderData" in matches[task[0]])) {
+				failure = [task[0], outcome];
+				readinessEnd = failure[2] = await boundaryOf(failure);
+				break;
+			}
+		}
+	}
+	for (const task of tasks) {
+		if (task[0] >= readinessEnd) break;
+		const chunkFailure = await task[2];
+		if (!chunkFailure) continue;
+		failure = chunkFailure;
+		break;
+	}
+	if ((failure?.[1][0] ?? 0) >= REDIRECTED$1) {
+		const outcome = failure[1];
+		if (outcome[0] !== REDIRECTED$1 || outcome[1].options.reloadDocument || outcome[2]) {
+			discardBackground(router, lane);
+			return outcome;
+		}
+		redirectLimitExceeded = true;
+		failure = [0, [ERROR$1, /* @__PURE__ */ new Error("Too many redirects")]];
+	}
+	const boundary = failure ? failure[2] ?? await boundaryOf(failure) : plannedBoundary;
+	if (boundary >= 0) {
+		const outcome = failure?.[1];
+		const kind = outcome?.[0];
+		const match = matches[boundary];
+		const cause = outcome?.[1];
+		const install = () => {
+			if (outcome) {
+				match._notFound = void 0;
+				if (kind === ERROR$1) match.status = "error";
+				else {
+					cause.routeId = match.routeId;
+					if (match.routeId === router.routeTree.id) {
+						match.status = "success";
+						match._notFound = true;
+					} else match.status = "notFound";
+				}
+				match.error = cause;
+				match.isFetching = false;
+			}
+		};
+		install();
+		if (!outcome) onReady?.();
+		const route = getRoute$1(router, match);
+		try {
+			await waitFor$1(outcome ? Promise.resolve().then(() => loadRouteChunk(route, kind === ERROR$1 ? "errorComponent" : "notFoundComponent")) : Promise.all([loadRouteChunk(route), loadRouteChunk(route, "notFoundComponent")]), controller.signal);
+		} catch (cause) {
+			if (cause === controller.signal && controller.signal.aborted) {
+				discardBackground(router, lane);
+				return CANCELED_OUTCOME;
+			}
+		}
+		if (!outcome) match.status = "success";
+		else if (redirectLimitExceeded) {
+			controller.abort();
+			await Promise.all([
+				...tasks.map((task) => task[1]),
+				...tasks.map((task) => task[2]),
+				...(lane[2] ?? []).map((task) => task[1])
+			]);
+			discardBackground(router, lane);
+			transferMatchResources(router, matches);
+			install();
+		}
+	}
+	return lane;
+}
+async function projectLane$1(router, lane, signal, start = 0, end = lane[1].length) {
+	const matches = lane[1];
+	for (let index = start; index < end; index++) {
+		const match = matches[index];
+		const routeOptions = getRoute$1(router, match).options;
+		if (routeOptions.head || routeOptions.scripts) try {
+			const context = {
+				ssr: router.options.ssr,
+				matches,
+				match,
+				params: match.params,
+				loaderData: match.loaderData
+			};
+			const [head, scripts] = await waitFor$1(Promise.all([routeOptions.head?.(context), routeOptions.scripts?.(context)]), signal);
+			match.meta = head?.meta;
+			match.links = head?.links;
+			match.headScripts = head?.scripts;
+			match.styles = head?.styles;
+			match.scripts = scripts;
+		} catch (cause) {
+			if (cause === signal && signal.aborted) break;
+			console.error(cause);
+		}
+		if (match.status !== "success" || match._notFound) break;
+	}
+	return lane;
+}
+async function executeClientLane(router, location, matches, options) {
+	const matched = [location, matches];
+	const signal = options[0].signal;
+	let reduced;
+	try {
+		const presented = router.stores.matches.get();
+		let plannedBoundary = matches.findIndex((match) => match._notFound);
+		if (router.options.notFoundMode !== "root" && plannedBoundary >= 0) {
+			const boundary = await getNotFoundBoundary$1(router, matches, void 0, signal, plannedBoundary);
+			matches[plannedBoundary]._notFound = void 0;
+			matches[boundary]._notFound = true;
+			plannedBoundary = boundary;
+		}
+		let end = plannedBoundary < 0 ? matches.length : plannedBoundary + 1;
+		let retainedEnd = 0;
+		while (retainedEnd < end && retainedEnd !== plannedBoundary) {
+			const match = matches[retainedEnd];
+			const committed = options[2][retainedEnd];
+			const visible = presented[retainedEnd];
+			if (committed?.id !== match.id || committed.status !== "success" || match.preload || visible?.id !== match.id || visible.status !== "success") break;
+			retainedEnd++;
+			if (committed._notFound || visible._notFound) break;
+		}
+		const tasks = [];
+		const start = options[6] ?? 0;
+		let semanticParent = start ? Promise.resolve(matches[start - 1]) : void 0;
+		const planSuccessfulLane = () => {
+			for (let index = start; index < end; index++) {
+				if (signal.aborted) break;
+				semanticParent = createLoaderTask$1(router, matched, index, tasks, semanticParent, options, retainedEnd);
+			}
+		};
+		const failure = await contextualize$1(router, matched, options, end, planSuccessfulLane, retainedEnd);
+		if (failure) {
+			options[4] = true;
+			end = failure[0];
+			if (failure[1][0] === NOT_FOUND$1) {
+				const boundary = await getNotFoundBoundary$1(router, matches, failure, signal);
+				failure[2] = boundary;
+				end = Math.min(end, boundary + 1);
+			} else if (failure[1][0] >= REDIRECTED$1) end = 0;
+			planSuccessfulLane();
+		}
+		if (!signal.aborted && !options[3]) {
+			const abort = [];
+			for (const [id, flight] of router._flights ?? []) if (!flight[2]) {
+				router._flights.delete(id);
+				abort.push(flight[1]);
+			}
+			for (const controller of abort) controller.abort();
+		}
+		const reduction = reduceLane(router, matched, tasks, options[0], settleTasks(tasks, failure, matched[2]), options[7]);
+		if (matched[2]?.length) matched[3] = settleTasks(matched[2], void 0, void 0, reduction.then((foreground) => isControl(foreground) ? 0 : _getRenderedMatches(matches).length, () => 0));
+		reduced = await reduction;
+	} catch (cause) {
+		discardBackground(router, matched);
+		if (cause === signal && signal.aborted) return CANCELED_OUTCOME;
+		throw cause;
+	}
+	if (isControl(reduced)) return reduced;
+	return projectLane$1(router, reduced, signal, options[6] === matches.length ? options[6] : 0);
+}
+async function preloadClientRoute(router, opts) {
+	let location = router.buildLocation(opts);
+	for (let redirects = 0;; redirects++) {
+		const base = router._committed;
+		const controller = new AbortController();
+		let matches;
+		let active;
+		let result;
+		try {
+			try {
+				matches = router.matchRoutes(location, { _controller: controller });
+				acquireMatchResources(matches);
+				active = (router._preloads ??= /* @__PURE__ */ new Map()).set(controller, matches);
+				result = await executeClientLane(router, location, matches, [
+					controller,
+					redirects,
+					base,
+					true
+				]);
+			} finally {
+				if (active) {
+					active = active.delete(controller);
+					transferMatchResources(router, matches);
+				}
+				controller.abort();
+			}
+			if (!isControl(result)) return result[1];
+			if (!active || result.length < 3 || false) return;
+			location = result[2];
+		} catch (cause) {
+			if (!isNotFound(cause)) console.error(cause);
+			return;
+		}
+	}
+}
+// node_modules/@tanstack/router-core/dist/esm/await-signal.js
+function observeLate(callback, value) {
+	if (!callback) return;
+	try {
+		const result = callback(value);
+		if (result !== void 0) Promise.resolve(result).catch(() => {});
+	} catch {}
+}
+/**
+* Await `value` unless `signal` aborts first. A result that settles after the
+* abort is passed to `onLate` / `onLateError` instead.
+*
+* One abort listener per wait: SSR requests nest at most a few waits on one
+* signal, so pooling them was measurably slower than this.
+*/
+function waitForReason(value, signal, onLate, onLateError) {
+	const promise = Promise.resolve(value);
+	if (signal.aborted) {
+		promise.then((result) => observeLate(onLate, result), (error) => observeLate(onLateError, error));
+		return Promise.reject(signal.reason);
+	}
+	return new Promise((resolve, reject) => {
+		const abort = () => reject(signal.reason);
+		signal.addEventListener("abort", abort, { once: true });
+		promise.then((result) => {
+			signal.removeEventListener("abort", abort);
+			if (signal.aborted) observeLate(onLate, result);
+			else resolve(result);
+		}, (error) => {
+			signal.removeEventListener("abort", abort);
+			if (signal.aborted) observeLate(onLateError, error);
+			else reject(error);
+		});
+	});
+}
+// node_modules/@tanstack/router-core/dist/esm/load-server.js
+var SUCCESS = 0;
+var ERROR = 1;
+var NOT_FOUND = 2;
+var REDIRECTED = 3;
+var SKIPPED = 4;
+var MATCH_SETTLED_ABORT_REASON = Object.freeze({
+	name: "AbortError",
+	message: "TanStack Router aborted this server match because it settled."
+});
+var REDIRECT_ABORT_REASON = Object.freeze({
+	name: "AbortError",
+	message: "TanStack Router aborted this server match because of a redirect."
+});
+function getRoute(router, match) {
+	return router.routesById[match.routeId];
+}
+function normalize(value, rejected) {
+	if (isRedirect(value)) return [REDIRECTED, value];
+	if (isNotFound(value)) return [NOT_FOUND, value];
+	if (rejected && typeof value?.then === "function") value = new Error("A Promise was thrown", { cause: value });
+	return rejected ? [ERROR, value] : [SUCCESS, value];
+}
+function normalizeError(router, lane, route, cause, signal, notify = true) {
+	signal?.throwIfAborted();
+	let outcome = normalize(cause, true);
+	if (outcome[0] !== ERROR) return materializeRedirect(router, lane, route, outcome, signal, notify);
+	try {
+		route.options.onError?.(outcome[1]);
+	} catch (onErrorCause) {
+		outcome = normalize(onErrorCause, true);
+	}
+	signal?.throwIfAborted();
+	return materializeRedirect(router, lane, route, outcome, signal, notify);
+}
+function materializeRedirect(router, lane, route, outcome, signal, notify = true) {
+	if (outcome[0] !== REDIRECTED) return outcome;
+	signal?.throwIfAborted();
+	try {
+		outcome[1].options._fromLocation = lane.location;
+		router.resolveRedirect(outcome[1]);
+		signal?.throwIfAborted();
+		return outcome;
+	} catch (cause) {
+		signal?.throwIfAborted();
+		return notify ? normalizeError(router, lane, route, cause, signal, false) : [ERROR, cause];
+	}
+}
+function maybe(value, cause) {
+	if (cause !== void 0) return {
+		status: "error",
+		error: cause
+	};
+	return {
+		status: "success",
+		value
+	};
+}
+function navigateFrom(router, location) {
+	return (options) => router.navigate({
+		...options,
+		_fromLocation: location
+	});
+}
+function waitFor(value, signal) {
+	return signal ? waitForReason(value, signal) : value;
+}
+function resolveSsr(router, lane, index) {
+	const match = lane.matches[index];
+	const route = getRoute(router, match);
+	const parentSsr = lane.matches[index - 1]?.ssr;
+	if (router.isShell()) return route.id === rootRouteId;
+	if (parentSsr === false) return false;
+	const inherit = (value) => {
+		return value === true && parentSsr === "data-only" ? "data-only" : value;
+	};
+	const defaultSsr = router.options.defaultSsr ?? true;
+	const inheritedDefault = inherit(defaultSsr);
+	match.ssr = inheritedDefault;
+	const option = route.options.ssr;
+	if (option === void 0) return inheritedDefault;
+	if (typeof option !== "function") return inherit(option);
+	const context = {
+		search: maybe(match.search, match.searchError),
+		params: maybe(match.params, match.paramsError),
+		location: lane.location,
+		matches: lane.matches.map((candidate) => ({
+			index: candidate.index,
+			pathname: candidate.pathname,
+			fullPath: candidate.fullPath,
+			staticData: candidate.staticData,
+			id: candidate.id,
+			routeId: candidate.routeId,
+			search: maybe(candidate.search, candidate.searchError),
+			params: maybe(candidate.params, candidate.paramsError),
+			ssr: candidate.ssr
+		}))
+	};
+	try {
+		return Promise.resolve(option(context)).then((value) => inherit(value ?? defaultSsr));
+	} catch (cause) {
+		return Promise.reject(cause);
+	}
+}
+function stampNotFound(match, outcome) {
+	if (outcome[0] === NOT_FOUND && !outcome[1].routeId) outcome[1].routeId = match.routeId;
+	return outcome;
+}
+async function contextualize(router, lane, signal) {
+	const globalBoundary = lane.matches.findIndex((match) => match._notFound);
+	let end = globalBoundary < 0 ? lane.matches.length : globalBoundary + 1;
+	let failure;
+	let parentContext = { ...router.options.context ?? {} };
+	for (let index = 0; index < end; index++) {
+		const match = lane.matches[index];
+		const route = getRoute(router, match);
+		try {
+			const ssr = resolveSsr(router, lane, index);
+			match.ssr = ssr instanceof Promise ? await ssr : ssr;
+		} catch (cause) {
+			signal?.throwIfAborted();
+			failure = [index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))];
+			end = index;
+		}
+		signal?.throwIfAborted();
+		if (failure?.[1][0] === REDIRECTED) break;
+		match.__beforeLoadContext = void 0;
+		let context = parentContext;
+		try {
+			let routeContext;
+			if (route.options.context) {
+				const routeContextOptions = {
+					deps: match.loaderDeps,
+					params: match.params,
+					context: parentContext,
+					location: lane.location,
+					navigate: navigateFrom(router, lane.location),
+					buildLocation: router.buildLocation,
+					cause: match.cause,
+					abortController: match.abortController,
+					preload: false,
+					matches: lane.matches,
+					routeId: route.id
+				};
+				routeContext = route.options.context(routeContextOptions) ?? void 0;
+			}
+			context = {
+				...parentContext,
+				...routeContext
+			};
+			match.context = context;
+		} catch (cause) {
+			signal?.throwIfAborted();
+			if (!failure) failure = [index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))];
+			end = index;
+			break;
+		}
+		signal?.throwIfAborted();
+		if (failure) break;
+		const validationError = match.paramsError ?? match.searchError;
+		if (validationError !== void 0) {
+			failure = [index, stampNotFound(match, normalizeError(router, lane, route, validationError, signal))];
+			end = index;
+			break;
+		}
+		signal?.throwIfAborted();
+		if (match.ssr === false || !route.options.beforeLoad) {
+			parentContext = context;
+			continue;
+		}
+		const abortController = match.abortController;
+		const options = {
+			search: match.search,
+			abortController,
+			params: match.params,
+			preload: false,
+			context,
+			location: lane.location,
+			navigate: navigateFrom(router, lane.location),
+			buildLocation: router.buildLocation,
+			cause: match.cause,
+			matches: lane.matches,
+			routeId: route.id,
+			...router.options.additionalContext
+		};
+		try {
+			const beforeLoadContext = await route.options.beforeLoad(options);
+			signal?.throwIfAborted();
+			const outcome = stampNotFound(match, materializeRedirect(router, lane, route, normalize(beforeLoadContext, false), signal));
+			if (outcome[0] !== SUCCESS) {
+				failure = [index, outcome];
+				end = index;
+				break;
+			}
+			match.__beforeLoadContext = beforeLoadContext;
+			match.context = {
+				...context,
+				...beforeLoadContext
+			};
+			parentContext = match.context;
+		} catch (cause) {
+			signal?.throwIfAborted();
+			failure = [index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))];
+			end = index;
+			break;
+		}
+	}
+	return {
+		location: lane.location,
+		matches: lane.matches,
+		end,
+		failure
+	};
+}
+function getLoaderContext(router, lane, match, route, index, tasks) {
+	return {
+		params: match.params,
+		deps: match.loaderDeps,
+		preload: false,
+		parentMatchPromise: tasks[index - 1]?.match,
+		abortController: match.abortController,
+		context: match.context,
+		location: lane.location,
+		navigate: navigateFrom(router, lane.location),
+		cause: match.cause,
+		route,
+		...router.options.additionalContext
+	};
+}
+function createLoaderTask(router, lane, index, tasks, signal) {
+	const match = lane.matches[index];
+	const route = getRoute(router, match);
+	let outcome;
+	if (match.ssr === false) outcome = Promise.resolve([SKIPPED]);
+	else {
+		const routeLoader = route.options.loader;
+		const loader = typeof routeLoader === "function" ? routeLoader : routeLoader?.handler;
+		if (!loader) outcome = Promise.resolve([SUCCESS, void 0]);
+		else outcome = Promise.resolve().then(() => loader(getLoaderContext(router, lane, match, route, index, tasks))).then((result) => normalize(result, false), (cause) => normalize(cause, true)).then((result) => {
+			if (signal?.aborted || match.abortController.signal.reason === REDIRECT_ABORT_REASON) return [SKIPPED];
+			if (result[0] === ERROR) result = normalizeError(router, lane, route, result[1], signal);
+			else result = materializeRedirect(router, lane, route, result, signal);
+			return stampNotFound(match, result);
+		});
+	}
+	const parentMatch = outcome.then((result) => {
+		const snapshot = { ...match };
+		if (result[0] === SUCCESS) {
+			snapshot.loaderData = result[1];
+			snapshot.status = "success";
+			snapshot.error = void 0;
+			snapshot.invalid = false;
+			snapshot.isFetching = false;
+		} else if (result[0] === ERROR) {
+			snapshot.status = "error";
+			snapshot.error = result[1];
+		} else if (result[0] === NOT_FOUND) {
+			snapshot.status = "notFound";
+			snapshot.error = result[1];
+		}
+		return snapshot;
+	});
+	return {
+		index,
+		outcome,
+		match: parentMatch
+	};
+}
+async function getNotFoundBoundary(router, matches, indexed, signal, fallback = 0) {
+	const cause = indexed?.[1][1];
+	let index = cause?.routeId ? matches.findIndex((match) => match.routeId === cause.routeId) : indexed?.[0] ?? matches.length - 1;
+	if (index < 0) index = 0;
+	for (let candidate = index; candidate >= 0; candidate--) {
+		const route = getRoute(router, matches[candidate]);
+		try {
+			const loading = loadRouteChunk(route, false);
+			if (loading) await loading;
+		} catch {
+			signal?.throwIfAborted();
+		}
+		signal?.throwIfAborted();
+		if (route.options.notFoundComponent) return candidate;
+	}
+	return cause?.routeId ? index : fallback;
+}
+function abortMatches(matches, start = 0, reason = MATCH_SETTLED_ABORT_REASON) {
+	for (let index = start; index < matches.length; index++) matches[index].abortController.abort(reason);
+}
+async function applyFailure(router, lane, indexed, signal) {
+	if (!indexed) {
+		const boundary = lane.matches.findIndex((match) => match._notFound);
+		if (boundary >= 0) {
+			abortMatches(lane.matches, boundary + 1);
+			return {
+				status: 404,
+				boundary,
+				kind: NOT_FOUND
+			};
+		}
+		return { status: 200 };
+	}
+	const [index, outcome] = indexed;
+	if (outcome[0] === ERROR) {
+		const match = lane.matches[index];
+		match._notFound = void 0;
+		match.status = "error";
+		match.error = outcome[1];
+		match.isFetching = false;
+		abortMatches(lane.matches, index + 1);
+		return {
+			status: 500,
+			boundary: index,
+			kind: ERROR
+		};
+	}
+	const boundary = indexed[2] ?? await getNotFoundBoundary(router, lane.matches, indexed, signal);
+	const match = lane.matches[boundary];
+	const cause = outcome[1];
+	cause.routeId = match.routeId;
+	match._notFound = void 0;
+	if (match.routeId === router.routeTree.id) {
+		match.status = "success";
+		match._notFound = true;
+		match.error = cause;
+	} else {
+		match.status = "notFound";
+		match.error = cause;
+	}
+	match.isFetching = false;
+	abortMatches(lane.matches, boundary + 1);
+	return {
+		status: 404,
+		boundary,
+		kind: NOT_FOUND
+	};
+}
+async function loadNormalChunks(router, lane, end, signal) {
+	const chunks = [];
+	for (let index = 0; index < lane.matches.length; index++) {
+		const match = lane.matches[index];
+		if (index >= end || match.ssr !== true || match.status !== "success") continue;
+		const route = getRoute(router, match);
+		try {
+			const loading = loadRouteChunk(route);
+			if (loading) {
+				const chunk = loading.then(() => {
+					signal?.throwIfAborted();
+				}, (cause) => {
+					signal?.throwIfAborted();
+					return [index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))];
+				});
+				chunk.catch(() => {});
+				chunks.push(chunk);
+			}
+		} catch (cause) {
+			signal?.throwIfAborted();
+			chunks.push([index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))]);
+		}
+	}
+	for (const chunk of chunks) {
+		const indexed = Array.isArray(chunk) ? chunk : await chunk;
+		if (indexed) return indexed;
+	}
+}
+async function projectLane(router, lane, signal) {
+	for (const match of lane.matches) {
+		const routeOptions = getRoute(router, match).options;
+		if (routeOptions.head || routeOptions.scripts || routeOptions.headers) {
+			const context = {
+				ssr: router.options.ssr,
+				matches: lane.matches,
+				match,
+				params: match.params,
+				loaderData: match.loaderData
+			};
+			try {
+				const [head, scripts, headers] = await Promise.all([
+					routeOptions.head?.(context),
+					routeOptions.scripts?.(context),
+					routeOptions.headers?.(context)
+				]);
+				signal?.throwIfAborted();
+				match.meta = head?.meta;
+				match.links = head?.links;
+				match.headScripts = head?.scripts;
+				match.styles = head?.styles;
+				match.scripts = scripts;
+				match.headers = headers;
+			} catch (cause) {
+				signal?.throwIfAborted();
+				console.error(cause);
+			}
+		}
+		if (match.ssr === false || match.status !== "success" || match._notFound) break;
+	}
+}
+async function executeServerLane(router, location, matchedMatches, signal) {
+	const matched = {
+		location,
+		matches: matchedMatches.map((match) => ({
+			...match,
+			__beforeLoadContext: void 0,
+			context: {},
+			isFetching: false,
+			abortController: new AbortController()
+		}))
+	};
+	const abortLane = () => abortMatches(matched.matches, 0, signal?.reason ?? MATCH_SETTLED_ABORT_REASON);
+	if (signal?.aborted) {
+		abortLane();
+		signal.throwIfAborted();
+	}
+	signal?.addEventListener("abort", abortLane, { once: true });
+	try {
+		const plannedGlobalBoundary = matched.matches.findIndex((match) => match._notFound);
+		if (router.options.notFoundMode !== "root" && plannedGlobalBoundary >= 0) {
+			const boundary = await getNotFoundBoundary(router, matched.matches, void 0, signal, plannedGlobalBoundary);
+			if (boundary !== plannedGlobalBoundary) {
+				matched.matches[plannedGlobalBoundary]._notFound = void 0;
+				matched.matches[boundary]._notFound = true;
+			}
+		}
+		const lane = await contextualize(router, matched, signal);
+		signal?.throwIfAborted();
+		let loaderEnd = lane.end;
+		if (lane.failure?.[1][0] === REDIRECTED) loaderEnd = 0;
+		else if (lane.failure?.[1][0] === NOT_FOUND) {
+			lane.failure[2] = await getNotFoundBoundary(router, lane.matches, lane.failure, signal);
+			loaderEnd = Math.min(loaderEnd, lane.failure[2] + 1);
+		}
+		const tasks = [];
+		for (let index = 0; index < loaderEnd; index++) {
+			const task = createLoaderTask(router, lane, index, tasks, signal);
+			tasks.push(task);
+		}
+		let loaderFailure;
+		let control = lane.failure?.[1][0] === REDIRECTED ? lane.failure : void 0;
+		try {
+			await Promise.all(tasks.map((task) => task.outcome.then((loadedOutcome) => {
+				const match = lane.matches[task.index];
+				const outcome = loadedOutcome;
+				if (outcome[0] === SUCCESS) {
+					match.loaderData = outcome[1];
+					match.status = "success";
+					match.error = void 0;
+					match.invalid = false;
+					match.isFetching = false;
+					match.updatedAt = Date.now();
+				} else if (outcome[0] === REDIRECTED) {
+					control = [task.index, outcome];
+					throw control;
+				} else {
+					if (match.ssr !== false) {
+						match.status = "success";
+						match.error = void 0;
+						match.invalid = true;
+						match.isFetching = false;
+					}
+					if (!loaderFailure && outcome[0] !== SKIPPED) loaderFailure = [task.index, outcome];
+				}
+			})));
+		} catch (cause) {
+			if (!Array.isArray(cause)) throw cause;
+			control = cause;
+		}
+		signal?.throwIfAborted();
+		if (control?.[1][0] === REDIRECTED) {
+			abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON);
+			return {
+				type: "redirect",
+				redirect: control[1][1]
+			};
+		}
+		let failure = lane.failure ?? loaderFailure;
+		const plannedBoundary = lane.matches.findIndex((match) => match._notFound);
+		let readinessEnd;
+		if (failure) {
+			const outcomeEnd = failure[2] ??= failure[1][0] === NOT_FOUND ? await getNotFoundBoundary(router, lane.matches, failure, signal) : failure[0];
+			for (const task of tasks) {
+				if (task.index >= outcomeEnd) break;
+				const outcome = await task.outcome;
+				if (outcome[0] !== SUCCESS && outcome[0] < REDIRECTED && !("loaderData" in lane.matches[task.index])) {
+					failure = [task.index, outcome];
+					failure[2] = outcome[0] === NOT_FOUND ? await getNotFoundBoundary(router, lane.matches, failure, signal) : task.index;
+					break;
+				}
+			}
+			readinessEnd = failure[2];
+		} else readinessEnd = plannedBoundary < 0 ? lane.matches.length : plannedBoundary;
+		const requiredFailure = await loadNormalChunks(router, lane, readinessEnd, signal);
+		signal?.throwIfAborted();
+		if (requiredFailure) {
+			if (requiredFailure[1][0] === REDIRECTED) {
+				abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON);
+				return {
+					type: "redirect",
+					redirect: requiredFailure[1][1]
+				};
+			}
+			failure = requiredFailure;
+		}
+		const terminal = await applyFailure(router, lane, failure, signal);
+		if (terminal.boundary !== void 0) {
+			const match = lane.matches[terminal.boundary];
+			if (match.ssr === true) {
+				const route = getRoute(router, match);
+				try {
+					if (terminal.kind === ERROR) await loadRouteChunk(route, "errorComponent");
+					else if (match._notFound) await Promise.all([loadRouteChunk(route), loadRouteChunk(route, "notFoundComponent")]);
+					else await loadRouteChunk(route, "notFoundComponent");
+				} catch {}
+				signal?.throwIfAborted();
+			}
+		}
+		signal?.throwIfAborted();
+		await projectLane(router, {
+			location: lane.location,
+			matches: lane.matches
+		}, signal);
+		signal?.throwIfAborted();
+		router.serverSsr?.onCleanup((settled) => {
+			if (!settled) abortLane();
+		});
+		return {
+			type: "render",
+			status: terminal.status,
+			matches: lane.matches
+		};
+	} finally {
+		signal?.removeEventListener("abort", abortLane);
+	}
+}
+async function loadServerRoute(router, opts) {
+	if (!opts?._skipLocationUpdate) router.updateLatestLocation();
+	const next = router.latestLocation;
+	const previous = router._committed;
+	const previousEnd = router._lifecycleEnd;
+	let result;
+	try {
+		const canonical = router.buildLocation({
+			to: next.pathname,
+			search: true,
+			params: true,
+			hash: true,
+			state: true,
+			_includeValidateSearch: true
+		});
+		if (next.publicHref !== canonical.publicHref) throw redirect({ href: canonical.publicHref || "/" });
+		const changeInfo = getLocationChangeInfo(next, router.stores.resolvedLocation.get());
+		router.emit({
+			type: "onBeforeNavigate",
+			...changeInfo
+		});
+		router.emit({
+			type: "onBeforeLoad",
+			...changeInfo
+		});
+		opts?._signal?.throwIfAborted();
+		result = await waitFor(executeServerLane(router, next, router.matchRoutes(next), opts?._signal), opts?._signal);
+		opts?._signal?.throwIfAborted();
+	} catch (cause) {
+		opts?._signal?.throwIfAborted();
+		if (!isRedirect(cause)) throw cause;
+		cause.options._fromLocation = next;
+		result = {
+			type: "redirect",
+			redirect: router.resolveRedirect(cause)
+		};
+	}
+	router._serverResult = result;
+	let nextEnd = 0;
+	router.batch(() => {
+		router.stores.location.set(next);
+		router.stores.status.set("idle");
+		if (result.type === "render") {
+			router._committed = result.matches;
+			nextEnd = router._lifecycleEnd = lifecycleEnd(result.matches);
+			router.stores.setMatches(result.matches);
+			router.stores.resolvedLocation.set(next);
+		}
+	});
+	if (result.type === "render") runRouteLifecycle(router, previous, result.matches, previousEnd, nextEnd);
+	router._commitPromise?.resolve();
+	router._commitPromise = void 0;
+}
 // node_modules/@tanstack/router-core/dist/esm/utils.js
 /**
 * Return the last element of an array.
@@ -2399,1334 +3724,6 @@ function extractStrictParams(route, accumulatedParams) {
 	const parseParams = route.options.params?.parse ?? route.options.parseParams;
 	if (parseParams) Object.assign(accumulatedParams, parseParams(accumulatedParams));
 }
-// node_modules/@tanstack/router-core/dist/esm/ssr/ssr-match-id.js
-function dehydrateSsrMatchId(id) {
-	return id.replaceAll("/", "#");
-}
-// node_modules/@tanstack/router-core/dist/esm/load-client.js
-function preloadComponent(route, type) {
-	return route.options[type]?.preload?.();
-}
-function loadComponents(route, onPendingReady) {
-	const component = preloadComponent(route, "component");
-	let pending = preloadComponent(route, "pendingComponent");
-	if (onPendingReady) {
-		if (pending) pending = pending.then(onPendingReady);
-		else onPendingReady();
-	}
-	if (component && pending) return Promise.all([component, pending]).then(() => {});
-	return component ?? pending;
-}
-function loadRouteChunk(route, componentType, onPendingReady) {
-	const afterLazy = () => componentType === false ? void 0 : componentType ? preloadComponent(route, componentType) : loadComponents(route, onPendingReady);
-	const current = route._lazy;
-	if (current) return current === true ? afterLazy() : current.then(afterLazy);
-	if (!route.lazyFn) return afterLazy();
-	const promise = route.lazyFn().then((lazyRoute) => {
-		{
-			const { id: _id, ...options } = lazyRoute.options;
-			Object.assign(route.options, options);
-			route._lazy = true;
-		}
-	}, (error) => {
-		route._lazy = void 0;
-		throw error;
-	});
-	route._lazy = promise;
-	return promise.then(afterLazy);
-}
-/** Return the structural lane through the first terminal render boundary. */
-function _getRenderedMatches(matches) {
-	const end = matches.findIndex((match) => match.status !== "success" || match._notFound) + 1;
-	return end && end < matches.length ? matches.slice(0, end) : matches;
-}
-/** Return the lane whose document assets belong to the current presentation. */
-function _getAssetMatches(matches) {
-	let end = matches.length;
-	for (let index = 0; index < end; index++) {
-		const match = matches[index];
-		if (match._assetEnd !== void 0) {
-			end = Math.min(end, Math.max(index + 1, match._assetEnd));
-			continue;
-		}
-		if (match.status !== "success" || match._notFound) {
-			end = index + 1;
-			break;
-		}
-	}
-	return end < matches.length ? matches.slice(0, end) : matches;
-}
-var SUCCESS$1 = 0;
-var ERROR$1 = 1;
-var NOT_FOUND$1 = 2;
-var REDIRECTED$1 = 3;
-var CANCELED_OUTCOME = [4];
-function isControl(result) {
-	return typeof result[0] === "number";
-}
-function waitFor$1(value, signal) {
-	if (signal.aborted) return Promise.race([Promise.reject(signal), value]);
-	return new Promise((resolve, reject) => {
-		const abort = () => reject(signal);
-		signal.addEventListener("abort", abort, { once: true });
-		Promise.resolve(value).then(resolve, reject).then(() => signal.removeEventListener("abort", abort));
-	});
-}
-function getRoute$1(router, match) {
-	return router.routesById[match.routeId];
-}
-function normalize$1(value, rejected, routeId) {
-	if (isRedirect(value)) return [REDIRECTED$1, value];
-	if (isNotFound(value)) {
-		value.routeId ||= routeId;
-		return [NOT_FOUND$1, value];
-	}
-	if (!rejected) return [SUCCESS$1, value];
-	if (typeof value?.then === "function") value = new Error("A Promise was thrown", { cause: value });
-	return [ERROR$1, value];
-}
-function normalizeError$1(route, cause) {
-	let outcome = normalize$1(cause, true, route.id);
-	if (outcome[0] !== ERROR$1) return outcome;
-	try {
-		route.options.onError?.(outcome[1]);
-	} catch (onErrorCause) {
-		outcome = normalize$1(onErrorCause, true, route.id);
-	}
-	return outcome;
-}
-function normalizeLaneError(router, lane, route, cause, options) {
-	if (options[0].signal.aborted) return CANCELED_OUTCOME;
-	return materializeRedirect$1(router, lane, route, normalizeError$1(route, cause), options);
-}
-async function contextualize$1(router, lane, options, end, planSuccessfulLane, retainedEnd) {
-	const [location, matches] = lane;
-	const signal = options[0].signal;
-	const preload = !!options[3];
-	for (let index = options[6] ?? 0; index < end; index++) {
-		const match = matches[index];
-		const route = getRoute$1(router, match);
-		match.abortController = options[0];
-		const parentContext = matches[index - 1]?.context ?? router.options.context ?? {};
-		const common = {
-			params: match.params,
-			location,
-			navigate: (opts) => router.navigate({
-				...opts,
-				_fromLocation: location
-			}),
-			buildLocation: router.buildLocation,
-			cause: preload ? "preload" : match.cause,
-			abortController: options[0],
-			preload,
-			matches,
-			routeId: route.id
-		};
-		try {
-			const routeContext = match._ctx ||= route.options.context ? route.options.context({
-				...common,
-				deps: match.loaderDeps,
-				context: parentContext
-			}) || {} : void 0;
-			match.context = {
-				...parentContext,
-				...routeContext
-			};
-		} catch (cause) {
-			releaseFlight(router, match);
-			return [index, normalizeLaneError(router, lane, route, cause, options)];
-		}
-		if (signal.aborted) return [index, CANCELED_OUTCOME];
-		const validationError = match.paramsError ?? match.searchError;
-		if (validationError !== void 0) {
-			releaseFlight(router, match);
-			return [index, normalizeLaneError(router, lane, route, validationError, options)];
-		}
-		const beforeLoad = route.options.beforeLoad;
-		if (!beforeLoad) continue;
-		const previousStatus = match.status;
-		if (index >= retainedEnd) {
-			match.status = "pending";
-			options[7]?.();
-		}
-		try {
-			setFetching(router, match, "beforeLoad", options[0]);
-			const value = beforeLoad({
-				...common,
-				search: match.search,
-				context: match.context,
-				...router.options.additionalContext
-			});
-			const result = await (typeof value?.then === "function" ? waitFor$1(value, signal) : value);
-			if (signal.aborted) return [index, CANCELED_OUTCOME];
-			const outcome = materializeRedirect$1(router, lane, route, normalize$1(result, false, route.id), options);
-			if (outcome[0] !== SUCCESS$1) {
-				releaseFlight(router, match);
-				return [index, outcome];
-			}
-			match.context = {
-				...match.context,
-				...result
-			};
-		} catch (cause) {
-			releaseFlight(router, match);
-			return [index, normalizeLaneError(router, lane, route, cause, options)];
-		} finally {
-			match.status = previousStatus;
-			setFetching(router, match, false, options[0]);
-		}
-	}
-	planSuccessfulLane();
-}
-function releaseOwnedFlight(router, match, flight) {
-	if (!flight || --flight[2]) return;
-	if (router._flights?.get(match.id) === flight) {
-		const current = router._tx;
-		if (current && !current[0].signal.aborted && !current[3].includes(match) && current[3].some((candidate) => candidate.id === match.id) && current[3].some((candidate) => candidate.isFetching === "beforeLoad")) return;
-		router._flights.delete(match.id);
-	}
-	return flight[1];
-}
-function releaseFlight(router, match) {
-	const flight = match._flight;
-	match._flight = void 0;
-	releaseOwnedFlight(router, match, flight)?.abort();
-}
-/**
-* Not passing in a `next` ownership recipient
-* is equivalent to discarding the match resources
-*/
-function transferMatchResources(router, previous, next, deferSameIdFlight) {
-	const abort = [];
-	for (const match of previous) if (!next?.includes(match)) {
-		const flight = match._flight;
-		match._flight = void 0;
-		if (deferSameIdFlight && flight?.[2] === 1 && router._flights?.get(match.id) === flight && next?.some((candidate) => candidate.id === match.id)) flight[2] = 0;
-		else {
-			const controller = releaseOwnedFlight(router, match, flight);
-			if (controller) abort.push(controller);
-		}
-	}
-	for (const controller of abort) controller.abort();
-}
-function acquireMatchResources(matches) {
-	for (const match of matches) {
-		const flight = match._flight;
-		if (flight) flight[2]++;
-	}
-}
-function setFetching(router, match, value, owner) {
-	match.isFetching = value;
-	if (owner && router._tx?.[0] !== owner) return;
-	const store = router.stores.byRoute.get(match.routeId);
-	const presented = store?.get();
-	if (presented?.id === match.id) store.set({
-		...presented,
-		isFetching: value
-	});
-}
-function getLoaderContext$1(router, lane, match, route, controller, parentMatchPromise, preload) {
-	const location = lane[0];
-	return {
-		params: match.params,
-		location,
-		navigate: (opts) => router.navigate({
-			...opts,
-			_fromLocation: location
-		}),
-		cause: preload ? "preload" : match.cause,
-		abortController: controller,
-		preload,
-		deps: match.loaderDeps,
-		parentMatchPromise,
-		context: match.context,
-		route,
-		...router.options.additionalContext
-	};
-}
-async function loadResource(router, lane, match, route, loader, parentMatchPromise, options) {
-	const owner = options[0];
-	const signal = owner.signal;
-	if (signal.aborted) return CANCELED_OUTCOME;
-	if (!loader) return [SUCCESS$1, void 0];
-	let flight = match._flight;
-	setFetching(router, match, "loader", owner);
-	try {
-		if (!flight) {
-			const controller = new AbortController();
-			flight = [
-				Promise.resolve().then(() => loader(getLoaderContext$1(router, lane, match, route, controller, parentMatchPromise, !!options[3]))).then((value) => normalize$1(value, false, route.id), (cause) => normalize$1(cause, true, route.id)).then((result) => {
-					if (result[0] !== SUCCESS$1 && router._flights?.get(match.id) === flight) {
-						router._flights.delete(match.id);
-						if (!flight[2]) controller.abort();
-					}
-					return result[0] === ERROR$1 && flight[2] ? normalizeError$1(route, result[1]) : result;
-				}),
-				controller,
-				1
-			];
-			(router._flights ??= /* @__PURE__ */ new Map()).set(match.id, flight);
-		}
-		match._flight = flight;
-		match.abortController = flight[1];
-		return materializeRedirect$1(router, lane, route, await waitFor$1(flight[0], signal), options);
-	} catch (cause) {
-		if (cause !== signal || !signal.aborted) throw cause;
-		releaseFlight(router, match);
-		return CANCELED_OUTCOME;
-	} finally {
-		setFetching(router, match, false, owner);
-	}
-}
-function settleInto(match, result, preload) {
-	if (result[0] === REDIRECTED$1) return;
-	match.status = "success";
-	match.error = void 0;
-	if (result[0] === SUCCESS$1) {
-		match.loaderData = result[1];
-		match.invalid = false;
-		match.updatedAt = Date.now();
-		match.preload = preload;
-	} else match.invalid = true;
-}
-function cacheLoaderMatch(router, match, planned) {
-	const current = router._cache.get(match.id);
-	if (current !== planned || router._committed.some((candidate) => candidate.id === match.id && candidate._flight === match._flight)) return;
-	const cached = {
-		...match,
-		_notFound: void 0,
-		context: {}
-	};
-	if (cached._flight) cached._flight[2]++;
-	router._cache.set(match.id, cached);
-	if (current) releaseFlight(router, current);
-}
-function getParentSnapshot(match, outcome) {
-	if (outcome[0] === ERROR$1 || outcome[0] === NOT_FOUND$1) return {
-		...match,
-		status: outcome[0] === ERROR$1 ? "error" : "notFound",
-		error: outcome[1],
-		_flight: void 0
-	};
-	return match;
-}
-function createLoaderTask$1(router, lane, index, tasks, semanticParent, options, retainedEnd) {
-	const match = lane[1][index];
-	const route = getRoute$1(router, match);
-	const preload = !!options[3];
-	const plannedCacheMatch = router._cache.get(match.id);
-	let configured;
-	let reload = false;
-	let reloadFailure;
-	try {
-		if (match.status === "success") {
-			configured = route.options.shouldReload;
-			if (typeof configured === "function") configured = configured(getLoaderContext$1(router, lane, match, route, options[0], semanticParent, preload));
-			if (options[0].signal.aborted) reloadFailure = CANCELED_OUTCOME;
-		}
-		if (!reloadFailure) {
-			if (match.status !== "success") reload = true;
-			else {
-				const staleAge = preload || match.preload ? route.options.preloadStaleTime ?? router.options.defaultPreloadStaleTime ?? 3e4 : route.options.staleTime ?? router.options.defaultStaleTime ?? 0;
-				reload = !!(match.invalid || configured || configured === void 0 && Date.now() - match.updatedAt >= staleAge && (options[5] || match.cause === "enter" || options[2].some((candidate) => candidate.routeId === match.routeId && candidate.id !== match.id)));
-			}
-		}
-	} catch (cause) {
-		match.invalid = true;
-		releaseFlight(router, match);
-		reloadFailure = normalizeLaneError(router, lane, route, cause, options);
-	}
-	const routeLoader = route.options.loader;
-	const isLoaderFn = typeof routeLoader === "function";
-	const loader = isLoaderFn ? routeLoader : routeLoader?.handler;
-	const preloadable = !preload || route.options.preload !== false;
-	let donor = preloadable && routeLoader && true ? router._flights?.get(match.id) : void 0;
-	if (donor === match._flight || reloadFailure) donor = void 0;
-	else if (donor && !reload && !preload && configured === void 0) reload = true;
-	else if (!reload) donor = void 0;
-	const background = !!(routeLoader && reload && match.status === "success" && !preload && !options[4] && ((isLoaderFn ? void 0 : routeLoader.staleReloadMode) ?? router.options.defaultStaleReloadMode) !== "blocking");
-	const loaded = reload && preloadable;
-	const blocking = loaded && !background && (match.status !== "success" || !!routeLoader);
-	const onReady = index >= retainedEnd ? options[7] : void 0;
-	const onLazyReady = route.lazyFn && route._lazy !== true ? onReady : void 0;
-	if (loaded && !routeLoader) {
-		match.invalid = false;
-		match.updatedAt = Date.now();
-	}
-	if (donor) donor[2]++;
-	if (blocking) {
-		const acceptedFlight = match._flight;
-		match._flight = donor;
-		releaseOwnedFlight(router, match, acceptedFlight)?.abort();
-		if (index >= retainedEnd) match.status = "pending";
-		onReady?.();
-	}
-	if (!loaded) match.isFetching = false;
-	const outcome = !reloadFailure && blocking ? loadResource(router, lane, match, route, loader, semanticParent, options).then((result) => {
-		settleInto(match, result, preload);
-		if (result[0] === SUCCESS$1) {
-			if (routeLoader && !options[0].signal.aborted) cacheLoaderMatch(router, match, plannedCacheMatch);
-			if (index >= retainedEnd) match.status = "pending";
-		}
-		return result;
-	}) : Promise.resolve(reloadFailure ?? [SUCCESS$1, match.loaderData]);
-	const chunkFailure = (async () => {
-		try {
-			const chunk = loadRouteChunk(route, void 0, onLazyReady);
-			if (chunk) await waitFor$1(chunk, options[0].signal);
-		} catch (cause) {
-			if (!lane[1].some((candidate, candidateIndex) => candidateIndex <= index && (candidate.status === "error" || candidate.status === "notFound" || candidate._notFound))) return [index, normalizeLaneError(router, lane, route, cause, options)];
-		}
-		const result = await outcome;
-		if (blocking && result[0] === SUCCESS$1 && match.status === "pending" && !options[0].signal.aborted) {
-			match.status = "success";
-			onReady?.();
-		}
-	})();
-	tasks.push([
-		index,
-		outcome,
-		chunkFailure
-	]);
-	if (!background) return outcome.then((result) => getParentSnapshot(match, result));
-	const candidate = {
-		...match,
-		status: "pending",
-		preload: false,
-		_flight: donor
-	};
-	match.invalid = false;
-	match.isFetching = "loader";
-	const backgroundOutcome = loadResource(router, lane, candidate, route, loader, semanticParent, options).then((result) => {
-		match.isFetching = false;
-		settleInto(candidate, result, false);
-		return result;
-	});
-	(lane[2] ??= []).push([
-		index,
-		backgroundOutcome,
-		chunkFailure,
-		candidate
-	]);
-	return backgroundOutcome.then((result) => getParentSnapshot(candidate, result));
-}
-async function getNotFoundBoundary$1(router, matches, indexed, signal, fallback = 0) {
-	const cause = indexed?.[1][1];
-	let index = cause?.routeId ? matches.findIndex((match) => match.routeId === cause.routeId) : indexed?.[0] ?? matches.length - 1;
-	if (index < 0) index = 0;
-	for (let i = index; i >= 0; i--) {
-		const route = getRoute$1(router, matches[i]);
-		try {
-			const loading = loadRouteChunk(route, false);
-			if (loading) await waitFor$1(loading, signal);
-		} catch (cause) {
-			if (cause === signal && signal.aborted) throw cause;
-		}
-		if (route.options.notFoundComponent) return i;
-	}
-	return cause?.routeId ? index : fallback;
-}
-function discardBackground(router, lane) {
-	if (lane[2]) {
-		transferMatchResources(router, lane[2].map((task) => task[3]));
-		lane[2] = void 0;
-	}
-}
-async function settleTasks(tasks, serialFailure, redirectTasks, gate) {
-	let loaderFailure;
-	try {
-		await Promise.all(tasks.map((task) => task[1].then(async (outcome) => {
-			const taskIndex = task[0];
-			if (gate && taskIndex >= await gate) return;
-			if (outcome[0] >= REDIRECTED$1) throw [taskIndex, outcome];
-			if (!loaderFailure && outcome[0] !== SUCCESS$1) {
-				loaderFailure = [taskIndex, outcome];
-				await Promise.all((redirectTasks ?? []).map((nextTask) => {
-					if (nextTask[0] <= taskIndex) return;
-					return nextTask[1].then((nextOutcome) => {
-						if (nextOutcome[0] === REDIRECTED$1) throw [nextTask[0], nextOutcome];
-					});
-				}));
-			}
-		})));
-	} catch (cause) {
-		return cause;
-	}
-	return serialFailure ?? loaderFailure;
-}
-function materializeRedirect$1(router, lane, route, outcome, options, failed) {
-	while (outcome[0] === REDIRECTED$1) {
-		const redirect = outcome[1];
-		const redirectOptions = redirect.options;
-		try {
-			if (redirectOptions.href || redirect.headers.has("Location")) {
-				router.resolveRedirect(redirect);
-				if (redirectOptions.reloadDocument) return outcome;
-			}
-			if (redirectOptions.reloadDocument ? options[3] : options[1] >= 20) return outcome;
-			const location = router.buildLocation({
-				...redirectOptions,
-				_fromLocation: lane[0],
-				_includeValidateSearch: true
-			});
-			const publicLocation = location.maskedLocation ?? location;
-			if (publicLocation.external) {
-				const resolved = redirect.clone();
-				resolved.options = { ...redirectOptions };
-				resolved.headers.set("Location", publicLocation.publicHref);
-				router.resolveRedirect(resolved);
-				return options[3] ? [REDIRECTED$1, resolved] : [
-					REDIRECTED$1,
-					resolved,
-					publicLocation
-				];
-			}
-			return [
-				REDIRECTED$1,
-				redirect,
-				location
-			];
-		} catch (cause) {
-			outcome = failed ? [ERROR$1, cause] : normalizeError$1(route, cause);
-			failed = true;
-		}
-	}
-	return outcome;
-}
-async function reduceLane(router, lane, tasks, controller, settlement, onReady) {
-	const matches = lane[1];
-	let failure = await settlement;
-	let redirectLimitExceeded = false;
-	const plannedBoundary = matches.findIndex((match) => match._notFound);
-	const boundaryOf = (found) => found[1][0] === NOT_FOUND$1 ? getNotFoundBoundary$1(router, matches, found, controller.signal) : found[0];
-	let readinessEnd = plannedBoundary < 0 ? matches.length : plannedBoundary;
-	if ((failure?.[1][0] ?? 0) >= REDIRECTED$1) readinessEnd = 0;
-	else if (failure) {
-		readinessEnd = failure[2] ??= await boundaryOf(failure);
-		for (const task of tasks) {
-			if (task[0] >= readinessEnd) break;
-			const outcome = await task[1];
-			if (outcome[0] !== SUCCESS$1 && outcome[0] < REDIRECTED$1 && !("loaderData" in matches[task[0]])) {
-				failure = [task[0], outcome];
-				readinessEnd = failure[2] = await boundaryOf(failure);
-				break;
-			}
-		}
-	}
-	for (const task of tasks) {
-		if (task[0] >= readinessEnd) break;
-		const chunkFailure = await task[2];
-		if (!chunkFailure) continue;
-		failure = chunkFailure;
-		break;
-	}
-	if ((failure?.[1][0] ?? 0) >= REDIRECTED$1) {
-		const outcome = failure[1];
-		if (outcome[0] !== REDIRECTED$1 || outcome[1].options.reloadDocument || outcome[2]) {
-			discardBackground(router, lane);
-			return outcome;
-		}
-		redirectLimitExceeded = true;
-		failure = [0, [ERROR$1, /* @__PURE__ */ new Error("Too many redirects")]];
-	}
-	const boundary = failure ? failure[2] ?? await boundaryOf(failure) : plannedBoundary;
-	if (boundary >= 0) {
-		const outcome = failure?.[1];
-		const kind = outcome?.[0];
-		const match = matches[boundary];
-		const cause = outcome?.[1];
-		const install = () => {
-			if (outcome) {
-				match._notFound = void 0;
-				if (kind === ERROR$1) match.status = "error";
-				else {
-					cause.routeId = match.routeId;
-					if (match.routeId === router.routeTree.id) {
-						match.status = "success";
-						match._notFound = true;
-					} else match.status = "notFound";
-				}
-				match.error = cause;
-				match.isFetching = false;
-			}
-		};
-		install();
-		if (!outcome) onReady?.();
-		const route = getRoute$1(router, match);
-		try {
-			await waitFor$1(outcome ? Promise.resolve().then(() => loadRouteChunk(route, kind === ERROR$1 ? "errorComponent" : "notFoundComponent")) : Promise.all([loadRouteChunk(route), loadRouteChunk(route, "notFoundComponent")]), controller.signal);
-		} catch (cause) {
-			if (cause === controller.signal && controller.signal.aborted) {
-				discardBackground(router, lane);
-				return CANCELED_OUTCOME;
-			}
-		}
-		if (!outcome) match.status = "success";
-		else if (redirectLimitExceeded) {
-			controller.abort();
-			await Promise.all([
-				...tasks.map((task) => task[1]),
-				...tasks.map((task) => task[2]),
-				...(lane[2] ?? []).map((task) => task[1])
-			]);
-			discardBackground(router, lane);
-			transferMatchResources(router, matches);
-			install();
-		}
-	}
-	return lane;
-}
-async function projectLane$1(router, lane, signal, start = 0, end = lane[1].length) {
-	const matches = lane[1];
-	for (let index = start; index < end; index++) {
-		const match = matches[index];
-		const routeOptions = getRoute$1(router, match).options;
-		if (routeOptions.head || routeOptions.scripts) try {
-			const context = {
-				ssr: router.options.ssr,
-				matches,
-				match,
-				params: match.params,
-				loaderData: match.loaderData
-			};
-			const [head, scripts] = await waitFor$1(Promise.all([routeOptions.head?.(context), routeOptions.scripts?.(context)]), signal);
-			match.meta = head?.meta;
-			match.links = head?.links;
-			match.headScripts = head?.scripts;
-			match.styles = head?.styles;
-			match.scripts = scripts;
-		} catch (cause) {
-			if (cause === signal && signal.aborted) break;
-			console.error(cause);
-		}
-		if (match.status !== "success" || match._notFound) break;
-	}
-	return lane;
-}
-async function executeClientLane(router, location, matches, options) {
-	const matched = [location, matches];
-	const signal = options[0].signal;
-	let reduced;
-	try {
-		const presented = router.stores.matches.get();
-		let plannedBoundary = matches.findIndex((match) => match._notFound);
-		if (router.options.notFoundMode !== "root" && plannedBoundary >= 0) {
-			const boundary = await getNotFoundBoundary$1(router, matches, void 0, signal, plannedBoundary);
-			matches[plannedBoundary]._notFound = void 0;
-			matches[boundary]._notFound = true;
-			plannedBoundary = boundary;
-		}
-		let end = plannedBoundary < 0 ? matches.length : plannedBoundary + 1;
-		let retainedEnd = 0;
-		while (retainedEnd < end && retainedEnd !== plannedBoundary) {
-			const match = matches[retainedEnd];
-			const committed = options[2][retainedEnd];
-			const visible = presented[retainedEnd];
-			if (committed?.id !== match.id || committed.status !== "success" || match.preload || visible?.id !== match.id || visible.status !== "success") break;
-			retainedEnd++;
-			if (committed._notFound || visible._notFound) break;
-		}
-		const tasks = [];
-		const start = options[6] ?? 0;
-		let semanticParent = start ? Promise.resolve(matches[start - 1]) : void 0;
-		const planSuccessfulLane = () => {
-			for (let index = start; index < end; index++) {
-				if (signal.aborted) break;
-				semanticParent = createLoaderTask$1(router, matched, index, tasks, semanticParent, options, retainedEnd);
-			}
-		};
-		const failure = await contextualize$1(router, matched, options, end, planSuccessfulLane, retainedEnd);
-		if (failure) {
-			options[4] = true;
-			end = failure[0];
-			if (failure[1][0] === NOT_FOUND$1) {
-				const boundary = await getNotFoundBoundary$1(router, matches, failure, signal);
-				failure[2] = boundary;
-				end = Math.min(end, boundary + 1);
-			} else if (failure[1][0] >= REDIRECTED$1) end = 0;
-			planSuccessfulLane();
-		}
-		if (!signal.aborted && !options[3]) {
-			const abort = [];
-			for (const [id, flight] of router._flights ?? []) if (!flight[2]) {
-				router._flights.delete(id);
-				abort.push(flight[1]);
-			}
-			for (const controller of abort) controller.abort();
-		}
-		const reduction = reduceLane(router, matched, tasks, options[0], settleTasks(tasks, failure, matched[2]), options[7]);
-		if (matched[2]?.length) matched[3] = settleTasks(matched[2], void 0, void 0, reduction.then((foreground) => isControl(foreground) ? 0 : _getRenderedMatches(matches).length, () => 0));
-		reduced = await reduction;
-	} catch (cause) {
-		discardBackground(router, matched);
-		if (cause === signal && signal.aborted) return CANCELED_OUTCOME;
-		throw cause;
-	}
-	if (isControl(reduced)) return reduced;
-	return projectLane$1(router, reduced, signal, options[6] === matches.length ? options[6] : 0);
-}
-async function preloadClientRoute(router, opts) {
-	let location = router.buildLocation(opts);
-	for (let redirects = 0;; redirects++) {
-		const base = router._committed;
-		const controller = new AbortController();
-		let matches;
-		let active;
-		let result;
-		try {
-			try {
-				matches = router.matchRoutes(location, { _controller: controller });
-				acquireMatchResources(matches);
-				active = (router._preloads ??= /* @__PURE__ */ new Map()).set(controller, matches);
-				result = await executeClientLane(router, location, matches, [
-					controller,
-					redirects,
-					base,
-					true
-				]);
-			} finally {
-				if (active) {
-					active = active.delete(controller);
-					transferMatchResources(router, matches);
-				}
-				controller.abort();
-			}
-			if (!isControl(result)) return result[1];
-			if (!active || result.length < 3 || false) return;
-			location = result[2];
-		} catch (cause) {
-			if (!isNotFound(cause)) console.error(cause);
-			return;
-		}
-	}
-}
-// node_modules/@tanstack/router-core/dist/esm/await-signal.js
-function observeLate(callback, value) {
-	if (!callback) return;
-	try {
-		const result = callback(value);
-		if (result !== void 0) Promise.resolve(result).catch(() => {});
-	} catch {}
-}
-/**
-* Await `value` unless `signal` aborts first. A result that settles after the
-* abort is passed to `onLate` / `onLateError` instead.
-*
-* One abort listener per wait: SSR requests nest at most a few waits on one
-* signal, so pooling them was measurably slower than this.
-*/
-function waitForReason(value, signal, onLate, onLateError) {
-	const promise = Promise.resolve(value);
-	if (signal.aborted) {
-		promise.then((result) => observeLate(onLate, result), (error) => observeLate(onLateError, error));
-		return Promise.reject(signal.reason);
-	}
-	return new Promise((resolve, reject) => {
-		const abort = () => reject(signal.reason);
-		signal.addEventListener("abort", abort, { once: true });
-		promise.then((result) => {
-			signal.removeEventListener("abort", abort);
-			if (signal.aborted) observeLate(onLate, result);
-			else resolve(result);
-		}, (error) => {
-			signal.removeEventListener("abort", abort);
-			if (signal.aborted) observeLate(onLateError, error);
-			else reject(error);
-		});
-	});
-}
-// node_modules/@tanstack/router-core/dist/esm/load-server.js
-var SUCCESS = 0;
-var ERROR = 1;
-var NOT_FOUND = 2;
-var REDIRECTED = 3;
-var SKIPPED = 4;
-var MATCH_SETTLED_ABORT_REASON = Object.freeze({
-	name: "AbortError",
-	message: "TanStack Router aborted this server match because it settled."
-});
-var REDIRECT_ABORT_REASON = Object.freeze({
-	name: "AbortError",
-	message: "TanStack Router aborted this server match because of a redirect."
-});
-function getRoute(router, match) {
-	return router.routesById[match.routeId];
-}
-function normalize(value, rejected) {
-	if (isRedirect(value)) return [REDIRECTED, value];
-	if (isNotFound(value)) return [NOT_FOUND, value];
-	if (rejected && typeof value?.then === "function") value = new Error("A Promise was thrown", { cause: value });
-	return rejected ? [ERROR, value] : [SUCCESS, value];
-}
-function normalizeError(router, lane, route, cause, signal, notify = true) {
-	signal?.throwIfAborted();
-	let outcome = normalize(cause, true);
-	if (outcome[0] !== ERROR) return materializeRedirect(router, lane, route, outcome, signal, notify);
-	try {
-		route.options.onError?.(outcome[1]);
-	} catch (onErrorCause) {
-		outcome = normalize(onErrorCause, true);
-	}
-	signal?.throwIfAborted();
-	return materializeRedirect(router, lane, route, outcome, signal, notify);
-}
-function materializeRedirect(router, lane, route, outcome, signal, notify = true) {
-	if (outcome[0] !== REDIRECTED) return outcome;
-	signal?.throwIfAborted();
-	try {
-		outcome[1].options._fromLocation = lane.location;
-		router.resolveRedirect(outcome[1]);
-		signal?.throwIfAborted();
-		return outcome;
-	} catch (cause) {
-		signal?.throwIfAborted();
-		return notify ? normalizeError(router, lane, route, cause, signal, false) : [ERROR, cause];
-	}
-}
-function maybe(value, cause) {
-	if (cause !== void 0) return {
-		status: "error",
-		error: cause
-	};
-	return {
-		status: "success",
-		value
-	};
-}
-function navigateFrom(router, location) {
-	return (options) => router.navigate({
-		...options,
-		_fromLocation: location
-	});
-}
-function waitFor(value, signal) {
-	return signal ? waitForReason(value, signal) : value;
-}
-function resolveSsr(router, lane, index) {
-	const match = lane.matches[index];
-	const route = getRoute(router, match);
-	const parentSsr = lane.matches[index - 1]?.ssr;
-	if (router.isShell()) return route.id === rootRouteId;
-	if (parentSsr === false) return false;
-	const inherit = (value) => {
-		return value === true && parentSsr === "data-only" ? "data-only" : value;
-	};
-	const defaultSsr = router.options.defaultSsr ?? true;
-	const inheritedDefault = inherit(defaultSsr);
-	match.ssr = inheritedDefault;
-	const option = route.options.ssr;
-	if (option === void 0) return inheritedDefault;
-	if (typeof option !== "function") return inherit(option);
-	const context = {
-		search: maybe(match.search, match.searchError),
-		params: maybe(match.params, match.paramsError),
-		location: lane.location,
-		matches: lane.matches.map((candidate) => ({
-			index: candidate.index,
-			pathname: candidate.pathname,
-			fullPath: candidate.fullPath,
-			staticData: candidate.staticData,
-			id: candidate.id,
-			routeId: candidate.routeId,
-			search: maybe(candidate.search, candidate.searchError),
-			params: maybe(candidate.params, candidate.paramsError),
-			ssr: candidate.ssr
-		}))
-	};
-	try {
-		return Promise.resolve(option(context)).then((value) => inherit(value ?? defaultSsr));
-	} catch (cause) {
-		return Promise.reject(cause);
-	}
-}
-function stampNotFound(match, outcome) {
-	if (outcome[0] === NOT_FOUND && !outcome[1].routeId) outcome[1].routeId = match.routeId;
-	return outcome;
-}
-async function contextualize(router, lane, signal) {
-	const globalBoundary = lane.matches.findIndex((match) => match._notFound);
-	let end = globalBoundary < 0 ? lane.matches.length : globalBoundary + 1;
-	let failure;
-	let parentContext = { ...router.options.context ?? {} };
-	for (let index = 0; index < end; index++) {
-		const match = lane.matches[index];
-		const route = getRoute(router, match);
-		try {
-			const ssr = resolveSsr(router, lane, index);
-			match.ssr = ssr instanceof Promise ? await ssr : ssr;
-		} catch (cause) {
-			signal?.throwIfAborted();
-			failure = [index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))];
-			end = index;
-		}
-		signal?.throwIfAborted();
-		if (failure?.[1][0] === REDIRECTED) break;
-		match.__beforeLoadContext = void 0;
-		let context = parentContext;
-		try {
-			let routeContext;
-			if (route.options.context) {
-				const routeContextOptions = {
-					deps: match.loaderDeps,
-					params: match.params,
-					context: parentContext,
-					location: lane.location,
-					navigate: navigateFrom(router, lane.location),
-					buildLocation: router.buildLocation,
-					cause: match.cause,
-					abortController: match.abortController,
-					preload: false,
-					matches: lane.matches,
-					routeId: route.id
-				};
-				routeContext = route.options.context(routeContextOptions) ?? void 0;
-			}
-			context = {
-				...parentContext,
-				...routeContext
-			};
-			match.context = context;
-		} catch (cause) {
-			signal?.throwIfAborted();
-			if (!failure) failure = [index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))];
-			end = index;
-			break;
-		}
-		signal?.throwIfAborted();
-		if (failure) break;
-		const validationError = match.paramsError ?? match.searchError;
-		if (validationError !== void 0) {
-			failure = [index, stampNotFound(match, normalizeError(router, lane, route, validationError, signal))];
-			end = index;
-			break;
-		}
-		signal?.throwIfAborted();
-		if (match.ssr === false || !route.options.beforeLoad) {
-			parentContext = context;
-			continue;
-		}
-		const abortController = match.abortController;
-		const options = {
-			search: match.search,
-			abortController,
-			params: match.params,
-			preload: false,
-			context,
-			location: lane.location,
-			navigate: navigateFrom(router, lane.location),
-			buildLocation: router.buildLocation,
-			cause: match.cause,
-			matches: lane.matches,
-			routeId: route.id,
-			...router.options.additionalContext
-		};
-		try {
-			const beforeLoadContext = await route.options.beforeLoad(options);
-			signal?.throwIfAborted();
-			const outcome = stampNotFound(match, materializeRedirect(router, lane, route, normalize(beforeLoadContext, false), signal));
-			if (outcome[0] !== SUCCESS) {
-				failure = [index, outcome];
-				end = index;
-				break;
-			}
-			match.__beforeLoadContext = beforeLoadContext;
-			match.context = {
-				...context,
-				...beforeLoadContext
-			};
-			parentContext = match.context;
-		} catch (cause) {
-			signal?.throwIfAborted();
-			failure = [index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))];
-			end = index;
-			break;
-		}
-	}
-	return {
-		location: lane.location,
-		matches: lane.matches,
-		end,
-		failure
-	};
-}
-function getLoaderContext(router, lane, match, route, index, tasks) {
-	return {
-		params: match.params,
-		deps: match.loaderDeps,
-		preload: false,
-		parentMatchPromise: tasks[index - 1]?.match,
-		abortController: match.abortController,
-		context: match.context,
-		location: lane.location,
-		navigate: navigateFrom(router, lane.location),
-		cause: match.cause,
-		route,
-		...router.options.additionalContext
-	};
-}
-function createLoaderTask(router, lane, index, tasks, signal) {
-	const match = lane.matches[index];
-	const route = getRoute(router, match);
-	let outcome;
-	if (match.ssr === false) outcome = Promise.resolve([SKIPPED]);
-	else {
-		const routeLoader = route.options.loader;
-		const loader = typeof routeLoader === "function" ? routeLoader : routeLoader?.handler;
-		if (!loader) outcome = Promise.resolve([SUCCESS, void 0]);
-		else outcome = Promise.resolve().then(() => loader(getLoaderContext(router, lane, match, route, index, tasks))).then((result) => normalize(result, false), (cause) => normalize(cause, true)).then((result) => {
-			if (signal?.aborted || match.abortController.signal.reason === REDIRECT_ABORT_REASON) return [SKIPPED];
-			if (result[0] === ERROR) result = normalizeError(router, lane, route, result[1], signal);
-			else result = materializeRedirect(router, lane, route, result, signal);
-			return stampNotFound(match, result);
-		});
-	}
-	const parentMatch = outcome.then((result) => {
-		const snapshot = { ...match };
-		if (result[0] === SUCCESS) {
-			snapshot.loaderData = result[1];
-			snapshot.status = "success";
-			snapshot.error = void 0;
-			snapshot.invalid = false;
-			snapshot.isFetching = false;
-		} else if (result[0] === ERROR) {
-			snapshot.status = "error";
-			snapshot.error = result[1];
-		} else if (result[0] === NOT_FOUND) {
-			snapshot.status = "notFound";
-			snapshot.error = result[1];
-		}
-		return snapshot;
-	});
-	return {
-		index,
-		outcome,
-		match: parentMatch
-	};
-}
-async function getNotFoundBoundary(router, matches, indexed, signal, fallback = 0) {
-	const cause = indexed?.[1][1];
-	let index = cause?.routeId ? matches.findIndex((match) => match.routeId === cause.routeId) : indexed?.[0] ?? matches.length - 1;
-	if (index < 0) index = 0;
-	for (let candidate = index; candidate >= 0; candidate--) {
-		const route = getRoute(router, matches[candidate]);
-		try {
-			const loading = loadRouteChunk(route, false);
-			if (loading) await loading;
-		} catch {
-			signal?.throwIfAborted();
-		}
-		signal?.throwIfAborted();
-		if (route.options.notFoundComponent) return candidate;
-	}
-	return cause?.routeId ? index : fallback;
-}
-function abortMatches(matches, start = 0, reason = MATCH_SETTLED_ABORT_REASON) {
-	for (let index = start; index < matches.length; index++) matches[index].abortController.abort(reason);
-}
-async function applyFailure(router, lane, indexed, signal) {
-	if (!indexed) {
-		const boundary = lane.matches.findIndex((match) => match._notFound);
-		if (boundary >= 0) {
-			abortMatches(lane.matches, boundary + 1);
-			return {
-				status: 404,
-				boundary,
-				kind: NOT_FOUND
-			};
-		}
-		return { status: 200 };
-	}
-	const [index, outcome] = indexed;
-	if (outcome[0] === ERROR) {
-		const match = lane.matches[index];
-		match._notFound = void 0;
-		match.status = "error";
-		match.error = outcome[1];
-		match.isFetching = false;
-		abortMatches(lane.matches, index + 1);
-		return {
-			status: 500,
-			boundary: index,
-			kind: ERROR
-		};
-	}
-	const boundary = indexed[2] ?? await getNotFoundBoundary(router, lane.matches, indexed, signal);
-	const match = lane.matches[boundary];
-	const cause = outcome[1];
-	cause.routeId = match.routeId;
-	match._notFound = void 0;
-	if (match.routeId === router.routeTree.id) {
-		match.status = "success";
-		match._notFound = true;
-		match.error = cause;
-	} else {
-		match.status = "notFound";
-		match.error = cause;
-	}
-	match.isFetching = false;
-	abortMatches(lane.matches, boundary + 1);
-	return {
-		status: 404,
-		boundary,
-		kind: NOT_FOUND
-	};
-}
-async function loadNormalChunks(router, lane, end, signal) {
-	const chunks = [];
-	for (let index = 0; index < lane.matches.length; index++) {
-		const match = lane.matches[index];
-		if (index >= end || match.ssr !== true || match.status !== "success") continue;
-		const route = getRoute(router, match);
-		try {
-			const loading = loadRouteChunk(route);
-			if (loading) {
-				const chunk = loading.then(() => {
-					signal?.throwIfAborted();
-				}, (cause) => {
-					signal?.throwIfAborted();
-					return [index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))];
-				});
-				chunk.catch(() => {});
-				chunks.push(chunk);
-			}
-		} catch (cause) {
-			signal?.throwIfAborted();
-			chunks.push([index, stampNotFound(match, normalizeError(router, lane, route, cause, signal))]);
-		}
-	}
-	for (const chunk of chunks) {
-		const indexed = Array.isArray(chunk) ? chunk : await chunk;
-		if (indexed) return indexed;
-	}
-}
-async function projectLane(router, lane, signal) {
-	for (const match of lane.matches) {
-		const routeOptions = getRoute(router, match).options;
-		if (routeOptions.head || routeOptions.scripts || routeOptions.headers) {
-			const context = {
-				ssr: router.options.ssr,
-				matches: lane.matches,
-				match,
-				params: match.params,
-				loaderData: match.loaderData
-			};
-			try {
-				const [head, scripts, headers] = await Promise.all([
-					routeOptions.head?.(context),
-					routeOptions.scripts?.(context),
-					routeOptions.headers?.(context)
-				]);
-				signal?.throwIfAborted();
-				match.meta = head?.meta;
-				match.links = head?.links;
-				match.headScripts = head?.scripts;
-				match.styles = head?.styles;
-				match.scripts = scripts;
-				match.headers = headers;
-			} catch (cause) {
-				signal?.throwIfAborted();
-				console.error(cause);
-			}
-		}
-		if (match.ssr === false || match.status !== "success" || match._notFound) break;
-	}
-}
-async function executeServerLane(router, location, matchedMatches, signal) {
-	const matched = {
-		location,
-		matches: matchedMatches.map((match) => ({
-			...match,
-			__beforeLoadContext: void 0,
-			context: {},
-			isFetching: false,
-			abortController: new AbortController()
-		}))
-	};
-	const abortLane = () => abortMatches(matched.matches, 0, signal?.reason ?? MATCH_SETTLED_ABORT_REASON);
-	if (signal?.aborted) {
-		abortLane();
-		signal.throwIfAborted();
-	}
-	signal?.addEventListener("abort", abortLane, { once: true });
-	try {
-		const plannedGlobalBoundary = matched.matches.findIndex((match) => match._notFound);
-		if (router.options.notFoundMode !== "root" && plannedGlobalBoundary >= 0) {
-			const boundary = await getNotFoundBoundary(router, matched.matches, void 0, signal, plannedGlobalBoundary);
-			if (boundary !== plannedGlobalBoundary) {
-				matched.matches[plannedGlobalBoundary]._notFound = void 0;
-				matched.matches[boundary]._notFound = true;
-			}
-		}
-		const lane = await contextualize(router, matched, signal);
-		signal?.throwIfAborted();
-		let loaderEnd = lane.end;
-		if (lane.failure?.[1][0] === REDIRECTED) loaderEnd = 0;
-		else if (lane.failure?.[1][0] === NOT_FOUND) {
-			lane.failure[2] = await getNotFoundBoundary(router, lane.matches, lane.failure, signal);
-			loaderEnd = Math.min(loaderEnd, lane.failure[2] + 1);
-		}
-		const tasks = [];
-		for (let index = 0; index < loaderEnd; index++) {
-			const task = createLoaderTask(router, lane, index, tasks, signal);
-			tasks.push(task);
-		}
-		let loaderFailure;
-		let control = lane.failure?.[1][0] === REDIRECTED ? lane.failure : void 0;
-		try {
-			await Promise.all(tasks.map((task) => task.outcome.then((loadedOutcome) => {
-				const match = lane.matches[task.index];
-				const outcome = loadedOutcome;
-				if (outcome[0] === SUCCESS) {
-					match.loaderData = outcome[1];
-					match.status = "success";
-					match.error = void 0;
-					match.invalid = false;
-					match.isFetching = false;
-					match.updatedAt = Date.now();
-				} else if (outcome[0] === REDIRECTED) {
-					control = [task.index, outcome];
-					throw control;
-				} else {
-					if (match.ssr !== false) {
-						match.status = "success";
-						match.error = void 0;
-						match.invalid = true;
-						match.isFetching = false;
-					}
-					if (!loaderFailure && outcome[0] !== SKIPPED) loaderFailure = [task.index, outcome];
-				}
-			})));
-		} catch (cause) {
-			if (!Array.isArray(cause)) throw cause;
-			control = cause;
-		}
-		signal?.throwIfAborted();
-		if (control?.[1][0] === REDIRECTED) {
-			abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON);
-			return {
-				type: "redirect",
-				redirect: control[1][1]
-			};
-		}
-		let failure = lane.failure ?? loaderFailure;
-		const plannedBoundary = lane.matches.findIndex((match) => match._notFound);
-		let readinessEnd;
-		if (failure) {
-			const outcomeEnd = failure[2] ??= failure[1][0] === NOT_FOUND ? await getNotFoundBoundary(router, lane.matches, failure, signal) : failure[0];
-			for (const task of tasks) {
-				if (task.index >= outcomeEnd) break;
-				const outcome = await task.outcome;
-				if (outcome[0] !== SUCCESS && outcome[0] < REDIRECTED && !("loaderData" in lane.matches[task.index])) {
-					failure = [task.index, outcome];
-					failure[2] = outcome[0] === NOT_FOUND ? await getNotFoundBoundary(router, lane.matches, failure, signal) : task.index;
-					break;
-				}
-			}
-			readinessEnd = failure[2];
-		} else readinessEnd = plannedBoundary < 0 ? lane.matches.length : plannedBoundary;
-		const requiredFailure = await loadNormalChunks(router, lane, readinessEnd, signal);
-		signal?.throwIfAborted();
-		if (requiredFailure) {
-			if (requiredFailure[1][0] === REDIRECTED) {
-				abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON);
-				return {
-					type: "redirect",
-					redirect: requiredFailure[1][1]
-				};
-			}
-			failure = requiredFailure;
-		}
-		const terminal = await applyFailure(router, lane, failure, signal);
-		if (terminal.boundary !== void 0) {
-			const match = lane.matches[terminal.boundary];
-			if (match.ssr === true) {
-				const route = getRoute(router, match);
-				try {
-					if (terminal.kind === ERROR) await loadRouteChunk(route, "errorComponent");
-					else if (match._notFound) await Promise.all([loadRouteChunk(route), loadRouteChunk(route, "notFoundComponent")]);
-					else await loadRouteChunk(route, "notFoundComponent");
-				} catch {}
-				signal?.throwIfAborted();
-			}
-		}
-		signal?.throwIfAborted();
-		await projectLane(router, {
-			location: lane.location,
-			matches: lane.matches
-		}, signal);
-		signal?.throwIfAborted();
-		router.serverSsr?.onCleanup((settled) => {
-			if (!settled) abortLane();
-		});
-		return {
-			type: "render",
-			status: terminal.status,
-			matches: lane.matches
-		};
-	} finally {
-		signal?.removeEventListener("abort", abortLane);
-	}
-}
-async function loadServerRoute(router, opts) {
-	if (!opts?._skipLocationUpdate) router.updateLatestLocation();
-	const next = router.latestLocation;
-	const previous = router._committed;
-	const previousEnd = router._lifecycleEnd;
-	let result;
-	try {
-		const canonical = router.buildLocation({
-			to: next.pathname,
-			search: true,
-			params: true,
-			hash: true,
-			state: true,
-			_includeValidateSearch: true
-		});
-		if (next.publicHref !== canonical.publicHref) throw redirect({ href: canonical.publicHref || "/" });
-		const changeInfo = getLocationChangeInfo(next, router.stores.resolvedLocation.get());
-		router.emit({
-			type: "onBeforeNavigate",
-			...changeInfo
-		});
-		router.emit({
-			type: "onBeforeLoad",
-			...changeInfo
-		});
-		opts?._signal?.throwIfAborted();
-		result = await waitFor(executeServerLane(router, next, router.matchRoutes(next), opts?._signal), opts?._signal);
-		opts?._signal?.throwIfAborted();
-	} catch (cause) {
-		opts?._signal?.throwIfAborted();
-		if (!isRedirect(cause)) throw cause;
-		cause.options._fromLocation = next;
-		result = {
-			type: "redirect",
-			redirect: router.resolveRedirect(cause)
-		};
-	}
-	router._serverResult = result;
-	let nextEnd = 0;
-	router.batch(() => {
-		router.stores.location.set(next);
-		router.stores.status.set("idle");
-		if (result.type === "render") {
-			router._committed = result.matches;
-			nextEnd = router._lifecycleEnd = lifecycleEnd(result.matches);
-			router.stores.setMatches(result.matches);
-			router.stores.resolvedLocation.set(next);
-		}
-	});
-	if (result.type === "render") runRouteLifecycle(router, previous, result.matches, previousEnd, nextEnd);
-	router._commitPromise?.resolve();
-	router._commitPromise = void 0;
-}
-// node_modules/@tanstack/react-router/dist/esm/utils.js
-var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
-/**
-* React.use if available (React 19+), undefined otherwise.
-*/
-var reactUse = "use" in import_react ? import_react.use : void 0;
-var useLayoutEffect = import_react.useEffect;
 // node_modules/@tanstack/router-core/dist/esm/manifest.js
 function getAssetCrossOrigin(assetCrossOrigin, kind) {
 	if (!assetCrossOrigin) return;
@@ -4862,6 +4859,1035 @@ var OpaqueReference = class {
 		this.replacement = replacement;
 	}
 };
+// node_modules/@tanstack/router-core/dist/esm/ssr/tsrScript.js
+var tsrScript_default = "self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this.initialized?e():this.buffer.push(e)},buffer:[]}";
+// node_modules/@tanstack/router-core/dist/esm/ssr/constants.js
+var GLOBAL_TSR = "$_TSR";
+// node_modules/@tanstack/router-core/dist/esm/ssr/htmlBoundaryScanner.js
+var textEncoder = new TextEncoder();
+var DOCUMENT_CLOSE = "</body></html>";
+var SCRIPT_CLOSE = "<\/script>";
+var DOCUMENT_CLOSE_ANCHOR_INDEX = DOCUMENT_CLOSE.indexOf("y");
+var SCRIPT_CLOSE_ANCHOR_INDEX = SCRIPT_CLOSE.indexOf("p");
+var DOCUMENT_CLOSE_BYTES = textEncoder.encode(DOCUMENT_CLOSE);
+var SCRIPT_CLOSE_BYTES = textEncoder.encode(SCRIPT_CLOSE);
+function encodeIntoBoundedChunk(source, sourceOffset, output, outputOffset = 0) {
+	return textEncoder.encodeInto(sourceOffset === 0 ? source : source.slice(sourceOffset), outputOffset === 0 ? output : output.subarray(outputOffset));
+}
+/** Advance matcher state and return the local offset after a complete match. */
+function advanceByteMatcher(matcher, value, startIndex = 0, findLast = false) {
+	const { pattern, anchorIndex } = matcher;
+	let matched = matcher.matched;
+	let lastMatchEnd;
+	let index = startIndex;
+	while (index < value.length) {
+		if (matched === 0) {
+			if (anchorIndex > 0 && index < value.length - anchorIndex) {
+				const anchor = value.indexOf(pattern[anchorIndex], index + anchorIndex);
+				if (anchor < 0) {
+					index = value.length - anchorIndex;
+					continue;
+				}
+				index = anchor - anchorIndex;
+			} else {
+				index = value.indexOf(pattern[0], index);
+				if (index < 0) {
+					matcher.matched = matched;
+					return lastMatchEnd;
+				}
+			}
+		}
+		const byte = value[index];
+		if (byte === pattern[matched]) matched++;
+		else matched = byte === pattern[0] ? 1 : 0;
+		index++;
+		if (matched === pattern.length) {
+			matched = 0;
+			if (!findLast) {
+				matcher.matched = matched;
+				return index;
+			}
+			lastMatchEnd = index;
+		}
+	}
+	matcher.matched = matched;
+	return lastMatchEnd;
+}
+/** Find a complete fixed sequence that is contained in one byte chunk. */
+function findExactBytes(value, pattern, startIndex = 0, anchorIndex = 0) {
+	let anchor = value.indexOf(pattern[anchorIndex], startIndex + anchorIndex);
+	while (anchor >= 0) {
+		const candidate = anchor - anchorIndex;
+		if (candidate + pattern.length > value.length) return -1;
+		let patternIndex = 0;
+		while (patternIndex < pattern.length && value[candidate + patternIndex] === pattern[patternIndex]) patternIndex++;
+		if (patternIndex === pattern.length) return candidate;
+		anchor = value.indexOf(pattern[anchorIndex], anchor + 1);
+	}
+	return -1;
+}
+/**
+* Find the longest suffix that can become the fixed sequence in the next
+* chunk. The returned index starts that suffix.
+*/
+function getExactBytesPrefixAtEnd(value, pattern, startIndex = 0) {
+	candidate: for (let length = Math.min(pattern.length - 1, value.length - startIndex); length > 0; length--) {
+		const candidateStart = value.length - length;
+		for (let index = 0; index < length; index++) if (value[candidateStart + index] !== pattern[index]) continue candidate;
+		return candidateStart;
+	}
+}
+// node_modules/@tanstack/router-core/dist/esm/ssr/hydrationScripts.js
+var encoder = new TextEncoder();
+var SOURCE_SEPARATOR = ";";
+var MAX_INITIAL_SOURCE_CODE_UNITS = 16384;
+var MAX_BACKLOG_CODE_UNITS = 16777216;
+var MAX_BACKLOG_SOURCES = 4096;
+var MIN_OUTPUT_BYTES = 256;
+var MAX_DIRECT_CODE_UNITS = 16384;
+var MAX_HYDRATION_OUTPUT_CHUNK_BYTES = 65536;
+var MAX_DYNAMIC_RECORD_CODE_UNITS = MAX_HYDRATION_OUTPUT_CHUNK_BYTES;
+var STREAM_PART_ATTRIBUTE = "data-tsr-stream-part";
+var INITIAL_CLEANUP_SOURCE = `{let s=document.currentScript,p;while((p=s.previousElementSibling)&&p.hasAttribute('${STREAM_PART_ATTRIBUTE}'))p.remove();s.remove()}`;
+var INITIAL_CLEANUP_SUFFIX = SOURCE_SEPARATOR + INITIAL_CLEANUP_SOURCE;
+var DYNAMIC_CLOSE_SOURCE = "document.currentScript.remove()<\/script>";
+var HYDRATION_SCRIPT_BOUNDARY_SOURCE = "document.currentScript.remove();/*$tsr-stream-boundary*/";
+var HYDRATION_SCRIPT_BOUNDARY_SUFFIX = ";/*$tsr-stream-boundary*/<\/script>";
+var HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX = HYDRATION_SCRIPT_BOUNDARY_SUFFIX.lastIndexOf("*");
+var HYDRATION_SCRIPT_BOUNDARY_BYTES = encoder.encode(HYDRATION_SCRIPT_BOUNDARY_SUFFIX);
+var ROUTER_PREFIX = GLOBAL_TSR + ".router=";
+var PROMISE_PREFIX = GLOBAL_TSR + ".p(()=>";
+var DEFAULT_INITIAL_SOURCES = [getCrossReferenceHeader("tsr"), tsrScript_default];
+var HydrationScriptOutputState = {
+	Waiting: 0,
+	Ready: 1,
+	Active: 2,
+	Done: 3,
+	Failed: 4
+};
+function escapeAttribute(value) {
+	return value.replace(/[&"'<>]/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+function createInitialTags(sources, nonce) {
+	const before = [];
+	for (const source of sources) {
+		if (!source) continue;
+		const previous = before[before.length - 1];
+		if (previous?.children && previous.children.length + 1 + source.length <= MAX_INITIAL_SOURCE_CODE_UNITS) previous.children += SOURCE_SEPARATOR + source;
+		else before.push({
+			tag: "script",
+			attrs: {
+				nonce,
+				[STREAM_PART_ATTRIBUTE]: ""
+			},
+			children: source
+		});
+	}
+	const lastHydrationTag = before[before.length - 1];
+	if (lastHydrationTag) {
+		const lastSource = lastHydrationTag.children;
+		if (lastSource.length + INITIAL_CLEANUP_SUFFIX.length <= MAX_INITIAL_SOURCE_CODE_UNITS) lastHydrationTag.children = lastSource + INITIAL_CLEANUP_SUFFIX;
+		else before.push({
+			tag: "script",
+			attrs: {
+				nonce,
+				[STREAM_PART_ATTRIBUTE]: ""
+			},
+			children: INITIAL_CLEANUP_SOURCE
+		});
+	}
+	return {
+		before,
+		boundary: {
+			tag: "script",
+			attrs: { nonce },
+			children: HYDRATION_SCRIPT_BOUNDARY_SOURCE
+		}
+	};
+}
+var HydrationScriptsOwner = class {
+	constructor(nonce, initialSources) {
+		this.nonce = nonce;
+		this.queuedSources = [];
+		this.queuedSourceHead = 0;
+		this.initialTaken = false;
+		this.barrierLifted = false;
+		this.producerDone = false;
+		this.retainedSources = 0;
+		this.regularCodeUnits = 0;
+		this.hasOversizedSource = false;
+		this.segmentIndex = 0;
+		this.closingSegmentIndex = 0;
+		this.source = "";
+		this.sourceOffset = 0;
+		this.outputCapacity = MIN_OUTPUT_BYTES;
+		this.outputState = HydrationScriptOutputState.Waiting;
+		this.takeInitialHydrationScriptTags = this.takeInitialHydrationScriptTags.bind(this);
+		const seedSources = initialSources ?? DEFAULT_INITIAL_SOURCES;
+		for (const seedSource of seedSources) {
+			if (!this.account(seedSource)) break;
+			this.queuedSources.push(seedSource);
+		}
+	}
+	get state() {
+		return this.outputState;
+	}
+	get error() {
+		return this.outputError;
+	}
+	notify() {
+		try {
+			this.listener?.();
+		} catch (listenerError) {
+			console.error("Hydration script output listener error:", listenerError);
+		}
+	}
+	refresh(notifyChange = true) {
+		const next = this.outputState === HydrationScriptOutputState.Failed ? HydrationScriptOutputState.Failed : this.active ? HydrationScriptOutputState.Active : typeof this.consumer === "object" && this.initialTaken && this.barrierLifted && !this.queueIsEmpty() ? HydrationScriptOutputState.Ready : this.producerDone && this.initialTaken && this.queueIsEmpty() ? HydrationScriptOutputState.Done : HydrationScriptOutputState.Waiting;
+		if (this.outputState !== next) {
+			this.outputState = next;
+			if (notifyChange) this.notify();
+		}
+	}
+	clearTimeoutIfSet() {
+		if (this.timeout !== void 0) {
+			clearTimeout(this.timeout);
+			this.timeout = void 0;
+		}
+	}
+	queueIsEmpty() {
+		return this.queuedSourceHead === this.queuedSources.length;
+	}
+	clearQueue() {
+		this.queuedSources = [];
+		this.queuedSourceHead = 0;
+	}
+	dropBufferedOutput() {
+		this.clearQueue();
+		this.active = void 0;
+		this.retainedSources = 0;
+		this.regularCodeUnits = 0;
+		this.hasOversizedSource = false;
+		this.segmentIndex = 0;
+		this.closingSegmentIndex = 0;
+		this.source = "";
+		this.sourceOffset = 0;
+		this.outputCapacity = MIN_OUTPUT_BYTES;
+		this.opening = void 0;
+	}
+	fail(reason) {
+		if (this.consumer === "cleaned" || this.outputState === HydrationScriptOutputState.Failed) return;
+		this.outputError = reason;
+		this.clearTimeoutIfSet();
+		this.dropBufferedOutput();
+		this.outputState = HydrationScriptOutputState.Failed;
+		this.notify();
+	}
+	rejectBacklog(kind) {
+		this.fail(/* @__PURE__ */ new Error(`SSR hydration backlog exceeded maximum ${kind} count`));
+		return false;
+	}
+	account(nextSource) {
+		if (this.retainedSources === MAX_BACKLOG_SOURCES) return this.rejectBacklog("source-part");
+		if (nextSource.length > MAX_BACKLOG_CODE_UNITS) {
+			if (this.hasOversizedSource) return this.rejectBacklog("code-unit");
+			this.hasOversizedSource = true;
+		} else if (this.regularCodeUnits + nextSource.length > MAX_BACKLOG_CODE_UNITS) return this.rejectBacklog("code-unit");
+		else this.regularCodeUnits += nextSource.length;
+		this.retainedSources++;
+		return true;
+	}
+	releaseSource(part) {
+		this.retainedSources--;
+		if (part.length > MAX_BACKLOG_CODE_UNITS) this.hasOversizedSource = false;
+		else this.regularCodeUnits -= part.length;
+	}
+	releaseAccounting(batch) {
+		for (const part of batch) if (part !== void 0) this.releaseSource(part);
+	}
+	liftBarrier() {
+		if (this.consumer !== "cleaned" && !this.barrierLifted) {
+			this.barrierLifted = true;
+			this.refresh();
+		}
+	}
+	producerCanWrite() {
+		return this.consumer !== "cleaned" && this.outputState !== HydrationScriptOutputState.Failed && !this.producerDone;
+	}
+	pushSource(nextSource) {
+		if (!this.producerCanWrite()) return false;
+		if (this.account(nextSource)) {
+			this.queuedSources.push(nextSource);
+			if (this.initialTaken) this.refresh();
+		} else return false;
+		return this.producerCanWrite();
+	}
+	takeQueuedBatch(batchLength) {
+		if (this.queuedSourceHead === 0 && batchLength === this.queuedSources.length) {
+			const batch = this.queuedSources;
+			this.clearQueue();
+			return batch;
+		}
+		const end = this.queuedSourceHead + batchLength;
+		const batch = this.queuedSources.slice(this.queuedSourceHead, end);
+		for (let index = this.queuedSourceHead; index < end; index++) this.queuedSources[index] = void 0;
+		this.queuedSourceHead = end;
+		if (this.queueIsEmpty()) this.clearQueue();
+		else if (this.queuedSourceHead >= 1024 && this.queuedSourceHead >= this.queuedSources.length - this.queuedSourceHead) {
+			this.queuedSources = this.queuedSources.slice(this.queuedSourceHead);
+			this.queuedSourceHead = 0;
+		}
+		return batch;
+	}
+	release(batch) {
+		this.releaseAccounting(batch);
+		this.active = void 0;
+		this.source = "";
+		this.sourceOffset = 0;
+		this.refresh(false);
+	}
+	advanceSource() {
+		const batch = this.active;
+		if (this.segmentIndex > 0 && this.segmentIndex < this.closingSegmentIndex) {
+			const partIndex = this.segmentIndex - 1 >> 1;
+			if (this.segmentIndex % 2 === 1) {
+				const part = batch[partIndex];
+				if (part !== void 0) {
+					this.releaseSource(part);
+					batch[partIndex] = void 0;
+				}
+			}
+		}
+		this.segmentIndex++;
+		if (this.segmentIndex < this.closingSegmentIndex) {
+			const partIndex = this.segmentIndex - 1 >> 1;
+			this.source = this.segmentIndex % 2 === 1 ? batch[partIndex] : SOURCE_SEPARATOR;
+		} else if (this.segmentIndex === this.closingSegmentIndex) this.source = DYNAMIC_CLOSE_SOURCE;
+		else this.release(batch);
+		this.sourceOffset = 0;
+	}
+	pullActive() {
+		const bytes = new Uint8Array(this.outputCapacity);
+		let offset = 0;
+		while (this.active) if (this.sourceOffset === this.source.length) this.advanceSource();
+		else if (offset === bytes.length) break;
+		else {
+			const result = encodeIntoBoundedChunk(this.source, this.sourceOffset, bytes, offset);
+			if (result.read === 0) break;
+			this.sourceOffset += result.read;
+			offset += result.written;
+		}
+		if (offset === 0) throw new Error("SSR router script record produced no output");
+		if (offset === bytes.length) return bytes;
+		return offset * 2 < bytes.length ? bytes.slice(0, offset) : bytes.subarray(0, offset);
+	}
+	pullReady() {
+		const scriptOpening = this.opening ??= this.nonce ? `<script nonce="${escapeAttribute(this.nonce)}">` : "<script>";
+		let codeUnits = scriptOpening.length + 40;
+		let batchLength = 0;
+		for (let index = this.queuedSourceHead; index < this.queuedSources.length; index++) {
+			const part = this.queuedSources[index];
+			const nextCodeUnits = codeUnits + 1 + part.length;
+			if (batchLength > 0 && nextCodeUnits > MAX_DYNAMIC_RECORD_CODE_UNITS) break;
+			codeUnits = nextCodeUnits;
+			batchLength++;
+			if (codeUnits > MAX_DYNAMIC_RECORD_CODE_UNITS) break;
+		}
+		const batch = this.takeQueuedBatch(batchLength);
+		if (codeUnits <= MAX_DIRECT_CODE_UNITS) {
+			const joined = batch.length === 1 ? batch[0] : batch.join(SOURCE_SEPARATOR);
+			const bytes = encoder.encode(scriptOpening + joined + ";document.currentScript.remove()<\/script>");
+			this.release(batch);
+			return bytes;
+		}
+		this.active = batch;
+		this.segmentIndex = 0;
+		this.closingSegmentIndex = (batch.length << 1) + 1;
+		this.source = scriptOpening;
+		this.sourceOffset = 0;
+		this.outputCapacity = Math.max(MIN_OUTPUT_BYTES, Math.min(MAX_HYDRATION_OUTPUT_CHUNK_BYTES, codeUnits));
+		this.outputState = HydrationScriptOutputState.Active;
+		return this.pullActive();
+	}
+	pullChunk() {
+		if (this.outputState !== HydrationScriptOutputState.Ready && this.outputState !== HydrationScriptOutputState.Active) throw new Error("Hydration script output is not ready");
+		try {
+			return this.outputState === HydrationScriptOutputState.Ready ? this.pullReady() : this.pullActive();
+		} catch (cause) {
+			this.fail(cause);
+			throw cause;
+		}
+	}
+	subscribe(onChange) {
+		if (this.consumer === "cleaned") return () => {};
+		if (this.listener) throw new Error("SSR hydration output already has a subscriber");
+		this.listener = onChange;
+		return () => {
+			if (this.listener === onChange) this.listener = void 0;
+		};
+	}
+	pushSerializedSource(data, initial, wrap) {
+		let serialized = initial ? ROUTER_PREFIX + data : data;
+		if (wrap) serialized = PROMISE_PREFIX + serialized + ")";
+		return this.pushSource(serialized);
+	}
+	finish() {
+		if (!this.pushSource("$_TSR.e()")) return;
+		this.producerDone = true;
+		this.clearTimeoutIfSet();
+		this.refresh();
+	}
+	takeInitialHydrationScriptTags() {
+		if (this.consumer === "cleaned" || this.outputState === HydrationScriptOutputState.Failed || this.initialTaken) return;
+		const sources = this.queuedSources;
+		const tags = createInitialTags(sources, this.nonce);
+		this.initialTaken = true;
+		this.releaseAccounting(sources);
+		sources.length = 0;
+		this.queuedSourceHead = 0;
+		this.refresh();
+		return tags;
+	}
+	/**
+	* Opt this request out of hydration output entirely (for example a
+	* `hydrate: false` page). Drops the queued bootstrap sources, marks the
+	* producer done, and makes the fast pass-through path reservable without
+	* a rendered `<Scripts>` boundary. Must run before the initial take and
+	* before serialization produces output.
+	*/
+	disableHydration() {
+		if (this.consumer === "cleaned" || this.outputState === HydrationScriptOutputState.Failed) return;
+		if (this.initialTaken || this.consumer !== void 0 || this.producerDone) invariant();
+		this.releaseAccounting(this.queuedSources);
+		this.clearQueue();
+		this.initialTaken = true;
+		this.barrierLifted = true;
+		this.producerDone = true;
+		this.refresh();
+	}
+	isInitialTaken() {
+		return this.initialTaken;
+	}
+	skipInitialTake() {
+		if (this.consumer !== "cleaned" && !this.initialTaken) {
+			this.initialTaken = true;
+			this.refresh();
+		}
+	}
+	claimOutput() {
+		if (this.consumer === "cleaned") throw new Error("SSR hydration script output is already cleaned up");
+		if (this.consumer !== void 0) throw new Error("SSR hydration script output already has a consumer");
+		this.consumer = this;
+		this.refresh(false);
+		return this;
+	}
+	reserveFastPath(output) {
+		const ownsConsumer = this.consumer === output;
+		if (this.outputState === HydrationScriptOutputState.Failed || !this.producerDone || !this.initialTaken || !this.queueIsEmpty() || this.active || !ownsConsumer) return false;
+		this.consumer = "fast-path";
+		return true;
+	}
+	startSerializationTimeout(timeoutMs) {
+		if (this.consumer === "cleaned" || this.outputState === HydrationScriptOutputState.Failed || this.producerDone || this.timeout !== void 0) return;
+		this.timeout = setTimeout(() => {
+			this.timeout = void 0;
+			if (this.consumer !== "cleaned" && this.outputState !== HydrationScriptOutputState.Failed && !this.producerDone) {
+				console.error("Serialization timeout after app render finished");
+				this.fail(/* @__PURE__ */ new Error("Serialization timeout after app render finished"));
+			}
+		}, timeoutMs);
+	}
+	cleanup() {
+		if (this.consumer === "cleaned") return;
+		this.consumer = "cleaned";
+		this.clearTimeoutIfSet();
+		this.dropBufferedOutput();
+		this.listener = void 0;
+		this.outputError = void 0;
+		this.producerDone = true;
+		this.outputState = HydrationScriptOutputState.Done;
+	}
+};
+/** Create the hydration-script owner for one server request. */
+function createHydrationScripts(nonce, initialSources) {
+	return new HydrationScriptsOwner(nonce, initialSources);
+}
+// node_modules/@tanstack/router-core/dist/esm/ssr/handlerCallback.js
+function isSsrResponse(value) {
+	if (typeof value !== "object" || value === null || !("response" in value) || !(value.response instanceof Response) || !("serverSsrCleanup" in value)) return false;
+	if (value.serverSsrCleanup === "none") return true;
+	return value.serverSsrCleanup === "stream" && "dispose" in value && typeof value.dispose === "function";
+}
+function normalizeSsrResponse(result) {
+	if (result instanceof Response) return {
+		response: result,
+		serverSsrCleanup: "none"
+	};
+	if (isSsrResponse(result)) return result;
+	throw new TypeError("Expected a Response from the SSR handler");
+}
+function cancelResponseBody(response, reason) {
+	const body = response.body;
+	if (!body) return;
+	body.cancel(reason).catch(console.error);
+}
+function disposeSsrResponse(result, reason) {
+	const response = normalizeSsrResponse(result);
+	if (response.serverSsrCleanup === "stream") response.dispose(reason);
+	else cancelResponseBody(response.response, reason);
+}
+/** The HTTP status that Router's server load selected for this render. */
+function getSsrStatus(router) {
+	return router._serverResult?.type === "render" ? router._serverResult.status : 200;
+}
+function createSsrStreamResponse(router, response) {
+	const body = response.body;
+	if (!body) throw new Error("Invariant failed: SSR stream response requires a body");
+	return {
+		response,
+		serverSsrCleanup: "stream",
+		dispose(reason) {
+			router.serverSsr?.cleanup();
+			body.cancel(reason).catch(() => {});
+		}
+	};
+}
+function bindSsrResponseToRequest(router, result, signal) {
+	const ssrResponse = normalizeSsrResponse(result);
+	if (ssrResponse.serverSsrCleanup !== "stream") {
+		if (signal.aborted) disposeSsrResponse(result, signal.reason);
+		return ssrResponse;
+	}
+	const abort = () => {
+		disposeSsrResponse(ssrResponse, signal.reason);
+	};
+	if (signal.aborted) {
+		abort();
+		return ssrResponse;
+	}
+	const serverSsr = router?.serverSsr;
+	if (serverSsr?.hydrationScripts.requestSignal === signal) {
+		serverSsr.onCleanup(() => {
+			if (signal.aborted) abort();
+		});
+		return ssrResponse;
+	}
+	signal.addEventListener("abort", abort, { once: true });
+	if (!serverSsr) return ssrResponse;
+	serverSsr.onCleanup(() => {
+		signal.removeEventListener("abort", abort);
+	});
+	return ssrResponse;
+}
+function stripSsrResponseBody(result, reason) {
+	const ssrResponse = normalizeSsrResponse(result);
+	disposeSsrResponse(ssrResponse, reason);
+	return {
+		response: new Response(null, ssrResponse.response),
+		serverSsrCleanup: "none"
+	};
+}
+function defineHandlerCallback(handler) {
+	return handler;
+}
+// node_modules/@tanstack/router-core/dist/esm/ssr/transformStreamWithRouter.js
+var DEFAULT_SERIALIZATION_TIMEOUT_MS = 6e4;
+var MIN_APPLICATION_STRING_CHUNK_BYTES = 256;
+var MAX_APPLICATION_STRING_CHUNK_BYTES = 65536;
+var ApplicationPhase = {
+	BeforeBoundary: 0,
+	Merge: 1,
+	HeldClose: 2,
+	PassThrough: 3
+};
+function releaseReader(reader) {
+	try {
+		reader.releaseLock();
+	} catch {}
+}
+function cancelReader(reader, reason) {
+	const cancelled = reader.cancel(reason).catch(() => {});
+	releaseReader(reader);
+	return cancelled;
+}
+function finalizeSsrStream(kind, reason, controller, reader, serverSsr, onAbort) {
+	try {
+		if (kind === "complete") controller.close();
+		else if (kind === "failure") controller.error(reason);
+	} catch {}
+	const aborted = kind !== "complete";
+	if (aborted) try {
+		onAbort?.(reason);
+	} catch {}
+	const readerDone = aborted ? cancelReader(reader, reason) : releaseReader(reader);
+	serverSsr.cleanup();
+	return readerDone;
+}
+function getLifetimeMs(opts) {
+	return opts?.lifetimeMs ?? (opts?.timeoutMs ?? DEFAULT_SERIALIZATION_TIMEOUT_MS) * 2;
+}
+function createCleanupAbortError() {
+	const error = /* @__PURE__ */ new Error("SSR stream transform aborted by router SSR cleanup");
+	error.name = "AbortError";
+	return error;
+}
+function listenForAbort(signal, onAbort) {
+	if (!signal) return;
+	const listener = () => onAbort(signal.reason);
+	signal.addEventListener("abort", listener, { once: true });
+	return () => signal.removeEventListener("abort", listener);
+}
+/**
+* Create a timer that does not keep the Node.js process alive when this
+* last-resort stream backstop is the only remaining work.
+*
+* Node's global `setTimeout()` returns a `Timeout` object with `unref()`.
+* Web-standard runtimes return a numeric timer ID instead. Cloudflare Workers
+* retain that Web behavior for global timers even when `nodejs_compat` is
+* enabled. Accessing an optional property on a numeric ID is safe, so timer
+* creation can normalize the Node-only capability without allocating a
+* wrapper object. The native handle is returned unchanged for `clearTimeout`.
+*/
+function setUnrefTimeout(callback, timeoutMs) {
+	const handle = setTimeout(callback, timeoutMs);
+	handle.unref?.();
+	return handle;
+}
+/**
+* Arm the shared teardown triggers of a transform stream: the lifetime
+* backstop timer, the request-abort listener, and the external-cleanup
+* listener. Returns a disarm function that `terminate()` calls exactly once;
+* teardown ordering must stay identical between the fast and merge paths.
+*/
+function armStreamLifecycle(serverSsr, opts, isTerminal, terminate) {
+	const signal = opts?.signal;
+	let lifetimeTimeoutHandle;
+	let stopAbortListener;
+	const disarm = () => {
+		stopAbortListener?.();
+		stopAbortListener = void 0;
+		if (signal && serverSsr.hydrationScripts.requestSignal === signal) serverSsr.hydrationScripts.requestSignal = void 0;
+		if (lifetimeTimeoutHandle !== void 0) {
+			clearTimeout(lifetimeTimeoutHandle);
+			lifetimeTimeoutHandle = void 0;
+		}
+	};
+	const lifetimeMs = getLifetimeMs(opts);
+	lifetimeTimeoutHandle = setUnrefTimeout(() => {
+		if (isTerminal()) return;
+		const error = /* @__PURE__ */ new Error("Stream lifetime exceeded");
+		console.warn(`SSR stream transform exceeded maximum lifetime (${lifetimeMs}ms), forcing cleanup`);
+		terminate("failure", error);
+	}, lifetimeMs);
+	stopAbortListener = listenForAbort(signal, (reason) => {
+		terminate("failure", reason);
+	});
+	if (signal) serverSsr.hydrationScripts.requestSignal = signal;
+	serverSsr.onCleanup(() => {
+		if (!isTerminal()) terminate("failure", createCleanupAbortError());
+	});
+	return disarm;
+}
+function cleanupFailedStreamCreation(serverSsr, onAbort, error) {
+	try {
+		onAbort?.(error);
+	} catch {}
+	serverSsr.cleanup();
+}
+function encodeStringSource(value, offset) {
+	const remaining = value.length - offset;
+	const capacity = Math.min(MAX_APPLICATION_STRING_CHUNK_BYTES, Math.max(MIN_APPLICATION_STRING_CHUNK_BYTES, Math.min(value.length, remaining * 3)));
+	const output = new Uint8Array(capacity);
+	const { read, written } = encodeIntoBoundedChunk(value, offset, output);
+	return {
+		bytes: written === output.length ? output : output.subarray(0, written),
+		read
+	};
+}
+function transformReadableStreamWithRouter(router, appStream, opts) {
+	const serverSsr = router.serverSsr;
+	if (!serverSsr) throw new Error("Invariant failed: router.serverSsr is required");
+	const hydrationScripts = serverSsr.hydrationScripts;
+	let reader;
+	try {
+		reader = appStream.getReader();
+	} catch (error) {
+		cleanupFailedStreamCreation(serverSsr, opts?.onAbort, error);
+		throw error;
+	}
+	try {
+		opts?.signal?.throwIfAborted();
+		if (hydrationScripts.reserveFastPath()) return makeMergeStream(serverSsr, reader, void 0, opts);
+		const hydrationOutput = hydrationScripts.claimOutput();
+		if (hydrationOutput.state === HydrationScriptOutputState.Failed) throw hydrationOutput.error;
+		return makeMergeStream(serverSsr, reader, hydrationOutput, opts);
+	} catch (error) {
+		cancelReader(reader, error);
+		cleanupFailedStreamCreation(serverSsr, opts?.onAbort, error);
+		throw error;
+	}
+}
+function makeMergeStream(serverSsr, reader, hydrationOutput, opts) {
+	const hydrationScripts = serverSsr.hydrationScripts;
+	let controller;
+	let terminal = false;
+	let appDone = false;
+	let applicationPhase = hydrationOutput ? ApplicationPhase.BeforeBoundary : ApplicationPhase.PassThrough;
+	let insertionBoundary = false;
+	let stopHydrationOutputListener;
+	let appReadPending = false;
+	let settledAppRead;
+	let appBytes;
+	let appOffset = 0;
+	let documentCloseIndex;
+	let appString;
+	let appStringOffset = 0;
+	const useScriptCloseSafePoints = opts?.rendererSafePoint === "script-close";
+	const useRecordEndSafePoints = opts?.rendererSafePoint === "record-end";
+	let barrierMatcher;
+	let safePointMatcher;
+	let closeCarry;
+	let wakeResolve;
+	let disarmLifecycle = () => {};
+	function waitForWake() {
+		return new Promise((resolve) => {
+			wakeResolve = resolve;
+		});
+	}
+	function wakePump() {
+		const resolve = wakeResolve;
+		wakeResolve = void 0;
+		resolve?.();
+	}
+	function enqueueAppBytes(value) {
+		if (value.length === 0) return false;
+		controller.enqueue(value);
+		return true;
+	}
+	function finishAppChunk() {
+		appBytes = void 0;
+		documentCloseIndex = void 0;
+		if (appString === void 0 && useRecordEndSafePoints && closeCarry === void 0) insertionBoundary = true;
+	}
+	function emitAppRange(end, safePoint, finishCurrentChunk = end === appBytes.length) {
+		const value = appBytes;
+		const output = appOffset === 0 && end === value.length ? value : value.subarray(appOffset, end);
+		appOffset = end;
+		if (safePoint) insertionBoundary = true;
+		if (finishCurrentChunk) finishAppChunk();
+		return enqueueAppBytes(output);
+	}
+	function loadNextAppStringChunk() {
+		const value = appString;
+		const encoded = encodeStringSource(value, appStringOffset);
+		appStringOffset += encoded.read;
+		appBytes = encoded.bytes;
+		appOffset = 0;
+		if (appStringOffset === value.length) appString = void 0;
+	}
+	function processUntilBarrier() {
+		const value = appBytes;
+		if (!hydrationScripts.isInitialTaken()) return emitAppRange(value.length, false);
+		const matchEnd = advanceByteMatcher(barrierMatcher ??= {
+			pattern: HYDRATION_SCRIPT_BOUNDARY_BYTES,
+			anchorIndex: HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
+			matched: 0
+		}, value, appOffset);
+		if (matchEnd === void 0) return emitAppRange(value.length, false);
+		applicationPhase = ApplicationPhase.Merge;
+		hydrationScripts.liftBarrier();
+		return emitAppRange(matchEnd, true);
+	}
+	function enterHeldClose(consumed, prefix) {
+		appOffset = consumed;
+		applicationPhase = ApplicationPhase.HeldClose;
+		if (safePointMatcher) safePointMatcher.matched = 0;
+		insertionBoundary = true;
+		if (appOffset === appBytes.length) finishAppChunk();
+		return prefix ? enqueueAppBytes(prefix) : false;
+	}
+	function holdDocumentClose(matchStart) {
+		const value = appBytes;
+		return enterHeldClose(matchStart + DOCUMENT_CLOSE_BYTES.length, matchStart === appOffset ? void 0 : value.subarray(appOffset, matchStart));
+	}
+	function processUntilSafePoint(endIndex) {
+		const matchEnd = findSafePointEnd(appBytes, appOffset, endIndex);
+		if (matchEnd === void 0) return false;
+		return emitAppRange(matchEnd, true);
+	}
+	function findSafePointEnd(value, startIndex, endIndex) {
+		const hydrationState = hydrationOutput.state;
+		if (endIndex === startIndex || hydrationState === HydrationScriptOutputState.Done) return;
+		const scanValue = endIndex === value.length ? value : value.subarray(0, endIndex);
+		const matcher = safePointMatcher ??= {
+			pattern: SCRIPT_CLOSE_BYTES,
+			anchorIndex: SCRIPT_CLOSE_ANCHOR_INDEX,
+			matched: 0
+		};
+		const waiting = hydrationState === HydrationScriptOutputState.Waiting;
+		const matchEnd = advanceByteMatcher(matcher, scanValue, startIndex, waiting);
+		if (matchEnd === void 0) return;
+		if (waiting) matcher.matched = 0;
+		return matchEnd;
+	}
+	function processCloseCarry() {
+		const value = appBytes;
+		const carry = closeCarry;
+		const headLength = Math.min(value.length - appOffset, DOCUMENT_CLOSE_BYTES.length);
+		const combined = new Uint8Array(carry.length + headLength);
+		combined.set(carry);
+		combined.set(value.subarray(appOffset, appOffset + headLength), carry.length);
+		const matchStart = findExactBytes(combined, DOCUMENT_CLOSE_BYTES, 0, DOCUMENT_CLOSE_ANCHOR_INDEX);
+		const partial = matchStart < 0 ? getExactBytesPrefixAtEnd(combined, DOCUMENT_CLOSE_BYTES) : void 0;
+		const safeEnd = matchStart >= 0 ? matchStart : partial ?? combined.length;
+		if (useScriptCloseSafePoints) {
+			const safePointEnd = findSafePointEnd(combined, 0, safeEnd);
+			if (safePointEnd !== void 0) {
+				appOffset += safePointEnd - carry.length;
+				closeCarry = void 0;
+				insertionBoundary = true;
+				if (appOffset === value.length) finishAppChunk();
+				return enqueueAppBytes(combined.subarray(0, safePointEnd));
+			}
+		}
+		if (matchStart >= 0) {
+			closeCarry = void 0;
+			return enterHeldClose(appOffset + matchStart + DOCUMENT_CLOSE_BYTES.length - carry.length, matchStart === 0 ? void 0 : combined.subarray(0, matchStart));
+		}
+		closeCarry = partial === void 0 ? void 0 : combined.slice(partial);
+		appOffset += headLength;
+		return enqueueAppBytes(safeEnd === combined.length ? combined : combined.subarray(0, safeEnd));
+	}
+	function processUntilDocumentClose() {
+		const value = appBytes;
+		if (closeCarry) {
+			if (processCloseCarry()) return true;
+			if (applicationPhase === ApplicationPhase.HeldClose) return false;
+			if (appOffset >= value.length) {
+				finishAppChunk();
+				return false;
+			}
+		}
+		const matchStart = documentCloseIndex ??= findExactBytes(value, DOCUMENT_CLOSE_BYTES, appOffset, DOCUMENT_CLOSE_ANCHOR_INDEX);
+		if (matchStart >= 0) {
+			if (useScriptCloseSafePoints && processUntilSafePoint(matchStart)) return true;
+			return holdDocumentClose(matchStart);
+		}
+		const partial = getExactBytesPrefixAtEnd(value, DOCUMENT_CLOSE_BYTES, appOffset);
+		const safeEnd = partial ?? value.length;
+		if (useScriptCloseSafePoints && processUntilSafePoint(safeEnd)) return true;
+		closeCarry = partial === void 0 ? void 0 : value.slice(partial);
+		return emitAppRange(safeEnd, false, true);
+	}
+	function processAppChunk() {
+		if (appOffset >= appBytes.length) {
+			finishAppChunk();
+			return false;
+		}
+		insertionBoundary = false;
+		if (applicationPhase === ApplicationPhase.BeforeBoundary) return processUntilBarrier();
+		if (applicationPhase === ApplicationPhase.Merge) return processUntilDocumentClose();
+		const value = appBytes;
+		if (useScriptCloseSafePoints && processUntilSafePoint(value.length)) return true;
+		return emitAppRange(value.length, false);
+	}
+	function terminate(kind, reason) {
+		if (terminal) return;
+		terminal = true;
+		stopHydrationOutputListener?.();
+		stopHydrationOutputListener = void 0;
+		disarmLifecycle();
+		settledAppRead = void 0;
+		appBytes = void 0;
+		documentCloseIndex = void 0;
+		appString = void 0;
+		closeCarry = void 0;
+		wakePump();
+		return finalizeSsrStream(kind, reason, controller, reader, serverSsr, opts?.onAbort);
+	}
+	function startAppRead() {
+		if (appReadPending || settledAppRead || terminal) return;
+		appReadPending = true;
+		reader.read().then((result) => {
+			appReadPending = false;
+			if (!terminal) {
+				if (result.done) acceptAppRead(result);
+				else settledAppRead = result;
+				wakePump();
+			}
+		}, (error) => {
+			appReadPending = false;
+			if (!terminal) handlePumpError(error);
+		});
+	}
+	function acceptAppRead(result) {
+		if (result.done) {
+			appDone = true;
+			insertionBoundary = closeCarry === void 0;
+			hydrationScripts.startSerializationTimeout(opts?.timeoutMs ?? DEFAULT_SERIALIZATION_TIMEOUT_MS);
+			serverSsr.setRenderFinished();
+			return;
+		}
+		const value = result.value;
+		if (typeof value === "string") {
+			if (value.length === 0) return;
+			appString = value;
+			appStringOffset = 0;
+			insertionBoundary = false;
+			loadNextAppStringChunk();
+			return;
+		}
+		if (value.byteLength === 0) return;
+		appBytes = value;
+		appOffset = 0;
+		insertionBoundary = false;
+	}
+	async function loadNextAppChunk() {
+		if (appString !== void 0) {
+			loadNextAppStringChunk();
+			return;
+		}
+		if (settledAppRead) {
+			const settled = settledAppRead;
+			settledAppRead = void 0;
+			acceptAppRead(settled);
+			return;
+		}
+		if (!(applicationPhase !== ApplicationPhase.BeforeBoundary && insertionBoundary && hydrationOutput.state !== HydrationScriptOutputState.Done) && !appReadPending) {
+			const result = await reader.read();
+			if (terminal) return;
+			acceptAppRead(result);
+			return;
+		}
+		const wake = waitForWake();
+		startAppRead();
+		await wake;
+	}
+	async function pumpPassThrough() {
+		try {
+			for (;;) {
+				if (appBytes) {
+					const remainder = appOffset === 0 ? appBytes : appBytes.subarray(appOffset);
+					appBytes = void 0;
+					if (enqueueAppBytes(remainder)) return;
+					continue;
+				}
+				if (appString !== void 0) {
+					loadNextAppStringChunk();
+					continue;
+				}
+				if (appDone) {
+					terminate("complete");
+					return;
+				}
+				if (appReadPending) {
+					await waitForWake();
+					continue;
+				}
+				let result = settledAppRead;
+				if (result) settledAppRead = void 0;
+				else {
+					result = await reader.read();
+					if (terminal) return;
+				}
+				if (result.done || typeof result.value === "string") {
+					acceptAppRead(result);
+					continue;
+				}
+				if (result.value.byteLength > 0) {
+					controller.enqueue(result.value);
+					return;
+				}
+			}
+		} catch (error) {
+			handlePumpError(error);
+		}
+	}
+	async function pump() {
+		const output = hydrationOutput;
+		while (!terminal) {
+			const hydrationState = output.state;
+			if (hydrationState === HydrationScriptOutputState.Active) {
+				controller.enqueue(output.pullChunk());
+				return;
+			}
+			if (applicationPhase !== ApplicationPhase.BeforeBoundary && insertionBoundary && hydrationState === HydrationScriptOutputState.Ready) {
+				if (!appDone && !appBytes && appString === void 0) startAppRead();
+				controller.enqueue(output.pullChunk());
+				return;
+			}
+			if (applicationPhase === ApplicationPhase.Merge && hydrationState === HydrationScriptOutputState.Done && closeCarry === void 0 && hydrationScripts.reserveFastPath(output)) {
+				applicationPhase = ApplicationPhase.PassThrough;
+				stopHydrationOutputListener?.();
+				stopHydrationOutputListener = void 0;
+				return pumpPassThrough();
+			}
+			if (appBytes) {
+				if (processAppChunk()) return;
+				continue;
+			}
+			if (appDone) {
+				if (applicationPhase === ApplicationPhase.BeforeBoundary) {
+					hydrationScripts.skipInitialTake();
+					applicationPhase = ApplicationPhase.Merge;
+					insertionBoundary = true;
+					continue;
+				}
+				if (closeCarry) {
+					const carry = closeCarry;
+					closeCarry = void 0;
+					insertionBoundary = true;
+					if (enqueueAppBytes(carry)) return;
+					continue;
+				}
+				if (hydrationState === HydrationScriptOutputState.Waiting) {
+					await waitForWake();
+					continue;
+				}
+				if (applicationPhase === ApplicationPhase.HeldClose) {
+					controller.enqueue(DOCUMENT_CLOSE_BYTES.slice());
+					terminate("complete");
+					return;
+				}
+				terminate("complete");
+				return;
+			}
+			await loadNextAppChunk();
+		}
+	}
+	function handlePumpError(error) {
+		if (terminal) return;
+		console.error("Error processing appStream:", error);
+		terminate("failure", error);
+	}
+	const stream = new ReadableStream({
+		start(c) {
+			controller = c;
+		},
+		pull() {
+			return applicationPhase === ApplicationPhase.PassThrough ? pumpPassThrough() : pump().catch(handlePumpError);
+		},
+		cancel(reason) {
+			return terminate("cancel", reason);
+		}
+	});
+	if (hydrationOutput) stopHydrationOutputListener = hydrationOutput.subscribe(() => {
+		if (hydrationOutput.state === HydrationScriptOutputState.Failed) {
+			terminate("failure", hydrationOutput.error);
+			return;
+		}
+		wakePump();
+	});
+	disarmLifecycle = armStreamLifecycle(serverSsr, opts, () => terminal, terminate);
+	return stream;
+}
+// node_modules/@tanstack/react-router/dist/esm/utils.js
+var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
+/**
+* React.use if available (React 19+), undefined otherwise.
+*/
+var reactUse = "use" in import_react ? import_react.use : void 0;
+var useLayoutEffect = import_react.useEffect;
 // node_modules/react/cjs/react-jsx-runtime.production.js
 /**
 * @license React
@@ -6399,1028 +7425,6 @@ function renderScripts(scripts) {
 		...asset,
 		key: `tsr-scripts-${asset.tag}-${i}`
 	})) });
-}
-// node_modules/@tanstack/router-core/dist/esm/ssr/tsrScript.js
-var tsrScript_default = "self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this.initialized?e():this.buffer.push(e)},buffer:[]}";
-// node_modules/@tanstack/router-core/dist/esm/ssr/constants.js
-var GLOBAL_TSR = "$_TSR";
-// node_modules/@tanstack/router-core/dist/esm/ssr/htmlBoundaryScanner.js
-var textEncoder = new TextEncoder();
-var DOCUMENT_CLOSE = "</body></html>";
-var SCRIPT_CLOSE = "<\/script>";
-var DOCUMENT_CLOSE_ANCHOR_INDEX = DOCUMENT_CLOSE.indexOf("y");
-var SCRIPT_CLOSE_ANCHOR_INDEX = SCRIPT_CLOSE.indexOf("p");
-var DOCUMENT_CLOSE_BYTES = textEncoder.encode(DOCUMENT_CLOSE);
-var SCRIPT_CLOSE_BYTES = textEncoder.encode(SCRIPT_CLOSE);
-function encodeIntoBoundedChunk(source, sourceOffset, output, outputOffset = 0) {
-	return textEncoder.encodeInto(sourceOffset === 0 ? source : source.slice(sourceOffset), outputOffset === 0 ? output : output.subarray(outputOffset));
-}
-/** Advance matcher state and return the local offset after a complete match. */
-function advanceByteMatcher(matcher, value, startIndex = 0, findLast = false) {
-	const { pattern, anchorIndex } = matcher;
-	let matched = matcher.matched;
-	let lastMatchEnd;
-	let index = startIndex;
-	while (index < value.length) {
-		if (matched === 0) {
-			if (anchorIndex > 0 && index < value.length - anchorIndex) {
-				const anchor = value.indexOf(pattern[anchorIndex], index + anchorIndex);
-				if (anchor < 0) {
-					index = value.length - anchorIndex;
-					continue;
-				}
-				index = anchor - anchorIndex;
-			} else {
-				index = value.indexOf(pattern[0], index);
-				if (index < 0) {
-					matcher.matched = matched;
-					return lastMatchEnd;
-				}
-			}
-		}
-		const byte = value[index];
-		if (byte === pattern[matched]) matched++;
-		else matched = byte === pattern[0] ? 1 : 0;
-		index++;
-		if (matched === pattern.length) {
-			matched = 0;
-			if (!findLast) {
-				matcher.matched = matched;
-				return index;
-			}
-			lastMatchEnd = index;
-		}
-	}
-	matcher.matched = matched;
-	return lastMatchEnd;
-}
-/** Find a complete fixed sequence that is contained in one byte chunk. */
-function findExactBytes(value, pattern, startIndex = 0, anchorIndex = 0) {
-	let anchor = value.indexOf(pattern[anchorIndex], startIndex + anchorIndex);
-	while (anchor >= 0) {
-		const candidate = anchor - anchorIndex;
-		if (candidate + pattern.length > value.length) return -1;
-		let patternIndex = 0;
-		while (patternIndex < pattern.length && value[candidate + patternIndex] === pattern[patternIndex]) patternIndex++;
-		if (patternIndex === pattern.length) return candidate;
-		anchor = value.indexOf(pattern[anchorIndex], anchor + 1);
-	}
-	return -1;
-}
-/**
-* Find the longest suffix that can become the fixed sequence in the next
-* chunk. The returned index starts that suffix.
-*/
-function getExactBytesPrefixAtEnd(value, pattern, startIndex = 0) {
-	candidate: for (let length = Math.min(pattern.length - 1, value.length - startIndex); length > 0; length--) {
-		const candidateStart = value.length - length;
-		for (let index = 0; index < length; index++) if (value[candidateStart + index] !== pattern[index]) continue candidate;
-		return candidateStart;
-	}
-}
-// node_modules/@tanstack/router-core/dist/esm/ssr/hydrationScripts.js
-var encoder = new TextEncoder();
-var SOURCE_SEPARATOR = ";";
-var MAX_INITIAL_SOURCE_CODE_UNITS = 16384;
-var MAX_BACKLOG_CODE_UNITS = 16777216;
-var MAX_BACKLOG_SOURCES = 4096;
-var MIN_OUTPUT_BYTES = 256;
-var MAX_DIRECT_CODE_UNITS = 16384;
-var MAX_HYDRATION_OUTPUT_CHUNK_BYTES = 65536;
-var MAX_DYNAMIC_RECORD_CODE_UNITS = MAX_HYDRATION_OUTPUT_CHUNK_BYTES;
-var STREAM_PART_ATTRIBUTE = "data-tsr-stream-part";
-var INITIAL_CLEANUP_SOURCE = `{let s=document.currentScript,p;while((p=s.previousElementSibling)&&p.hasAttribute('${STREAM_PART_ATTRIBUTE}'))p.remove();s.remove()}`;
-var INITIAL_CLEANUP_SUFFIX = SOURCE_SEPARATOR + INITIAL_CLEANUP_SOURCE;
-var DYNAMIC_CLOSE_SOURCE = "document.currentScript.remove()<\/script>";
-var HYDRATION_SCRIPT_BOUNDARY_SOURCE = "document.currentScript.remove();/*$tsr-stream-boundary*/";
-var HYDRATION_SCRIPT_BOUNDARY_SUFFIX = ";/*$tsr-stream-boundary*/<\/script>";
-var HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX = HYDRATION_SCRIPT_BOUNDARY_SUFFIX.lastIndexOf("*");
-var HYDRATION_SCRIPT_BOUNDARY_BYTES = encoder.encode(HYDRATION_SCRIPT_BOUNDARY_SUFFIX);
-var ROUTER_PREFIX = GLOBAL_TSR + ".router=";
-var PROMISE_PREFIX = GLOBAL_TSR + ".p(()=>";
-var DEFAULT_INITIAL_SOURCES = [getCrossReferenceHeader("tsr"), tsrScript_default];
-var HydrationScriptOutputState = {
-	Waiting: 0,
-	Ready: 1,
-	Active: 2,
-	Done: 3,
-	Failed: 4
-};
-function escapeAttribute(value) {
-	return value.replace(/[&"'<>]/g, (char) => `&#${char.charCodeAt(0)};`);
-}
-function createInitialTags(sources, nonce) {
-	const before = [];
-	for (const source of sources) {
-		if (!source) continue;
-		const previous = before[before.length - 1];
-		if (previous?.children && previous.children.length + 1 + source.length <= MAX_INITIAL_SOURCE_CODE_UNITS) previous.children += SOURCE_SEPARATOR + source;
-		else before.push({
-			tag: "script",
-			attrs: {
-				nonce,
-				[STREAM_PART_ATTRIBUTE]: ""
-			},
-			children: source
-		});
-	}
-	const lastHydrationTag = before[before.length - 1];
-	if (lastHydrationTag) {
-		const lastSource = lastHydrationTag.children;
-		if (lastSource.length + INITIAL_CLEANUP_SUFFIX.length <= MAX_INITIAL_SOURCE_CODE_UNITS) lastHydrationTag.children = lastSource + INITIAL_CLEANUP_SUFFIX;
-		else before.push({
-			tag: "script",
-			attrs: {
-				nonce,
-				[STREAM_PART_ATTRIBUTE]: ""
-			},
-			children: INITIAL_CLEANUP_SOURCE
-		});
-	}
-	return {
-		before,
-		boundary: {
-			tag: "script",
-			attrs: { nonce },
-			children: HYDRATION_SCRIPT_BOUNDARY_SOURCE
-		}
-	};
-}
-var HydrationScriptsOwner = class {
-	constructor(nonce, initialSources) {
-		this.nonce = nonce;
-		this.queuedSources = [];
-		this.queuedSourceHead = 0;
-		this.initialTaken = false;
-		this.barrierLifted = false;
-		this.producerDone = false;
-		this.retainedSources = 0;
-		this.regularCodeUnits = 0;
-		this.hasOversizedSource = false;
-		this.segmentIndex = 0;
-		this.closingSegmentIndex = 0;
-		this.source = "";
-		this.sourceOffset = 0;
-		this.outputCapacity = MIN_OUTPUT_BYTES;
-		this.outputState = HydrationScriptOutputState.Waiting;
-		this.takeInitialHydrationScriptTags = this.takeInitialHydrationScriptTags.bind(this);
-		const seedSources = initialSources ?? DEFAULT_INITIAL_SOURCES;
-		for (const seedSource of seedSources) {
-			if (!this.account(seedSource)) break;
-			this.queuedSources.push(seedSource);
-		}
-	}
-	get state() {
-		return this.outputState;
-	}
-	get error() {
-		return this.outputError;
-	}
-	notify() {
-		try {
-			this.listener?.();
-		} catch (listenerError) {
-			console.error("Hydration script output listener error:", listenerError);
-		}
-	}
-	refresh(notifyChange = true) {
-		const next = this.outputState === HydrationScriptOutputState.Failed ? HydrationScriptOutputState.Failed : this.active ? HydrationScriptOutputState.Active : typeof this.consumer === "object" && this.initialTaken && this.barrierLifted && !this.queueIsEmpty() ? HydrationScriptOutputState.Ready : this.producerDone && this.initialTaken && this.queueIsEmpty() ? HydrationScriptOutputState.Done : HydrationScriptOutputState.Waiting;
-		if (this.outputState !== next) {
-			this.outputState = next;
-			if (notifyChange) this.notify();
-		}
-	}
-	clearTimeoutIfSet() {
-		if (this.timeout !== void 0) {
-			clearTimeout(this.timeout);
-			this.timeout = void 0;
-		}
-	}
-	queueIsEmpty() {
-		return this.queuedSourceHead === this.queuedSources.length;
-	}
-	clearQueue() {
-		this.queuedSources = [];
-		this.queuedSourceHead = 0;
-	}
-	dropBufferedOutput() {
-		this.clearQueue();
-		this.active = void 0;
-		this.retainedSources = 0;
-		this.regularCodeUnits = 0;
-		this.hasOversizedSource = false;
-		this.segmentIndex = 0;
-		this.closingSegmentIndex = 0;
-		this.source = "";
-		this.sourceOffset = 0;
-		this.outputCapacity = MIN_OUTPUT_BYTES;
-		this.opening = void 0;
-	}
-	fail(reason) {
-		if (this.consumer === "cleaned" || this.outputState === HydrationScriptOutputState.Failed) return;
-		this.outputError = reason;
-		this.clearTimeoutIfSet();
-		this.dropBufferedOutput();
-		this.outputState = HydrationScriptOutputState.Failed;
-		this.notify();
-	}
-	rejectBacklog(kind) {
-		this.fail(/* @__PURE__ */ new Error(`SSR hydration backlog exceeded maximum ${kind} count`));
-		return false;
-	}
-	account(nextSource) {
-		if (this.retainedSources === MAX_BACKLOG_SOURCES) return this.rejectBacklog("source-part");
-		if (nextSource.length > MAX_BACKLOG_CODE_UNITS) {
-			if (this.hasOversizedSource) return this.rejectBacklog("code-unit");
-			this.hasOversizedSource = true;
-		} else if (this.regularCodeUnits + nextSource.length > MAX_BACKLOG_CODE_UNITS) return this.rejectBacklog("code-unit");
-		else this.regularCodeUnits += nextSource.length;
-		this.retainedSources++;
-		return true;
-	}
-	releaseSource(part) {
-		this.retainedSources--;
-		if (part.length > MAX_BACKLOG_CODE_UNITS) this.hasOversizedSource = false;
-		else this.regularCodeUnits -= part.length;
-	}
-	releaseAccounting(batch) {
-		for (const part of batch) if (part !== void 0) this.releaseSource(part);
-	}
-	liftBarrier() {
-		if (this.consumer !== "cleaned" && !this.barrierLifted) {
-			this.barrierLifted = true;
-			this.refresh();
-		}
-	}
-	producerCanWrite() {
-		return this.consumer !== "cleaned" && this.outputState !== HydrationScriptOutputState.Failed && !this.producerDone;
-	}
-	pushSource(nextSource) {
-		if (!this.producerCanWrite()) return false;
-		if (this.account(nextSource)) {
-			this.queuedSources.push(nextSource);
-			if (this.initialTaken) this.refresh();
-		} else return false;
-		return this.producerCanWrite();
-	}
-	takeQueuedBatch(batchLength) {
-		if (this.queuedSourceHead === 0 && batchLength === this.queuedSources.length) {
-			const batch = this.queuedSources;
-			this.clearQueue();
-			return batch;
-		}
-		const end = this.queuedSourceHead + batchLength;
-		const batch = this.queuedSources.slice(this.queuedSourceHead, end);
-		for (let index = this.queuedSourceHead; index < end; index++) this.queuedSources[index] = void 0;
-		this.queuedSourceHead = end;
-		if (this.queueIsEmpty()) this.clearQueue();
-		else if (this.queuedSourceHead >= 1024 && this.queuedSourceHead >= this.queuedSources.length - this.queuedSourceHead) {
-			this.queuedSources = this.queuedSources.slice(this.queuedSourceHead);
-			this.queuedSourceHead = 0;
-		}
-		return batch;
-	}
-	release(batch) {
-		this.releaseAccounting(batch);
-		this.active = void 0;
-		this.source = "";
-		this.sourceOffset = 0;
-		this.refresh(false);
-	}
-	advanceSource() {
-		const batch = this.active;
-		if (this.segmentIndex > 0 && this.segmentIndex < this.closingSegmentIndex) {
-			const partIndex = this.segmentIndex - 1 >> 1;
-			if (this.segmentIndex % 2 === 1) {
-				const part = batch[partIndex];
-				if (part !== void 0) {
-					this.releaseSource(part);
-					batch[partIndex] = void 0;
-				}
-			}
-		}
-		this.segmentIndex++;
-		if (this.segmentIndex < this.closingSegmentIndex) {
-			const partIndex = this.segmentIndex - 1 >> 1;
-			this.source = this.segmentIndex % 2 === 1 ? batch[partIndex] : SOURCE_SEPARATOR;
-		} else if (this.segmentIndex === this.closingSegmentIndex) this.source = DYNAMIC_CLOSE_SOURCE;
-		else this.release(batch);
-		this.sourceOffset = 0;
-	}
-	pullActive() {
-		const bytes = new Uint8Array(this.outputCapacity);
-		let offset = 0;
-		while (this.active) if (this.sourceOffset === this.source.length) this.advanceSource();
-		else if (offset === bytes.length) break;
-		else {
-			const result = encodeIntoBoundedChunk(this.source, this.sourceOffset, bytes, offset);
-			if (result.read === 0) break;
-			this.sourceOffset += result.read;
-			offset += result.written;
-		}
-		if (offset === 0) throw new Error("SSR router script record produced no output");
-		if (offset === bytes.length) return bytes;
-		return offset * 2 < bytes.length ? bytes.slice(0, offset) : bytes.subarray(0, offset);
-	}
-	pullReady() {
-		const scriptOpening = this.opening ??= this.nonce ? `<script nonce="${escapeAttribute(this.nonce)}">` : "<script>";
-		let codeUnits = scriptOpening.length + 40;
-		let batchLength = 0;
-		for (let index = this.queuedSourceHead; index < this.queuedSources.length; index++) {
-			const part = this.queuedSources[index];
-			const nextCodeUnits = codeUnits + 1 + part.length;
-			if (batchLength > 0 && nextCodeUnits > MAX_DYNAMIC_RECORD_CODE_UNITS) break;
-			codeUnits = nextCodeUnits;
-			batchLength++;
-			if (codeUnits > MAX_DYNAMIC_RECORD_CODE_UNITS) break;
-		}
-		const batch = this.takeQueuedBatch(batchLength);
-		if (codeUnits <= MAX_DIRECT_CODE_UNITS) {
-			const joined = batch.length === 1 ? batch[0] : batch.join(SOURCE_SEPARATOR);
-			const bytes = encoder.encode(scriptOpening + joined + ";document.currentScript.remove()<\/script>");
-			this.release(batch);
-			return bytes;
-		}
-		this.active = batch;
-		this.segmentIndex = 0;
-		this.closingSegmentIndex = (batch.length << 1) + 1;
-		this.source = scriptOpening;
-		this.sourceOffset = 0;
-		this.outputCapacity = Math.max(MIN_OUTPUT_BYTES, Math.min(MAX_HYDRATION_OUTPUT_CHUNK_BYTES, codeUnits));
-		this.outputState = HydrationScriptOutputState.Active;
-		return this.pullActive();
-	}
-	pullChunk() {
-		if (this.outputState !== HydrationScriptOutputState.Ready && this.outputState !== HydrationScriptOutputState.Active) throw new Error("Hydration script output is not ready");
-		try {
-			return this.outputState === HydrationScriptOutputState.Ready ? this.pullReady() : this.pullActive();
-		} catch (cause) {
-			this.fail(cause);
-			throw cause;
-		}
-	}
-	subscribe(onChange) {
-		if (this.consumer === "cleaned") return () => {};
-		if (this.listener) throw new Error("SSR hydration output already has a subscriber");
-		this.listener = onChange;
-		return () => {
-			if (this.listener === onChange) this.listener = void 0;
-		};
-	}
-	pushSerializedSource(data, initial, wrap) {
-		let serialized = initial ? ROUTER_PREFIX + data : data;
-		if (wrap) serialized = PROMISE_PREFIX + serialized + ")";
-		return this.pushSource(serialized);
-	}
-	finish() {
-		if (!this.pushSource("$_TSR.e()")) return;
-		this.producerDone = true;
-		this.clearTimeoutIfSet();
-		this.refresh();
-	}
-	takeInitialHydrationScriptTags() {
-		if (this.consumer === "cleaned" || this.outputState === HydrationScriptOutputState.Failed || this.initialTaken) return;
-		const sources = this.queuedSources;
-		const tags = createInitialTags(sources, this.nonce);
-		this.initialTaken = true;
-		this.releaseAccounting(sources);
-		sources.length = 0;
-		this.queuedSourceHead = 0;
-		this.refresh();
-		return tags;
-	}
-	/**
-	* Opt this request out of hydration output entirely (for example a
-	* `hydrate: false` page). Drops the queued bootstrap sources, marks the
-	* producer done, and makes the fast pass-through path reservable without
-	* a rendered `<Scripts>` boundary. Must run before the initial take and
-	* before serialization produces output.
-	*/
-	disableHydration() {
-		if (this.consumer === "cleaned" || this.outputState === HydrationScriptOutputState.Failed) return;
-		if (this.initialTaken || this.consumer !== void 0 || this.producerDone) invariant();
-		this.releaseAccounting(this.queuedSources);
-		this.clearQueue();
-		this.initialTaken = true;
-		this.barrierLifted = true;
-		this.producerDone = true;
-		this.refresh();
-	}
-	isInitialTaken() {
-		return this.initialTaken;
-	}
-	skipInitialTake() {
-		if (this.consumer !== "cleaned" && !this.initialTaken) {
-			this.initialTaken = true;
-			this.refresh();
-		}
-	}
-	claimOutput() {
-		if (this.consumer === "cleaned") throw new Error("SSR hydration script output is already cleaned up");
-		if (this.consumer !== void 0) throw new Error("SSR hydration script output already has a consumer");
-		this.consumer = this;
-		this.refresh(false);
-		return this;
-	}
-	reserveFastPath(output) {
-		const ownsConsumer = this.consumer === output;
-		if (this.outputState === HydrationScriptOutputState.Failed || !this.producerDone || !this.initialTaken || !this.queueIsEmpty() || this.active || !ownsConsumer) return false;
-		this.consumer = "fast-path";
-		return true;
-	}
-	startSerializationTimeout(timeoutMs) {
-		if (this.consumer === "cleaned" || this.outputState === HydrationScriptOutputState.Failed || this.producerDone || this.timeout !== void 0) return;
-		this.timeout = setTimeout(() => {
-			this.timeout = void 0;
-			if (this.consumer !== "cleaned" && this.outputState !== HydrationScriptOutputState.Failed && !this.producerDone) {
-				console.error("Serialization timeout after app render finished");
-				this.fail(/* @__PURE__ */ new Error("Serialization timeout after app render finished"));
-			}
-		}, timeoutMs);
-	}
-	cleanup() {
-		if (this.consumer === "cleaned") return;
-		this.consumer = "cleaned";
-		this.clearTimeoutIfSet();
-		this.dropBufferedOutput();
-		this.listener = void 0;
-		this.outputError = void 0;
-		this.producerDone = true;
-		this.outputState = HydrationScriptOutputState.Done;
-	}
-};
-/** Create the hydration-script owner for one server request. */
-function createHydrationScripts(nonce, initialSources) {
-	return new HydrationScriptsOwner(nonce, initialSources);
-}
-// node_modules/@tanstack/router-core/dist/esm/ssr/handlerCallback.js
-function isSsrResponse(value) {
-	if (typeof value !== "object" || value === null || !("response" in value) || !(value.response instanceof Response) || !("serverSsrCleanup" in value)) return false;
-	if (value.serverSsrCleanup === "none") return true;
-	return value.serverSsrCleanup === "stream" && "dispose" in value && typeof value.dispose === "function";
-}
-function normalizeSsrResponse(result) {
-	if (result instanceof Response) return {
-		response: result,
-		serverSsrCleanup: "none"
-	};
-	if (isSsrResponse(result)) return result;
-	throw new TypeError("Expected a Response from the SSR handler");
-}
-function cancelResponseBody(response, reason) {
-	const body = response.body;
-	if (!body) return;
-	body.cancel(reason).catch(console.error);
-}
-function disposeSsrResponse(result, reason) {
-	const response = normalizeSsrResponse(result);
-	if (response.serverSsrCleanup === "stream") response.dispose(reason);
-	else cancelResponseBody(response.response, reason);
-}
-/** The HTTP status that Router's server load selected for this render. */
-function getSsrStatus(router) {
-	return router._serverResult?.type === "render" ? router._serverResult.status : 200;
-}
-function createSsrStreamResponse(router, response) {
-	const body = response.body;
-	if (!body) throw new Error("Invariant failed: SSR stream response requires a body");
-	return {
-		response,
-		serverSsrCleanup: "stream",
-		dispose(reason) {
-			router.serverSsr?.cleanup();
-			body.cancel(reason).catch(() => {});
-		}
-	};
-}
-function bindSsrResponseToRequest(router, result, signal) {
-	const ssrResponse = normalizeSsrResponse(result);
-	if (ssrResponse.serverSsrCleanup !== "stream") {
-		if (signal.aborted) disposeSsrResponse(result, signal.reason);
-		return ssrResponse;
-	}
-	const abort = () => {
-		disposeSsrResponse(ssrResponse, signal.reason);
-	};
-	if (signal.aborted) {
-		abort();
-		return ssrResponse;
-	}
-	const serverSsr = router?.serverSsr;
-	if (serverSsr?.hydrationScripts.requestSignal === signal) {
-		serverSsr.onCleanup(() => {
-			if (signal.aborted) abort();
-		});
-		return ssrResponse;
-	}
-	signal.addEventListener("abort", abort, { once: true });
-	if (!serverSsr) return ssrResponse;
-	serverSsr.onCleanup(() => {
-		signal.removeEventListener("abort", abort);
-	});
-	return ssrResponse;
-}
-function stripSsrResponseBody(result, reason) {
-	const ssrResponse = normalizeSsrResponse(result);
-	disposeSsrResponse(ssrResponse, reason);
-	return {
-		response: new Response(null, ssrResponse.response),
-		serverSsrCleanup: "none"
-	};
-}
-function defineHandlerCallback(handler) {
-	return handler;
-}
-// node_modules/@tanstack/router-core/dist/esm/ssr/transformStreamWithRouter.js
-var DEFAULT_SERIALIZATION_TIMEOUT_MS = 6e4;
-var MIN_APPLICATION_STRING_CHUNK_BYTES = 256;
-var MAX_APPLICATION_STRING_CHUNK_BYTES = 65536;
-var ApplicationPhase = {
-	BeforeBoundary: 0,
-	Merge: 1,
-	HeldClose: 2,
-	PassThrough: 3
-};
-function releaseReader(reader) {
-	try {
-		reader.releaseLock();
-	} catch {}
-}
-function cancelReader(reader, reason) {
-	const cancelled = reader.cancel(reason).catch(() => {});
-	releaseReader(reader);
-	return cancelled;
-}
-function finalizeSsrStream(kind, reason, controller, reader, serverSsr, onAbort) {
-	try {
-		if (kind === "complete") controller.close();
-		else if (kind === "failure") controller.error(reason);
-	} catch {}
-	const aborted = kind !== "complete";
-	if (aborted) try {
-		onAbort?.(reason);
-	} catch {}
-	const readerDone = aborted ? cancelReader(reader, reason) : releaseReader(reader);
-	serverSsr.cleanup();
-	return readerDone;
-}
-function getLifetimeMs(opts) {
-	return opts?.lifetimeMs ?? (opts?.timeoutMs ?? DEFAULT_SERIALIZATION_TIMEOUT_MS) * 2;
-}
-function createCleanupAbortError() {
-	const error = /* @__PURE__ */ new Error("SSR stream transform aborted by router SSR cleanup");
-	error.name = "AbortError";
-	return error;
-}
-function listenForAbort(signal, onAbort) {
-	if (!signal) return;
-	const listener = () => onAbort(signal.reason);
-	signal.addEventListener("abort", listener, { once: true });
-	return () => signal.removeEventListener("abort", listener);
-}
-/**
-* Create a timer that does not keep the Node.js process alive when this
-* last-resort stream backstop is the only remaining work.
-*
-* Node's global `setTimeout()` returns a `Timeout` object with `unref()`.
-* Web-standard runtimes return a numeric timer ID instead. Cloudflare Workers
-* retain that Web behavior for global timers even when `nodejs_compat` is
-* enabled. Accessing an optional property on a numeric ID is safe, so timer
-* creation can normalize the Node-only capability without allocating a
-* wrapper object. The native handle is returned unchanged for `clearTimeout`.
-*/
-function setUnrefTimeout(callback, timeoutMs) {
-	const handle = setTimeout(callback, timeoutMs);
-	handle.unref?.();
-	return handle;
-}
-/**
-* Arm the shared teardown triggers of a transform stream: the lifetime
-* backstop timer, the request-abort listener, and the external-cleanup
-* listener. Returns a disarm function that `terminate()` calls exactly once;
-* teardown ordering must stay identical between the fast and merge paths.
-*/
-function armStreamLifecycle(serverSsr, opts, isTerminal, terminate) {
-	const signal = opts?.signal;
-	let lifetimeTimeoutHandle;
-	let stopAbortListener;
-	const disarm = () => {
-		stopAbortListener?.();
-		stopAbortListener = void 0;
-		if (signal && serverSsr.hydrationScripts.requestSignal === signal) serverSsr.hydrationScripts.requestSignal = void 0;
-		if (lifetimeTimeoutHandle !== void 0) {
-			clearTimeout(lifetimeTimeoutHandle);
-			lifetimeTimeoutHandle = void 0;
-		}
-	};
-	const lifetimeMs = getLifetimeMs(opts);
-	lifetimeTimeoutHandle = setUnrefTimeout(() => {
-		if (isTerminal()) return;
-		const error = /* @__PURE__ */ new Error("Stream lifetime exceeded");
-		console.warn(`SSR stream transform exceeded maximum lifetime (${lifetimeMs}ms), forcing cleanup`);
-		terminate("failure", error);
-	}, lifetimeMs);
-	stopAbortListener = listenForAbort(signal, (reason) => {
-		terminate("failure", reason);
-	});
-	if (signal) serverSsr.hydrationScripts.requestSignal = signal;
-	serverSsr.onCleanup(() => {
-		if (!isTerminal()) terminate("failure", createCleanupAbortError());
-	});
-	return disarm;
-}
-function cleanupFailedStreamCreation(serverSsr, onAbort, error) {
-	try {
-		onAbort?.(error);
-	} catch {}
-	serverSsr.cleanup();
-}
-function encodeStringSource(value, offset) {
-	const remaining = value.length - offset;
-	const capacity = Math.min(MAX_APPLICATION_STRING_CHUNK_BYTES, Math.max(MIN_APPLICATION_STRING_CHUNK_BYTES, Math.min(value.length, remaining * 3)));
-	const output = new Uint8Array(capacity);
-	const { read, written } = encodeIntoBoundedChunk(value, offset, output);
-	return {
-		bytes: written === output.length ? output : output.subarray(0, written),
-		read
-	};
-}
-function transformReadableStreamWithRouter(router, appStream, opts) {
-	const serverSsr = router.serverSsr;
-	if (!serverSsr) throw new Error("Invariant failed: router.serverSsr is required");
-	const hydrationScripts = serverSsr.hydrationScripts;
-	let reader;
-	try {
-		reader = appStream.getReader();
-	} catch (error) {
-		cleanupFailedStreamCreation(serverSsr, opts?.onAbort, error);
-		throw error;
-	}
-	try {
-		opts?.signal?.throwIfAborted();
-		if (hydrationScripts.reserveFastPath()) return makeMergeStream(serverSsr, reader, void 0, opts);
-		const hydrationOutput = hydrationScripts.claimOutput();
-		if (hydrationOutput.state === HydrationScriptOutputState.Failed) throw hydrationOutput.error;
-		return makeMergeStream(serverSsr, reader, hydrationOutput, opts);
-	} catch (error) {
-		cancelReader(reader, error);
-		cleanupFailedStreamCreation(serverSsr, opts?.onAbort, error);
-		throw error;
-	}
-}
-function makeMergeStream(serverSsr, reader, hydrationOutput, opts) {
-	const hydrationScripts = serverSsr.hydrationScripts;
-	let controller;
-	let terminal = false;
-	let appDone = false;
-	let applicationPhase = hydrationOutput ? ApplicationPhase.BeforeBoundary : ApplicationPhase.PassThrough;
-	let insertionBoundary = false;
-	let stopHydrationOutputListener;
-	let appReadPending = false;
-	let settledAppRead;
-	let appBytes;
-	let appOffset = 0;
-	let documentCloseIndex;
-	let appString;
-	let appStringOffset = 0;
-	const useScriptCloseSafePoints = opts?.rendererSafePoint === "script-close";
-	const useRecordEndSafePoints = opts?.rendererSafePoint === "record-end";
-	let barrierMatcher;
-	let safePointMatcher;
-	let closeCarry;
-	let wakeResolve;
-	let disarmLifecycle = () => {};
-	function waitForWake() {
-		return new Promise((resolve) => {
-			wakeResolve = resolve;
-		});
-	}
-	function wakePump() {
-		const resolve = wakeResolve;
-		wakeResolve = void 0;
-		resolve?.();
-	}
-	function enqueueAppBytes(value) {
-		if (value.length === 0) return false;
-		controller.enqueue(value);
-		return true;
-	}
-	function finishAppChunk() {
-		appBytes = void 0;
-		documentCloseIndex = void 0;
-		if (appString === void 0 && useRecordEndSafePoints && closeCarry === void 0) insertionBoundary = true;
-	}
-	function emitAppRange(end, safePoint, finishCurrentChunk = end === appBytes.length) {
-		const value = appBytes;
-		const output = appOffset === 0 && end === value.length ? value : value.subarray(appOffset, end);
-		appOffset = end;
-		if (safePoint) insertionBoundary = true;
-		if (finishCurrentChunk) finishAppChunk();
-		return enqueueAppBytes(output);
-	}
-	function loadNextAppStringChunk() {
-		const value = appString;
-		const encoded = encodeStringSource(value, appStringOffset);
-		appStringOffset += encoded.read;
-		appBytes = encoded.bytes;
-		appOffset = 0;
-		if (appStringOffset === value.length) appString = void 0;
-	}
-	function processUntilBarrier() {
-		const value = appBytes;
-		if (!hydrationScripts.isInitialTaken()) return emitAppRange(value.length, false);
-		const matchEnd = advanceByteMatcher(barrierMatcher ??= {
-			pattern: HYDRATION_SCRIPT_BOUNDARY_BYTES,
-			anchorIndex: HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
-			matched: 0
-		}, value, appOffset);
-		if (matchEnd === void 0) return emitAppRange(value.length, false);
-		applicationPhase = ApplicationPhase.Merge;
-		hydrationScripts.liftBarrier();
-		return emitAppRange(matchEnd, true);
-	}
-	function enterHeldClose(consumed, prefix) {
-		appOffset = consumed;
-		applicationPhase = ApplicationPhase.HeldClose;
-		if (safePointMatcher) safePointMatcher.matched = 0;
-		insertionBoundary = true;
-		if (appOffset === appBytes.length) finishAppChunk();
-		return prefix ? enqueueAppBytes(prefix) : false;
-	}
-	function holdDocumentClose(matchStart) {
-		const value = appBytes;
-		return enterHeldClose(matchStart + DOCUMENT_CLOSE_BYTES.length, matchStart === appOffset ? void 0 : value.subarray(appOffset, matchStart));
-	}
-	function processUntilSafePoint(endIndex) {
-		const matchEnd = findSafePointEnd(appBytes, appOffset, endIndex);
-		if (matchEnd === void 0) return false;
-		return emitAppRange(matchEnd, true);
-	}
-	function findSafePointEnd(value, startIndex, endIndex) {
-		const hydrationState = hydrationOutput.state;
-		if (endIndex === startIndex || hydrationState === HydrationScriptOutputState.Done) return;
-		const scanValue = endIndex === value.length ? value : value.subarray(0, endIndex);
-		const matcher = safePointMatcher ??= {
-			pattern: SCRIPT_CLOSE_BYTES,
-			anchorIndex: SCRIPT_CLOSE_ANCHOR_INDEX,
-			matched: 0
-		};
-		const waiting = hydrationState === HydrationScriptOutputState.Waiting;
-		const matchEnd = advanceByteMatcher(matcher, scanValue, startIndex, waiting);
-		if (matchEnd === void 0) return;
-		if (waiting) matcher.matched = 0;
-		return matchEnd;
-	}
-	function processCloseCarry() {
-		const value = appBytes;
-		const carry = closeCarry;
-		const headLength = Math.min(value.length - appOffset, DOCUMENT_CLOSE_BYTES.length);
-		const combined = new Uint8Array(carry.length + headLength);
-		combined.set(carry);
-		combined.set(value.subarray(appOffset, appOffset + headLength), carry.length);
-		const matchStart = findExactBytes(combined, DOCUMENT_CLOSE_BYTES, 0, DOCUMENT_CLOSE_ANCHOR_INDEX);
-		const partial = matchStart < 0 ? getExactBytesPrefixAtEnd(combined, DOCUMENT_CLOSE_BYTES) : void 0;
-		const safeEnd = matchStart >= 0 ? matchStart : partial ?? combined.length;
-		if (useScriptCloseSafePoints) {
-			const safePointEnd = findSafePointEnd(combined, 0, safeEnd);
-			if (safePointEnd !== void 0) {
-				appOffset += safePointEnd - carry.length;
-				closeCarry = void 0;
-				insertionBoundary = true;
-				if (appOffset === value.length) finishAppChunk();
-				return enqueueAppBytes(combined.subarray(0, safePointEnd));
-			}
-		}
-		if (matchStart >= 0) {
-			closeCarry = void 0;
-			return enterHeldClose(appOffset + matchStart + DOCUMENT_CLOSE_BYTES.length - carry.length, matchStart === 0 ? void 0 : combined.subarray(0, matchStart));
-		}
-		closeCarry = partial === void 0 ? void 0 : combined.slice(partial);
-		appOffset += headLength;
-		return enqueueAppBytes(safeEnd === combined.length ? combined : combined.subarray(0, safeEnd));
-	}
-	function processUntilDocumentClose() {
-		const value = appBytes;
-		if (closeCarry) {
-			if (processCloseCarry()) return true;
-			if (applicationPhase === ApplicationPhase.HeldClose) return false;
-			if (appOffset >= value.length) {
-				finishAppChunk();
-				return false;
-			}
-		}
-		const matchStart = documentCloseIndex ??= findExactBytes(value, DOCUMENT_CLOSE_BYTES, appOffset, DOCUMENT_CLOSE_ANCHOR_INDEX);
-		if (matchStart >= 0) {
-			if (useScriptCloseSafePoints && processUntilSafePoint(matchStart)) return true;
-			return holdDocumentClose(matchStart);
-		}
-		const partial = getExactBytesPrefixAtEnd(value, DOCUMENT_CLOSE_BYTES, appOffset);
-		const safeEnd = partial ?? value.length;
-		if (useScriptCloseSafePoints && processUntilSafePoint(safeEnd)) return true;
-		closeCarry = partial === void 0 ? void 0 : value.slice(partial);
-		return emitAppRange(safeEnd, false, true);
-	}
-	function processAppChunk() {
-		if (appOffset >= appBytes.length) {
-			finishAppChunk();
-			return false;
-		}
-		insertionBoundary = false;
-		if (applicationPhase === ApplicationPhase.BeforeBoundary) return processUntilBarrier();
-		if (applicationPhase === ApplicationPhase.Merge) return processUntilDocumentClose();
-		const value = appBytes;
-		if (useScriptCloseSafePoints && processUntilSafePoint(value.length)) return true;
-		return emitAppRange(value.length, false);
-	}
-	function terminate(kind, reason) {
-		if (terminal) return;
-		terminal = true;
-		stopHydrationOutputListener?.();
-		stopHydrationOutputListener = void 0;
-		disarmLifecycle();
-		settledAppRead = void 0;
-		appBytes = void 0;
-		documentCloseIndex = void 0;
-		appString = void 0;
-		closeCarry = void 0;
-		wakePump();
-		return finalizeSsrStream(kind, reason, controller, reader, serverSsr, opts?.onAbort);
-	}
-	function startAppRead() {
-		if (appReadPending || settledAppRead || terminal) return;
-		appReadPending = true;
-		reader.read().then((result) => {
-			appReadPending = false;
-			if (!terminal) {
-				if (result.done) acceptAppRead(result);
-				else settledAppRead = result;
-				wakePump();
-			}
-		}, (error) => {
-			appReadPending = false;
-			if (!terminal) handlePumpError(error);
-		});
-	}
-	function acceptAppRead(result) {
-		if (result.done) {
-			appDone = true;
-			insertionBoundary = closeCarry === void 0;
-			hydrationScripts.startSerializationTimeout(opts?.timeoutMs ?? DEFAULT_SERIALIZATION_TIMEOUT_MS);
-			serverSsr.setRenderFinished();
-			return;
-		}
-		const value = result.value;
-		if (typeof value === "string") {
-			if (value.length === 0) return;
-			appString = value;
-			appStringOffset = 0;
-			insertionBoundary = false;
-			loadNextAppStringChunk();
-			return;
-		}
-		if (value.byteLength === 0) return;
-		appBytes = value;
-		appOffset = 0;
-		insertionBoundary = false;
-	}
-	async function loadNextAppChunk() {
-		if (appString !== void 0) {
-			loadNextAppStringChunk();
-			return;
-		}
-		if (settledAppRead) {
-			const settled = settledAppRead;
-			settledAppRead = void 0;
-			acceptAppRead(settled);
-			return;
-		}
-		if (!(applicationPhase !== ApplicationPhase.BeforeBoundary && insertionBoundary && hydrationOutput.state !== HydrationScriptOutputState.Done) && !appReadPending) {
-			const result = await reader.read();
-			if (terminal) return;
-			acceptAppRead(result);
-			return;
-		}
-		const wake = waitForWake();
-		startAppRead();
-		await wake;
-	}
-	async function pumpPassThrough() {
-		try {
-			for (;;) {
-				if (appBytes) {
-					const remainder = appOffset === 0 ? appBytes : appBytes.subarray(appOffset);
-					appBytes = void 0;
-					if (enqueueAppBytes(remainder)) return;
-					continue;
-				}
-				if (appString !== void 0) {
-					loadNextAppStringChunk();
-					continue;
-				}
-				if (appDone) {
-					terminate("complete");
-					return;
-				}
-				if (appReadPending) {
-					await waitForWake();
-					continue;
-				}
-				let result = settledAppRead;
-				if (result) settledAppRead = void 0;
-				else {
-					result = await reader.read();
-					if (terminal) return;
-				}
-				if (result.done || typeof result.value === "string") {
-					acceptAppRead(result);
-					continue;
-				}
-				if (result.value.byteLength > 0) {
-					controller.enqueue(result.value);
-					return;
-				}
-			}
-		} catch (error) {
-			handlePumpError(error);
-		}
-	}
-	async function pump() {
-		const output = hydrationOutput;
-		while (!terminal) {
-			const hydrationState = output.state;
-			if (hydrationState === HydrationScriptOutputState.Active) {
-				controller.enqueue(output.pullChunk());
-				return;
-			}
-			if (applicationPhase !== ApplicationPhase.BeforeBoundary && insertionBoundary && hydrationState === HydrationScriptOutputState.Ready) {
-				if (!appDone && !appBytes && appString === void 0) startAppRead();
-				controller.enqueue(output.pullChunk());
-				return;
-			}
-			if (applicationPhase === ApplicationPhase.Merge && hydrationState === HydrationScriptOutputState.Done && closeCarry === void 0 && hydrationScripts.reserveFastPath(output)) {
-				applicationPhase = ApplicationPhase.PassThrough;
-				stopHydrationOutputListener?.();
-				stopHydrationOutputListener = void 0;
-				return pumpPassThrough();
-			}
-			if (appBytes) {
-				if (processAppChunk()) return;
-				continue;
-			}
-			if (appDone) {
-				if (applicationPhase === ApplicationPhase.BeforeBoundary) {
-					hydrationScripts.skipInitialTake();
-					applicationPhase = ApplicationPhase.Merge;
-					insertionBoundary = true;
-					continue;
-				}
-				if (closeCarry) {
-					const carry = closeCarry;
-					closeCarry = void 0;
-					insertionBoundary = true;
-					if (enqueueAppBytes(carry)) return;
-					continue;
-				}
-				if (hydrationState === HydrationScriptOutputState.Waiting) {
-					await waitForWake();
-					continue;
-				}
-				if (applicationPhase === ApplicationPhase.HeldClose) {
-					controller.enqueue(DOCUMENT_CLOSE_BYTES.slice());
-					terminate("complete");
-					return;
-				}
-				terminate("complete");
-				return;
-			}
-			await loadNextAppChunk();
-		}
-	}
-	function handlePumpError(error) {
-		if (terminal) return;
-		console.error("Error processing appStream:", error);
-		terminate("failure", error);
-	}
-	const stream = new ReadableStream({
-		start(c) {
-			controller = c;
-		},
-		pull() {
-			return applicationPhase === ApplicationPhase.PassThrough ? pumpPassThrough() : pump().catch(handlePumpError);
-		},
-		cancel(reason) {
-			return terminate("cancel", reason);
-		}
-	});
-	if (hydrationOutput) stopHydrationOutputListener = hydrationOutput.subscribe(() => {
-		if (hydrationOutput.state === HydrationScriptOutputState.Failed) {
-			terminate("failure", hydrationOutput.error);
-			return;
-		}
-		wakePump();
-	});
-	disarmLifecycle = armStreamLifecycle(serverSsr, opts, () => terminal, terminate);
-	return stream;
 }
 // node_modules/react-dom/cjs/react-dom.production.js
 /**
@@ -16386,4 +16390,4 @@ var renderRouterToStream = async ({ request, router, responseHeaders, children }
 		throw error;
 	}
 };
-export { SerovalPluginValidationError as $, REFERENCES_KEY as A, getStylesheetHref as At, SYM_ASYNC_ITERATOR as B, isPromise as Bt, CONSTANT_STRING as C, resolvePlugins as Ct, INV_SYMBOL_REF as D, createInlineCssPlaceholderAsset as Dt, ERROR_CONSTRUCTOR_STRING as E, streamToAsyncIterable as Et, SERIALIZED_PROMISE_FAILURE as F, dehydrateSsrMatchId as Ft, SerovalConflictedNodeIdError as G, SYM_ITERATOR as H, isRedirect as Ht, SERIALIZED_PROMISE_SUCCESS as I, createSieveCache as It, SerovalError as J, SerovalDepthLimitError as K, SERIALIZED_STREAM_CONSTRUCTOR as L, invariant as Lt, SERIALIZED_ASYNC_ITERATOR_CONSTRUCTOR as M, resolveManifestCssLink as Mt, SERIALIZED_ITERATOR_CONSTRUCTOR as N, waitForReason as Nt, OpaqueReference as O, createInlineCssStyleAsset as Ot, SERIALIZED_PROMISE_CONSTRUCTOR as P, _getRenderedMatches as Pt, SerovalParserError as Q, SYMBOL_REF as R, decodePath as Rt, BIG_INT_TYPED_ARRAY_CONSTRUCTOR_STRING as S, isWellKnownSymbol as St, ERROR_CONSTRUCTOR as T, serializeString as Tt, SYM_TO_STRING_TAG as U, isNotFound as Ut, SYM_IS_CONCAT_SPREADABLE as V, rootRouteId as Vt, SerovalBase64LimitError as W, require_react as Wt, SerovalMissingInstanceError as X, SerovalMalformedNodeError as Y, SerovalMissingPluginError as Z, createRootRoute as _, getReferenceID as _t, isSsrResponse as a, TEMPORAL_TYPE_NAME as at, ARRAY_BUFFER_CONSTRUCTOR as b, isSequence as bt, createHydrationScripts as c, createPlugin as ct, HeadContent as d, createStream as dt, SerovalSerializationError as et, RouterProvider as f, deserializeString as ft, createFileRoute as g, getReference as gt, lazyRouteComponent as h, getProdMessage as ht, disposeSsrResponse as i, Stream as it, SERIALIZED_ARRAY_BUFFER_CONSTRUCTOR as j, resolveManifestAssetLink as jt, PROMISE_CONSTRUCTOR as k, getScriptPreloadAttrs as kt, GLOBAL_TSR as l, createSequence as lt, Outlet as m, getPlainObjectPlugins as mt, bindSsrResponseToRequest as n, SerovalUnsupportedNodeError as nt, normalizeSsrResponse as o, TYPED_ARRAY_CONSTRUCTOR as ot, createRouter as p, getBigIntTypedArrayTag as pt, SerovalDeserializationError as q, defineHandlerCallback as r, SerovalUnsupportedTypeError as rt, stripSsrResponseBody as s, TYPED_ARRAY_CONSTRUCTOR_STRING as st, renderRouterToStream as t, SerovalStreamOutputError as tt, Scripts as u, createSequenceFromIterable as ut, useRouter as v, getTypedArrayTag as vt, CONSTANT_VAL as w, sequenceToIterator as wt, BIG_INT_TYPED_ARRAY_CONSTRUCTOR as x, isStream as xt, require_jsx_runtime as y, isLiveStream as yt, SYMBOL_STRING as z, isDangerousProtocol as zt };
+export { SerovalMissingPluginError as $, OpaqueReference as A, createInlineCssStyleAsset as At, SYMBOL_REF as B, waitForReason as Bt, BIG_INT_TYPED_ARRAY_CONSTRUCTOR as C, isStream as Ct, ERROR_CONSTRUCTOR as D, serializeString as Dt, CONSTANT_VAL as E, sequenceToIterator as Et, SERIALIZED_ITERATOR_CONSTRUCTOR as F, createSieveCache as Ft, SYM_TO_STRING_TAG as G, parseRedirect as Gt, SYM_ASYNC_ITERATOR as H, dehydrateSsrMatchId as Ht, SERIALIZED_PROMISE_CONSTRUCTOR as I, invariant as It, SerovalDepthLimitError as J, SerovalBase64LimitError as K, isNotFound as Kt, SERIALIZED_PROMISE_FAILURE as L, decodePath as Lt, REFERENCES_KEY as M, getStylesheetHref as Mt, SERIALIZED_ARRAY_BUFFER_CONSTRUCTOR as N, resolveManifestAssetLink as Nt, ERROR_CONSTRUCTOR_STRING as O, streamToAsyncIterable as Ot, SERIALIZED_ASYNC_ITERATOR_CONSTRUCTOR as P, resolveManifestCssLink as Pt, SerovalMissingInstanceError as Q, SERIALIZED_PROMISE_SUCCESS as R, isDangerousProtocol as Rt, ARRAY_BUFFER_CONSTRUCTOR as S, isSequence as St, CONSTANT_STRING as T, resolvePlugins as Tt, SYM_IS_CONCAT_SPREADABLE as U, rootRouteId as Ut, SYMBOL_STRING as V, _getRenderedMatches as Vt, SYM_ITERATOR as W, isRedirect as Wt, SerovalError as X, SerovalDeserializationError as Y, SerovalMalformedNodeError as Z, isSsrResponse as _, getProdMessage as _t, createRouter as a, SerovalUnsupportedTypeError as at, createHydrationScripts as b, getTypedArrayTag as bt, createFileRoute as c, TYPED_ARRAY_CONSTRUCTOR as ct, useNavigate as d, createSequence as dt, SerovalParserError as et, useRouter as f, createSequenceFromIterable as ft, disposeSsrResponse as g, getPlainObjectPlugins as gt, defineHandlerCallback as h, getBigIntTypedArrayTag as ht, RouterProvider as i, SerovalUnsupportedNodeError as it, PROMISE_CONSTRUCTOR as j, getScriptPreloadAttrs as jt, INV_SYMBOL_REF as k, createInlineCssPlaceholderAsset as kt, createRootRoute as l, TYPED_ARRAY_CONSTRUCTOR_STRING as lt, bindSsrResponseToRequest as m, deserializeString as mt, Scripts as n, SerovalSerializationError as nt, Outlet as o, Stream as ot, require_jsx_runtime as p, createStream as pt, SerovalConflictedNodeIdError as q, require_react as qt, HeadContent as r, SerovalStreamOutputError as rt, lazyRouteComponent as s, TEMPORAL_TYPE_NAME as st, renderRouterToStream as t, SerovalPluginValidationError as tt, Link as u, createPlugin as ut, normalizeSsrResponse as v, getReference as vt, BIG_INT_TYPED_ARRAY_CONSTRUCTOR_STRING as w, isWellKnownSymbol as wt, GLOBAL_TSR as x, isLiveStream as xt, stripSsrResponseBody as y, getReferenceID as yt, SERIALIZED_STREAM_CONSTRUCTOR as z, isPromise as zt };

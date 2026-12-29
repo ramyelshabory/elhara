@@ -9,16 +9,16 @@ export type Rider = {
 };
 
 export const RIDERS: Rider[] = [
-  { name: "أم علي", dest: "القهوة", color: 0xe07a32, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
-  { name: "حمادة", dest: "البقالة", color: 0x2f6b3a, perk: "hurry", ask: "قبل نص الوقت والأجرة دبل" },
-  { name: "نورا", dest: "الصيدلية", color: 0xc23b5a, perk: "drift", ask: "كل انجراف بخمسة جنيه" },
-  { name: "الحاج سيد", dest: "الجامع", color: 0x1d4e89, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
-  { name: "سلمى", dest: "المدرسة", color: 0xf2c14e, perk: "none", ask: "على المدرسة بسرعة" },
-  { name: "عبده", dest: "الورشة", color: 0x6b3f8c, perk: "none", ask: "وديني الورشة" },
-  { name: "محمود", dest: "البيت", color: 0x3d348b, perk: "hurry", ask: "على البيت بسرعة" },
-  { name: "فاطمة", dest: "السوق", color: 0xc45512, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
-  { name: "كريم", dest: "السنترال", color: 0x1f6b6b, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
-  { name: "دينا", dest: "العيادة", color: 0xe4378b, perk: "drift", ask: "كل انجراف بخمسة جنيه" },
+  { name: "أم علي", dest: "القهوة", color: 0xe07a32, perk: "clean", ask: "من غير خبطات وهديك بقشيش" },
+  { name: "حمادة", dest: "البقالة", color: 0x2f6b3a, perk: "hurry", ask: "لو وصلت قبل نص الوقت الأجرة دبل" },
+  { name: "نورا", dest: "الصيدلية", color: 0xc23b5a, perk: "drift", ask: "كل انجراف بخمسة جنيه يا معلم" },
+  { name: "الحاج سيد", dest: "الجامع", color: 0x1d4e89, perk: "quiet", ask: "من غير زمارة وهديك بقشيش" },
+  { name: "سلمى", dest: "المدرسة", color: 0xf2c14e, perk: "none", ask: "على المدرسة بسرعة يا حبوب" },
+  { name: "عبده", dest: "الورشة", color: 0x6b3f8c, perk: "none", ask: "وديني الورشة يا معلم" },
+  { name: "محمود", dest: "البيت", color: 0x3d348b, perk: "hurry", ask: "على البيت بسرعة يا ياسطي" },
+  { name: "فاطمة", dest: "السوق", color: 0xc45512, perk: "clean", ask: "من غير خبطات وهديك بقشيش" },
+  { name: "كريم", dest: "السنترال", color: 0x1f6b6b, perk: "quiet", ask: "من غير زمارة وهديك بقشيش" },
+  { name: "دينا", dest: "العيادة", color: 0xe4378b, perk: "drift", ask: "كل انجراف بخمسة جنيه يا حبوب" },
 ];
 
 export const TIERS = [
@@ -37,6 +37,8 @@ export type Offer = Rider & {
 
 export const SHIFT_START = 120;
 export const SHIFT_MAX = 300;
+export const SHIFT_FARES = 10;
+export const HUNGER_AFTER = 70;
 export const FAST_BONUS = 8;
 
 export function shuffle<T>(list: readonly T[], seed: number) {
@@ -162,6 +164,10 @@ export function farthestIndex(distances: number[]) {
     }
   });
   return index;
+}
+
+export function mealPrice(kind: "foul" | "liver") {
+  return kind === "liver" ? 10 : 6;
 }
 
 export function perkMark(perk: Perk) {

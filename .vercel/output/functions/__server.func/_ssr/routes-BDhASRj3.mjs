@@ -1,10 +1,272 @@
-import { r as __toESM } from "../_runtime.mjs";
-import { Wt as require_react, y as require_jsx_runtime } from "../_libs/@tanstack/react-router+[...].mjs";
+import { o as __toESM } from "../_runtime.mjs";
+import { p as require_jsx_runtime, qt as require_react, u as Link } from "../_libs/@tanstack/react-router+[...].mjs";
+import { i as signOut, t as authClient } from "./client-LM-FwMph.mjs";
+import { a as hasGateSessionMarker } from "./server-ckEq3wnU.mjs";
 import { A as RingGeometry, C as MeshStandardMaterial, D as PlaneGeometry, E as PerspectiveCamera, F as SpriteMaterial, I as TorusGeometry, L as Vector3, M as Scene, N as SphereGeometry, O as PointLight, P as Sprite, R as WebGLRenderer, S as MeshPhysicalMaterial, T as PMREMGenerator, _ as HemisphereLight, a as BoxGeometry, b as Mesh, c as CanvasTexture, d as Color, f as ConeGeometry, g as Group, h as Fog, i as Box3, j as SRGBColorSpace, k as RepeatWrapping, l as CapsuleGeometry, m as DirectionalLight, n as mergeGeometries, o as BufferAttribute, p as CylinderGeometry, r as AmbientLight, s as BufferGeometry, t as GLTFLoader, u as CircleGeometry, v as InstancedMesh, w as Object3D, x as MeshBasicMaterial, y as MathUtils } from "../_libs/three.mjs";
-import { n as previewPathPrefix } from "./router-C70r-Bm7.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/routes-B1KgY76z.js
+import { a as cleanLinePack, c as hurryLine, d as riderVoice, f as swerveLine, i as boardLine, l as linesFor, m as tripShouldNag, n as applyLinePack, o as driftLine, p as tripIsLate, r as authMiddleware, s as dropLine, t as LINE_BOOK, u as pickupIsLate } from "./rider-lines-CUf0Z0Br.mjs";
+import { a as getServerFnById, i as TSS_SERVER_FUNCTION, r as createServerFn } from "./ssr.mjs";
+import { n as previewPathPrefix } from "./router-CPnn_CGl.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/routes-BDhASRj3.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
+/**
+* Current user + loading state. Same behavior in live preview and when deployed:
+*   - Auth enabled -> the real signed-in user; `user` is `null` while
+*                            the session resolves (`isPending: true`) and when
+*                            signed out (`isPending: false`). Session comes from
+*                            Better Auth `useSession()` → `/api/auth/get-session`
+*                            (cookie when deployed; bearer in live preview).
+*   - Auth disabled (`VITE_AUTH_ENABLED=false`) -> `DEV_USER`, never pending.
+*
+* Protect a route by waiting out `isPending` before acting on `user` —
+* redirecting on `user: null` alone bounces signed-in visitors to sign-in on
+* every hard reload:
+*
+*   import { RedirectToSignIn } from "@/lib/auth/gates";
+*   const { user, isPending } = useCurrentUserState();
+*   if (isPending) return null;              // still resolving — don't redirect yet
+*   if (!user) return <RedirectToSignIn />;  // definitely signed out
+*
+* `authEnabled` is a module-level constant fixed at load, so the guarded hook
+* call keeps a stable hook order across every render of a given component.
+*/
+function useCurrentUserState() {
+	return useSessionUserState();
+}
+function useSessionUserState() {
+	const { data, isPending } = authClient.useSession();
+	const id = data?.user.id;
+	const displayName = data?.user.name ?? null;
+	const primaryEmail = data?.user.email ?? null;
+	const profileImageUrl = data?.user.image ?? null;
+	const user = (0, import_react.useMemo)(() => id ? {
+		id,
+		displayName,
+		primaryEmail,
+		profileImageUrl,
+		isDevFallback: false
+	} : null, [
+		id,
+		displayName,
+		primaryEmail,
+		profileImageUrl
+	]);
+	return (0, import_react.useMemo)(() => ({
+		user,
+		isPending
+	}), [user, isPending]);
+}
+/**
+* Convenience view of `useCurrentUserState().user` for display (e.g.
+* `user?.displayName ?? "Guest"`). NOTE: `null` means *loading OR signed out* —
+* for redirects/guards use `useCurrentUserState()` and check `isPending`.
+*/
+function useCurrentUser() {
+	return useCurrentUserState().user;
+}
+var subscribeToNothing = () => () => {};
+var noGateSessionOnServer = () => false;
+/**
+* Minimal signed-in identity chip + sign-out. Restyle freely (see the
+* `design-ui` skill). Sign-out is only shown when auth is enabled (the
+* disabled-auth dev user has nothing to sign out of) and the session is not
+* gate-materialized — behind the gate the next request signs the viewer
+* straight back in, so a sign-out control there is a broken loop.
+*/
+function UserButton() {
+	const user = useCurrentUser();
+	const [signingOut, setSigningOut] = (0, import_react.useState)(false);
+	const gateSession = (0, import_react.useSyncExternalStore)(subscribeToNothing, hasGateSessionMarker, noGateSessionOnServer);
+	if (!user) return null;
+	const label = user.displayName ?? user.primaryEmail ?? "Account";
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "flex items-center gap-2",
+		children: [
+			user.profileImageUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+				src: user.profileImageUrl,
+				alt: "",
+				className: "h-8 w-8 rounded-full object-cover"
+			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+				className: "grid h-8 w-8 place-items-center rounded-full bg-black/10 text-sm font-medium dark:bg-white/20",
+				children: label.charAt(0).toUpperCase()
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+				className: "text-sm font-medium",
+				children: label
+			}),
+			!gateSession && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+				type: "button",
+				disabled: signingOut,
+				onClick: () => {
+					setSigningOut(true);
+					signOut().catch(() => setSigningOut(false));
+				},
+				className: "cursor-pointer text-sm underline-offset-4 opacity-70 hover:underline disabled:cursor-wait disabled:no-underline",
+				children: signingOut ? "Signing out…" : "Sign out"
+			})
+		]
+	});
+}
+var createSsrRpc = (functionId) => {
+	const url = "/_serverFn/" + functionId;
+	const serverFnMeta = { id: functionId };
+	const fn = async (...args) => {
+		return (await getServerFnById(functionId, { origin: "server" }))(...args);
+	};
+	return Object.assign(fn, {
+		url,
+		serverFnMeta,
+		[TSS_SERVER_FUNCTION]: true
+	});
+};
+var loadRiderLines = createServerFn({ method: "GET" }).middleware([authMiddleware]).handler(createSsrRpc("77923dc0e96a5a1f83c78b18f7993f339df693f1556754ef1a559d3cfbf99ae4"));
+var saveRiderLines = createServerFn({ method: "POST" }).middleware([authMiddleware]).validator((input) => cleanLinePack(input)).handler(createSsrRpc("b1ea9eec41f7eac6b7e17c45adb2775e56af4a2934a66ab3f72dad490274af7e"));
+var VOICE_LABEL = {
+	man: "راجل",
+	woman: "ست",
+	crate: "بضاعة"
+};
+var GROUPS = [
+	{
+		title: "وهو بيركب",
+		test: (id) => id.startsWith("board-")
+	},
+	{
+		title: "مستعجل في السكة",
+		test: (id) => id.startsWith("hurry-")
+	},
+	{
+		title: "وهو بينزل",
+		test: (id) => id.startsWith("drop-")
+	},
+	{
+		title: "السواق بيعمل انجراف",
+		test: (id) => id.startsWith("drift-")
+	},
+	{
+		title: "السواق بيغيّر الاتجاه بسرعة",
+		test: (id) => id.startsWith("swerve-")
+	}
+];
+function LineDesk({ onPack }) {
+	const { user, isPending } = useCurrentUserState();
+	const [open, setOpen] = (0, import_react.useState)(false);
+	const [draft, setDraft] = (0, import_react.useState)({});
+	const [note, setNote] = (0, import_react.useState)("");
+	const [busy, setBusy] = (0, import_react.useState)(false);
+	const who = user?.id ?? "";
+	(0, import_react.useEffect)(() => {
+		if (!who) {
+			onPack({});
+			setDraft({});
+			return;
+		}
+		let gone = false;
+		loadRiderLines().then((pack) => {
+			if (gone) return;
+			onPack(pack);
+			const text = {};
+			for (const [id, lines] of Object.entries(pack)) text[id] = lines.join("\n");
+			setDraft(text);
+		}).catch(() => void 0);
+		return () => {
+			gone = true;
+		};
+	}, [who, onPack]);
+	function textFor(id) {
+		return draft[id] ?? linesFor(id).join("\n");
+	}
+	async function save() {
+		if (!who) return;
+		setBusy(true);
+		setNote("");
+		const pack = {};
+		for (const card of LINE_BOOK) pack[card.id] = textFor(card.id).split("\n");
+		try {
+			onPack(await saveRiderLines({ data: pack }));
+			setNote("اتحفظت على حسابك");
+		} catch {
+			setNote("متحفظتش، ادخل الحساب تاني");
+		}
+		setBusy(false);
+	}
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "pointer-events-none fixed top-2 left-[5.6rem] z-30 flex max-w-[14rem] flex-col items-start gap-1",
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+			type: "button",
+			className: "pointer-events-auto rounded-full bg-[#12100e]/85 px-3 py-1 text-sm font-extrabold text-[#f2c14e]",
+			onClick: () => setOpen(true),
+			children: "الجمل"
+		}), user ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: "pointer-events-auto rounded-full bg-[#12100e]/85 px-2 py-0.5 text-[#f7f1e6]",
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserButton, {})
+		}) : null]
+	}), open ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "fixed inset-0 z-40 overflow-y-auto bg-[#12100e]/92 p-3 text-[#f7f1e6]",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "mx-auto flex max-w-lg flex-col gap-3 pb-10",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center justify-between gap-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+						className: "text-xl font-extrabold",
+						children: "جمل الزباين"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						className: "rounded-full bg-[#f2c14e] px-3 py-1 font-extrabold text-[#12100e]",
+						onClick: () => setOpen(false),
+						children: "ارجع اللعبة"
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-sm text-[#e7d3b0]",
+					children: "كل سطر جملة باللهجة المصري. اللي يسجّل حساب يقدر يبدّلها، وتنزل في اللعبة على طول."
+				}),
+				isPending ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "بنشوف الحساب..." }) : null,
+				!isPending && !user ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link, {
+					to: "/login",
+					className: "rounded-xl bg-[#f2c14e] px-4 py-2 text-center font-extrabold text-[#12100e]",
+					children: "سجّل عشان تغيّر الجمل"
+				}) : null,
+				GROUPS.map((group) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+					className: "flex flex-col gap-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+						className: "sticky top-0 z-10 bg-[#12100e]/95 py-1 text-base font-extrabold text-[#f7f1e6]",
+						children: group.title
+					}), LINE_BOOK.filter((card) => group.test(card.id)).map((card) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "block rounded-2xl border border-[#f2c14e]/30 bg-[#1b1714] p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "mb-1 flex items-center justify-between gap-2 text-sm font-extrabold text-[#f2c14e]",
+							children: [card.situation, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "shrink-0 rounded-full bg-[#12100e] px-2 py-0.5 text-xs text-[#e7d3b0]",
+								children: VOICE_LABEL[card.voice]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+							className: "min-h-20 w-full rounded-xl bg-[#12100e] p-2 text-sm read-only:opacity-80",
+							readOnly: !user,
+							value: textFor(card.id),
+							onChange: (event) => setDraft((prev) => ({
+								...prev,
+								[card.id]: event.target.value
+							}))
+						})]
+					}, card.id))]
+				}, group.title)),
+				user ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					disabled: busy,
+					className: "sticky bottom-2 rounded-xl bg-[#2f6b3a] px-4 py-3 font-extrabold",
+					onClick: () => void save(),
+					children: busy ? "بيتحفظ..." : "احفظ جملتي"
+				}) : null,
+				note ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-sm text-[#f2c14e]",
+					children: note
+				}) : null
+			]
+		})
+	}) : null] });
+}
 /** Finished rivals stay ahead even if a looped track wraps their distance. */
 function racePlace(meAlong, rivals, margin = 0) {
 	return rivals.filter((rival) => rival.done || rival.along > meAlong + margin).length + 1;
@@ -164,42 +426,70 @@ var RIDERS = [
 		dest: "القهوة",
 		color: 0xe07a32,
 		perk: "clean",
-		ask: "من غير خبطات وفي بقشيش"
+		ask: "من غير خبطات وهديك بقشيش"
 	},
 	{
 		name: "حمادة",
 		dest: "البقالة",
 		color: 3107642,
 		perk: "hurry",
-		ask: "قبل نص الوقت والأجرة دبل"
+		ask: "لو وصلت قبل نص الوقت الأجرة دبل"
 	},
 	{
 		name: "نورا",
 		dest: "الصيدلية",
 		color: 0xc23b5a,
 		perk: "drift",
-		ask: "كل انجراف بخمسة جنيه"
+		ask: "كل انجراف بخمسة جنيه يا معلم"
 	},
 	{
 		name: "الحاج سيد",
 		dest: "الجامع",
 		color: 1920649,
 		perk: "quiet",
-		ask: "من غير كلاكس وفي بقشيش"
+		ask: "من غير زمارة وهديك بقشيش"
 	},
 	{
 		name: "سلمى",
 		dest: "المدرسة",
 		color: 0xf2c14e,
 		perk: "none",
-		ask: "على المدرسة بسرعة"
+		ask: "على المدرسة بسرعة يا حبوب"
 	},
 	{
 		name: "عبده",
 		dest: "الورشة",
 		color: 7028620,
 		perk: "none",
-		ask: "وديني الورشة"
+		ask: "وديني الورشة يا معلم"
+	},
+	{
+		name: "محمود",
+		dest: "البيت",
+		color: 4011147,
+		perk: "hurry",
+		ask: "على البيت بسرعة يا ياسطي"
+	},
+	{
+		name: "فاطمة",
+		dest: "السوق",
+		color: 0xc45512,
+		perk: "clean",
+		ask: "من غير خبطات وهديك بقشيش"
+	},
+	{
+		name: "كريم",
+		dest: "السنترال",
+		color: 2059115,
+		perk: "quiet",
+		ask: "من غير زمارة وهديك بقشيش"
+	},
+	{
+		name: "دينا",
+		dest: "العيادة",
+		color: 0xe4378b,
+		perk: "drift",
+		ask: "كل انجراف بخمسة جنيه يا حبوب"
 	}
 ];
 var TIERS = [
@@ -231,13 +521,11 @@ function shuffle(list, seed) {
 	}
 	return out;
 }
-/** Three customers at once. Near, mid, and far are shuffled every deal. */
 function dealOffers(seed) {
-	const people = shuffle(RIDERS, seed).slice(0, 3);
-	const tiers = shuffle(TIERS, seed + 17);
-	return people.map((person, index) => ({
-		...person,
-		...tiers[index]
+	const people = shuffle(RIDERS, seed);
+	return shuffle(Array.from({ length: 10 }, (_, index) => TIERS[index % TIERS.length]), seed + 17).map((tier, index) => ({
+		...people[index % people.length],
+		...tier
 	}));
 }
 function cargoFare(meters) {
@@ -273,6 +561,48 @@ var CARGO = [
 		color: 0xc45512,
 		perk: "quiet",
 		ask: "من غير كلاكس وفي بقشيش"
+	},
+	{
+		name: "موبيليا",
+		dest: "الشقة",
+		color: 9198140,
+		perk: "clean",
+		ask: "من غير خبطات وفي بقشيش"
+	},
+	{
+		name: "مياه",
+		dest: "العمارة",
+		color: 4030118,
+		perk: "hurry",
+		ask: "قبل نص الوقت والأجرة دبل"
+	},
+	{
+		name: "حدايد",
+		dest: "الموقع",
+		color: 6055536,
+		perk: "none",
+		ask: "وصّل الحدايد سليمة"
+	},
+	{
+		name: "قماش",
+		dest: "التجار",
+		color: 9187163,
+		perk: "quiet",
+		ask: "من غير كلاكس وفي بقشيش"
+	},
+	{
+		name: "فراخ",
+		dest: "المطعم",
+		color: 0xc9845a,
+		perk: "hurry",
+		ask: "قبل نص الوقت والأجرة دبل"
+	},
+	{
+		name: "كتب",
+		dest: "المكتبة",
+		color: 3100523,
+		perk: "clean",
+		ask: "من غير خبطات وفي بقشيش"
 	}
 ];
 var CARGO_TIERS = [
@@ -292,20 +622,16 @@ var CARGO_TIERS = [
 		label: "بعيد"
 	}
 ];
-/** Three cargo jobs at once. Near, mid, and far are shuffled every deal. */
+/** Up to ten cargo jobs at once. Near, mid, and far stay in the mix. */
 function dealCargo(seed) {
-	const loads = shuffle(CARGO, seed).slice(0, 3);
-	const tiers = shuffle(CARGO_TIERS, seed + 17);
-	return loads.map((load, index) => {
-		const tier = tiers[index];
-		return {
-			...load,
-			meters: tier.meters,
-			clock: tier.clock,
-			label: tier.label,
-			haul: true
-		};
-	});
+	const loads = shuffle(CARGO, seed);
+	return shuffle(Array.from({ length: 10 }, (_, index) => CARGO_TIERS[index % CARGO_TIERS.length]), seed + 17).map((tier, index) => ({
+		...loads[index % loads.length],
+		meters: tier.meters,
+		clock: tier.clock,
+		label: tier.label,
+		haul: true
+	}));
 }
 function baseFare(meters) {
 	if (meters <= 60) return 18;
@@ -352,6 +678,9 @@ function farthestIndex(distances) {
 		}
 	});
 	return index;
+}
+function mealPrice(kind) {
+	return kind === "liver" ? 10 : 6;
 }
 function perkMark(perk) {
 	if (perk === "clean") return "ن";
@@ -572,235 +901,865 @@ function autoGear(speed) {
 function shiftGear(gear, dir) {
 	return Math.max(1, Math.min(5, gear + dir));
 }
-var SHOP_COLORS = [
-	3107642,
-	7028522,
-	0xe0b15a,
-	0xc23b5a,
-	7028620,
-	0xe07a32
+/** Cells of the facade atlas, in pixels from the top left. */
+var ATLAS = {
+	width: 2048,
+	height: 864
+};
+var SHOPS = [
+	"بقالة",
+	"قهوة",
+	"مخبز",
+	"حلاق",
+	"عطارة",
+	"عصير",
+	"خضار",
+	"موبايلات"
 ];
-var PLASTER = [
-	0xd7c4a3,
-	0xc9845a,
-	0xe6d3b3,
-	0xb86b4a,
-	0xefe2cf,
-	0xc9a27a,
-	0xf4e1c1,
-	0xa86b52
+function cellRect(cell) {
+	if (cell.kind === "shop") return [
+		cell.index % 4 * 512,
+		Math.floor(cell.index / 4) * 288,
+		512,
+		288
+	];
+	const order = [
+		"shutter",
+		"ajar",
+		"glass",
+		"lit",
+		"door",
+		"screen",
+		"rail",
+		"stripe"
+	];
+	if (cell.kind === "plain") return [
+		8,
+		836,
+		24,
+		20
+	];
+	return [
+		order.indexOf(cell.kind) * 256,
+		576,
+		256,
+		256
+	];
+}
+var PLASTER = {
+	hara: [
+		0xe8b98a,
+		0xf0d9a0,
+		0xe9dcc0,
+		0xe3a08a,
+		0xf3e6cc,
+		0xd9b98c,
+		0xf0c49a,
+		0xc9cfb4
+	],
+	corniche: [
+		0xf6f1e4,
+		0xd5e4ea,
+		0xf3e2bd,
+		0xf7ede0,
+		0xe6d3c4,
+		0xcfe0da
+	],
+	alleys: [
+		0xd8a878,
+		0xe0c08c,
+		0xcf9a74,
+		0xe6cfa6,
+		0xc99078,
+		0xd6c49c
+	]
+};
+var SHUTTERS = [
+	4160858,
+	8014380,
+	3960724,
+	5995066,
+	9067060
 ];
 var CLOTH = [
-	0xf7f7f8,
-	0xc23b5a,
-	2381734,
-	0xf2c14e
+	0xf7f7f4,
+	0xd3455b,
+	3106996,
+	0xf2c14e,
+	6269050,
+	0xe98a4a
 ];
+var AWNINGS = [
+	0xc8402f,
+	2779811,
+	0xe0812f,
+	3112267,
+	0xd8a81c,
+	8014490
+];
+var PRODUCE = [
+	0xd23c2a,
+	0xf0a020,
+	5216826,
+	0xf2d04a,
+	9058922
+];
+var GROUND = 2.75;
+var FLOOR = 2.15;
+/** Buildings stand at the back edge of the sidewalk. */
+var FACE = 2.6;
 function mix(index) {
 	let a = Math.imul(index + 1, 0x6d2b79f5);
 	a = Math.imul(a ^ a >>> 15, 1 | a);
 	return ((a ^ a >>> 14) >>> 0) / 4294967296;
 }
-function buildHaraKit(samples, roadHalf) {
-	const masses = [];
-	const trims = [];
-	const bases = [];
-	const awnings = [];
-	const windows = [];
-	const balconies = [];
-	const laundry = [];
-	const units = [];
-	const dishes = [];
-	const tanks = [];
-	const screens = [];
-	const props = [];
-	const ads = [];
-	const people = [];
+function pick(list, index) {
+	return list[Math.floor(mix(index) * list.length) % list.length];
+}
+function lotCorners(lot) {
+	const out = [];
+	for (const a of [-.5, .5]) for (const b of [-.5, .5]) out.push([lot.x + lot.rx * lot.w * a - lot.rz * lot.d * b, lot.z + lot.rz * lot.w * a + lot.rx * lot.d * b]);
+	return out;
+}
+/** Separating-axis test for two turned rectangles. */
+function lotsTouch(a, b) {
+	if (Math.hypot(a.x - b.x, a.z - b.z) > (a.w + a.d + b.w + b.d) / 2) return false;
+	const ca = lotCorners(a);
+	const cb = lotCorners(b);
+	for (const [ax, az] of [
+		[a.rx, a.rz],
+		[-a.rz, a.rx],
+		[b.rx, b.rz],
+		[-b.rz, b.rx]
+	]) {
+		const pa = ca.map(([x, z]) => x * ax + z * az);
+		const pb = cb.map(([x, z]) => x * ax + z * az);
+		if (Math.max(...pa) < Math.min(...pb) + .12 || Math.max(...pb) < Math.min(...pa) + .12) return false;
+	}
+	return true;
+}
+function buildFacades(samples, roadHalf, theme, adCount, light = false) {
+	const kit = {
+		walls: [],
+		bricks: [],
+		boxes: [],
+		rounds: [],
+		quads: [],
+		ads: [],
+		people: [],
+		gaps: []
+	};
+	const lots = [];
+	const clear = (x, z) => {
+		let near = 1e400;
+		for (const s of samples) near = Math.min(near, Math.hypot(s.x - x, s.z - z));
+		return near;
+	};
 	let n = 0;
-	for (let i = 0; i < samples.length; i += 8) {
-		const point = samples[i];
-		const ahead = samples[(i + 2) % samples.length];
-		if (Math.hypot(point.tx - ahead.tx, point.tz - ahead.tz) > .42) continue;
-		for (const side of [-1, 1]) {
-			const floors = 3 + n % 3;
-			const depth = 4.3 + n % 3 * .3;
-			const width = 6.1 + n % 4 * .2;
-			const floorH = 2.05;
-			const h = 4.4 + floors * floorH;
-			const plaster = PLASTER[n % PLASTER.length];
-			const shop = n % 6;
-			const outward = roadHalf + 1.7 + depth / 2;
-			const cx = point.x + point.rx * side * outward;
-			const cz = point.z + point.rz * side * outward;
-			const face = roadHalf + 1.5;
-			const fx = point.x + point.rx * side * face;
-			const fz = point.z + point.rz * side * face;
-			const faceYaw = Math.atan2(-side * point.rx, -side * point.rz);
-			masses.push({
-				x: cx,
-				y: h / 2,
-				z: cz,
-				yaw: point.yaw,
-				sx: depth,
-				sy: h,
-				sz: width,
-				tint: plaster
-			});
-			trims.push({
-				x: cx,
-				y: h - .12,
-				z: cz,
-				yaw: point.yaw,
-				sx: depth + .2,
-				sy: .28,
-				sz: width + .16,
-				tint: 0xefe6d6
-			});
-			bases.push({
-				x: point.x + point.rx * side * (roadHalf + 1.72),
-				y: 1.2,
-				z: point.z + point.rz * side * (roadHalf + 1.72),
-				yaw: point.yaw,
-				sx: .28,
-				sy: 2.4,
-				sz: width * .94,
-				tint: 2366488
-			});
-			awnings.push({
-				x: point.x + point.rx * side * (roadHalf + 1.05),
-				y: 2.55,
-				z: point.z + point.rz * side * (roadHalf + 1.05),
-				yaw: point.yaw,
-				sx: 1.15,
-				sy: .1,
-				sz: width * .98,
-				tint: SHOP_COLORS[shop]
-			});
-			ads.push({
-				x: fx,
-				y: 3.2,
-				z: fz,
-				yaw: faceYaw,
-				sx: 3.1,
-				sy: 1.15,
-				sz: 1,
-				tint: shop
-			});
-			for (let floor = 0; floor < floors; floor++) {
-				const yy = 4.85 + floor * floorH;
-				if (yy > h - .8) continue;
-				for (const col of [-1.2, 1.2]) windows.push({
-					x: fx + point.tx * col,
-					y: yy,
-					z: fz + point.tz * col,
-					yaw: faceYaw,
-					sx: .82,
-					sy: 1.05,
-					sz: 1,
-					tint: mix(n + floor) > .7 ? 0xf3d7a4 : 0x9ec4de
-				});
-				if (floor === 0 || floor === 2) balconies.push({
-					x: point.x + point.rx * side * (face + .42),
-					y: yy - .72,
-					z: point.z + point.rz * side * (face + .42),
-					yaw: point.yaw,
-					sx: .75,
-					sy: .08,
-					sz: 2.3,
-					tint: 9274488
-				});
+	for (const side of [-1, 1]) {
+		const line = samples.map((p) => ({
+			x: p.x + p.rx * side * (roadHalf + FACE),
+			z: p.z + p.rz * side * (roadHalf + FACE),
+			nx: p.rx * side,
+			nz: p.rz * side
+		}));
+		const steps = line.map((p, i) => Math.hypot(line[(i + 1) % line.length].x - p.x, line[(i + 1) % line.length].z - p.z));
+		const total = steps.reduce((sum, step) => sum + step, 0);
+		const at = (dist) => {
+			let left = dist;
+			let i = 0;
+			while (i < steps.length - 1 && left > steps[i]) left -= steps[i++];
+			const a = line[i];
+			const b = line[(i + 1) % line.length];
+			const t = steps[i] > 0 ? Math.min(1, left / steps[i]) : 0;
+			return {
+				x: a.x + (b.x - a.x) * t,
+				z: a.z + (b.z - a.z) * t,
+				nx: a.nx,
+				nz: a.nz
+			};
+		};
+		let dist = side > 0 ? 3 : 0;
+		let run = 0;
+		while (dist < total - 6) {
+			const seed = n * 17 + (side > 0 ? 5 : 11);
+			const w = 5.8 + mix(seed) * 1.7;
+			const a = at(dist);
+			const b = at(dist + w);
+			const chord = Math.hypot(b.x - a.x, b.z - a.z);
+			if (chord < w * .86) {
+				dist += 1.5;
+				continue;
 			}
-			if (n % 2 === 0) {
-				laundry.push({
-					x: fx + point.tx * .2,
-					y: 5.3,
-					z: fz + point.tz * .2,
-					yaw: point.yaw,
-					sx: .08,
-					sy: .62,
-					sz: .85,
-					tint: CLOTH[n % CLOTH.length]
-				});
-				people.push({
-					x: fx,
-					y: 5.15,
-					z: fz,
-					yaw: Math.atan2(side * point.rx, side * point.rz),
-					phase: mix(n) * 6,
-					scale: .9,
-					spot: "balcony"
-				});
+			const mid = at(dist + w / 2);
+			let nx = -(b.z - a.z) / chord;
+			let nz = (b.x - a.x) / chord;
+			if (nx * mid.nx + nz * mid.nz < 0) {
+				nx = -nx;
+				nz = -nz;
 			}
-			if (n % 3 !== 0) units.push({
-				x: fx + point.tx * -1.7,
-				y: 5.15,
-				z: fz + point.tz * -1.7,
-				yaw: point.yaw,
-				sx: .22,
-				sy: .32,
-				sz: .5,
-				tint: 0xd5dbe2
-			});
-			if (n % 3 === 1) dishes.push({
-				x: cx - point.tx,
-				y: h + .2,
-				z: cz - point.tz,
-				yaw: n,
-				sx: .85,
-				sy: .1,
-				sz: .85,
-				tint: 0xc5ccd4
-			});
-			if (n % 4 === 0) tanks.push({
-				x: cx + point.tx,
-				y: h + .45,
-				z: cz + point.tz,
-				yaw: 0,
-				sx: .7,
-				sy: .85,
-				sz: .7,
-				tint: 2896184
-			});
-			if (n % 5 === 0) screens.push({
-				x: fx + point.tx * 1.2,
-				y: 5.4,
-				z: fz + point.tz * 1.2,
-				yaw: faceYaw,
-				sx: .9,
-				sy: 1.35,
-				sz: 1,
-				tint: 4863016
-			});
-			const propOut = roadHalf + .95;
-			props.push({
-				x: point.x + point.rx * side * propOut + point.tx * (n % 2 ? 1.1 : -1.1),
-				y: .2,
-				z: point.z + point.rz * side * propOut + point.tz * (n % 2 ? 1.1 : -1.1),
-				yaw: point.yaw,
-				sx: shop === 1 ? .34 : .42,
-				sy: shop === 1 ? .42 : .26,
-				sz: shop === 1 ? .34 : .42,
-				tint: shop === 1 ? 7028522 : 0xc9845a
-			});
+			const fx = (a.x + b.x) / 2;
+			const fz = (a.z + b.z) / 2;
+			let lot = null;
+			for (const d of [
+				4.8,
+				3,
+				1.4
+			]) {
+				const tryLot = {
+					x: fx + nx * d / 2,
+					z: fz + nz * d / 2,
+					rx: -nz,
+					rz: nx,
+					w: chord - .06,
+					d
+				};
+				if ([
+					...lotCorners(tryLot),
+					[fx, fz],
+					[tryLot.x, tryLot.z]
+				].every(([x, z]) => clear(x, z) > roadHalf + 1.75) && !lots.some((other) => lotsTouch(other, tryLot))) {
+					lot = tryLot;
+					break;
+				}
+			}
+			if (!lot) {
+				dist += 1.5;
+				continue;
+			}
+			lots.push(lot);
+			raise(kit, lot, {
+				fx,
+				fz,
+				nx,
+				nz
+			}, theme, seed, n, adCount, light);
 			n++;
+			run++;
+			dist += w;
+			if (run % 7 === 0) {
+				const gap = at(dist + 1.6);
+				kit.gaps.push({
+					x: gap.x + gap.nx * .6,
+					z: gap.z + gap.nz * .6
+				});
+				dist += 3.2;
+			}
 		}
 	}
-	return {
-		masses,
-		trims,
-		bases,
-		awnings,
-		windows,
-		balconies,
-		laundry,
-		units,
-		dishes,
-		tanks,
-		screens,
-		props,
-		ads,
-		people
+	if (theme !== "corniche") hangBunting(kit, samples, roadHalf);
+	return kit;
+}
+function raise(kit, lot, face, theme, seed, n, adCount, light) {
+	const { fx, fz, nx, nz } = face;
+	const rx = -nz;
+	const rz = nx;
+	const w = lot.w;
+	const yaw = Math.atan2(-rz, rx);
+	const floors = theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : 2 + Math.floor(mix(seed + 1) * 4);
+	const height = GROUND + floors * FLOOR + .35;
+	const brick = theme !== "corniche" && n % 5 === 3;
+	const wall = pick(PLASTER[theme], seed + 2);
+	const shutter = pick(SHUTTERS, seed + 3);
+	const shop = n % SHOPS.length;
+	const hasAd = adCount > 0 && n % 4 === 1 && floors >= 2;
+	const spot = (r, y, o) => [
+		fx + rx * r - nx * o,
+		y,
+		fz + rz * r - nz * o
+	];
+	const box = (r, y, o, sx, sy, sz, tint) => {
+		const [x, yy, z] = spot(r, y, o);
+		kit.boxes.push({
+			x,
+			y: yy,
+			z,
+			yaw,
+			sx,
+			sy,
+			sz,
+			tint
+		});
 	};
+	const pane = (r0, r1, y0, y1, o, cell, tint = 0xffffff) => {
+		kit.quads.push({
+			corners: [
+				spot(r0, y0, o),
+				spot(r1, y0, o),
+				spot(r1, y1, o),
+				spot(r0, y1, o)
+			],
+			cell,
+			tint
+		});
+	};
+	(brick ? kit.bricks : kit.walls).push({
+		x: lot.x,
+		y: height / 2,
+		z: lot.z,
+		yaw,
+		sx: w,
+		sy: height,
+		sz: lot.d,
+		tint: brick ? 0xffffff : wall
+	});
+	box(0, height + .04, .02, w + .1, .26, .3, brick ? 0xb9b2a6 : 0xf4ecdd);
+	box(0, 2.87, .05, w, .16, .18, brick ? 0xb9b2a6 : 0xf4ecdd);
+	pane(-w * .47, w * .47, .1, GROUND, .03, {
+		kind: "shop",
+		index: shop
+	});
+	const cloth = AWNINGS[(n + shop) % AWNINGS.length];
+	const reach = 1.05;
+	kit.quads.push({
+		corners: [
+			spot(-w * .46, 1.72, reach),
+			spot(w * .46, 1.72, reach),
+			spot(w * .46, 2.12, .06),
+			spot(-w * .46, 2.12, .06)
+		],
+		cell: { kind: "stripe" },
+		tint: cloth
+	});
+	pane(-w * .46, w * .46, 1.56, 1.73, reach, { kind: "stripe" }, cloth);
+	stockShop(shop, w, seed, box, light);
+	const cols = w > 6.6 ? [
+		-.32,
+		0,
+		.32
+	] : [-.25, .25];
+	for (let floor = 0; floor < floors; floor++) {
+		const base = 2.95 + floor * FLOOR;
+		if (hasAd && floor === 0) continue;
+		const terrace = floor % 2 === n % 2 && theme !== "alleys" ? -1 : floor === 1 ? n % cols.length : -1;
+		const wide = floor % 2 === n % 2 && theme !== "alleys";
+		cols.forEach((share, col) => {
+			const r = share * w;
+			const roll = mix(seed + floor * 13 + col * 7);
+			const balcony = wide ? col !== cols.length - 1 || cols.length === 2 : terrace === col;
+			if (balcony) pane(r - .42, r + .42, base + .02, base + 1.66, .03, { kind: "door" }, shutter);
+			else {
+				const kind = theme === "alleys" && roll > .72 ? "screen" : roll < .4 ? "shutter" : roll < .68 ? "ajar" : roll < .86 ? "glass" : "lit";
+				const tint = kind === "shutter" || kind === "ajar" || kind === "screen" ? kind === "screen" ? 9067060 : shutter : 0xffffff;
+				pane(r - .42, r + .42, base + .45, base + 1.6, .03, { kind }, tint);
+				if (!light) box(r, base + .4, .08, 1, .08, .2, 0xe9dfcd);
+				if (kind === "screen") box(r, base + 1.68, .16, 1.04, .1, .36, 7029798);
+			}
+			if (!balcony && !light && roll > .3 && roll < .62) {
+				box(r + .66, base + .72, .17, .5, .36, .28, 0xdfe3e6);
+				box(r + .66, base + .72, .32, .24, .24, .02, 7173500);
+			}
+		});
+		if (wide) {
+			const span = cols.length === 2 ? w * .84 : w * .62;
+			balconyAt(kit, spot, pane, box, cols.length === 2 ? 0 : -w * .16, span, base, seed + floor, light);
+		} else if (terrace >= 0) balconyAt(kit, spot, pane, box, cols[terrace] * w, 1.7, base, seed + floor, light);
+	}
+	if (hasAd) {
+		const y0 = 3.0300000000000002;
+		const half = Math.min(2.1, w * .36);
+		box(0, y0 + half * .5, .06, half * 2 + .2, half + .18, .1, 2827810);
+		kit.ads.push({
+			corners: [
+				spot(-half, y0, .13),
+				spot(half, y0, .13),
+				spot(half, y0 + half, .13),
+				spot(-half, y0 + half, .13)
+			],
+			cell: { kind: "plain" },
+			tint: 0xffffff,
+			ad: (n - 1) / 4 % adCount
+		});
+	}
+	if (n % 3 !== 2) {
+		const [x, , z] = spot(-w * .24, 0, -.9);
+		kit.rounds.push({
+			x,
+			y: height + .62,
+			z,
+			yaw: 0,
+			sx: .8,
+			sy: .95,
+			sz: .8,
+			tint: n % 2 ? 3108767 : 0xd9d4c8
+		});
+	}
+	if (n % 2 === 0) {
+		const [x, , z] = spot(w * .22, 0, -.5);
+		kit.boxes.push({
+			x,
+			y: height + .45,
+			z,
+			yaw: yaw + .5,
+			sx: .06,
+			sy: .7,
+			sz: .06,
+			tint: 5988195
+		});
+		kit.boxes.push({
+			x,
+			y: height + .85,
+			z,
+			yaw: yaw + .5,
+			sx: .72,
+			sy: .6,
+			sz: .06,
+			tint: 0xd5d9dc
+		});
+	}
+	if (brick) for (const r of [-.42, .42]) box(r * w, height + .5, -.25, .16, .9, .16, 0xa9a297);
+}
+function balconyAt(kit, spot, pane, box, r, span, base, seed, light) {
+	const out = .78;
+	const left = r - span / 2;
+	const right = r + span / 2;
+	box(r, base - .04, out / 2, span, .12, out, 0xd9cdb8);
+	const parts = Math.max(1, Math.round(span / 1.7));
+	for (let i = 0; i < parts; i++) pane(left + span * i / parts, left + span * (i + 1) / parts, base + .02, base + .66, .75, { kind: "rail" }, 2763822);
+	for (const edge of [left + .02, right - .02]) kit.quads.push({
+		corners: [
+			spot(edge, base + .02, .02),
+			spot(edge, base + .02, .75),
+			spot(edge, base + .66, .75),
+			spot(edge, base + .66, .02)
+		],
+		cell: { kind: "rail" },
+		tint: 2763822
+	});
+	if (mix(seed + 31) > .45) {
+		const count = Math.min(5, Math.max(2, Math.floor(span / .55)));
+		for (let i = 0; i < count; i++) {
+			const at = left + .3 + i * .5;
+			const drop = .42 + mix(seed + i * 3) * .3;
+			pane(at, at + .38, base + .6 - drop, base + .6, .8300000000000001, { kind: "plain" }, CLOTH[Math.floor(mix(seed + i) * CLOTH.length)]);
+		}
+	}
+	if (!light && mix(seed + 47) > .6) {
+		box(right - .25, base + .16, .56, .26, .24, .26, 0xb5653a);
+		box(right - .25, base + .42, .56, .34, .32, .34, 4164168);
+	}
+	if (mix(seed + 59) > .55) {
+		const [x, y, z] = spot(r - .1, base + .42, .42);
+		const [ox, , oz] = spot(r - .1, 0, 1.42);
+		kit.people.push({
+			x,
+			y,
+			z,
+			yaw: Math.atan2(-(ox - x), -(oz - z)),
+			phase: mix(seed) * 6,
+			scale: .9,
+			spot: "balcony"
+		});
+	}
+}
+function stockShop(shop, w, seed, box, light) {
+	const crates = (from, count, tints) => {
+		for (let i = 0; i < count; i++) {
+			const r = from + i * .62;
+			box(r, .34, .5, .54, .28, .46, 0xb98350);
+			box(r, .52, .5, .46, .12, .38, tints[(i + seed) % tints.length]);
+		}
+	};
+	if (shop === 1) for (const r of light ? [-w * .22] : [-w * .28, w * .2]) {
+		box(r, .52, .72, .5, .05, .5, 0xd8d2c4);
+		box(r, .32, .72, .07, .38, .07, 4866104);
+		for (const chair of [-.5, .5]) {
+			box(r + chair, .3, .72, .28, .06, .28, 8014380);
+			box(r + chair * 1.26, .48, .72, .05, .36, .28, 8014380);
+		}
+	}
+	else if (shop === 6 || shop === 5) crates(-w * .38, light ? 3 : 5, PRODUCE);
+	else if (shop === 0) crates(-w * .38, light ? 2 : 3, [
+		3963576,
+		0xd23c2a,
+		0xf2d04a
+	]);
+	else if (shop === 4) crates(w * .08, light ? 2 : 3, [
+		0xc77a24,
+		9062946,
+		0xb8a13a
+	]);
+	else if (shop === 2) box(-w * .26, .5, .45, 1.5, .6, .4, 0xe0b878);
+}
+/** Paper flags on a sagging line across the street. */
+function hangBunting(kit, samples, roadHalf) {
+	const reach = roadHalf + FACE - .1;
+	for (let i = 9; i < samples.length - 4; i += 15) {
+		const p = samples[i];
+		const flags = 18;
+		for (let k = 0; k < flags; k++) {
+			const place = (t) => {
+				const o = (t * 2 - 1) * reach;
+				return [
+					p.x + p.rx * o,
+					5.7 - Math.sin(t * Math.PI) * .9,
+					p.z + p.rz * o
+				];
+			};
+			const a = place(k / flags);
+			const b = place((k + .72) / flags);
+			const m = [
+				(a[0] + b[0]) / 2,
+				(a[1] + b[1]) / 2 - .46,
+				(a[2] + b[2]) / 2
+			];
+			kit.quads.push({
+				corners: [
+					m,
+					m,
+					b,
+					a
+				],
+				cell: { kind: "plain" },
+				tint: CLOTH[(k + i) % CLOTH.length]
+			});
+		}
+	}
+}
+var FONT = "Cairo, 'Noto Naskh Arabic', 'Geeza Pro', Tahoma, sans-serif";
+var SIGN_INK = [
+	["#1f5c3a", "#fff4d8"],
+	["#4a2a18", "#f2c14e"],
+	["#c4742a", "#fff8ea"],
+	["#23466e", "#ffffff"],
+	["#7a3f1c", "#ffe9b8"],
+	["#d9622b", "#fff6df"],
+	["#2f7d3b", "#fffbe6"],
+	["#1c2430", "#5fd0e8"]
+];
+var GOODS = [
+	"#c8402f",
+	"#f0b429",
+	"#2f6fb0",
+	"#3f9a52",
+	"#f4efe2",
+	"#8a4a9a",
+	"#e4803a"
+];
+function seeded(seed) {
+	let a = seed;
+	return () => {
+		a = a + 0x6d2b79f5 | 0;
+		let t = Math.imul(a ^ a >>> 15, 1 | a);
+		t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	};
+}
+function board(width, height, scale) {
+	const canvas = document.createElement("canvas");
+	canvas.width = Math.round(width * scale);
+	canvas.height = Math.round(height * scale);
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return null;
+	ctx.scale(scale, scale);
+	return {
+		canvas,
+		ctx
+	};
+}
+function paintShop(g, glow, index) {
+	const [x, y, w, h] = cellRect({
+		kind: "shop",
+		index
+	});
+	const rnd = seeded(index * 97 + 3);
+	g.save();
+	g.beginPath();
+	g.rect(x, y, w, h);
+	g.clip();
+	g.translate(x, y);
+	g.fillStyle = "#cbb795";
+	g.fillRect(0, 0, w, h);
+	g.fillStyle = "rgba(70,50,30,0.35)";
+	g.fillRect(0, h - 26, w, 26);
+	const inside = g.createLinearGradient(0, 74, 0, h);
+	inside.addColorStop(0, "#f0cf94");
+	inside.addColorStop(1, "#8a6038");
+	g.fillStyle = inside;
+	g.fillRect(18, 74, w - 36, h - 84);
+	for (let row = 0; row < 3; row++) {
+		const top = 92 + row * 50;
+		g.fillStyle = "#5e3d22";
+		g.fillRect(24, top + 38, w - 48, 6);
+		let at = 30;
+		while (at < w - 48) {
+			const wide = 10 + rnd() * 20;
+			const tall = 16 + rnd() * 20;
+			g.fillStyle = index === 1 ? [
+				"#7a4a2c",
+				"#e8d8b8",
+				"#b5803f"
+			][Math.floor(rnd() * 3)] : GOODS[Math.floor(rnd() * GOODS.length)];
+			if (index === 5 || index === 6) {
+				g.beginPath();
+				g.arc(at + wide / 2, top + 38 - wide / 2, wide / 2, 0, Math.PI * 2);
+				g.fill();
+			} else if (index === 2) {
+				g.fillStyle = [
+					"#d99a4e",
+					"#c17f35",
+					"#e8b56c"
+				][Math.floor(rnd() * 3)];
+				g.beginPath();
+				g.ellipse(at + wide / 2, top + 30, wide / 2 + 3, 9, 0, 0, Math.PI * 2);
+				g.fill();
+			} else g.fillRect(at, top + 38 - tall, wide, tall);
+			at += wide + 4;
+		}
+	}
+	const door = index % 2 ? 60 : w - 172;
+	g.fillStyle = "#2c1d14";
+	g.fillRect(door, 96, 112, h - 106);
+	g.fillStyle = "rgba(255,206,130,0.3)";
+	g.fillRect(door + 8, 104, 96, h - 114);
+	if (index === 3 || index === 7) {
+		const glass = index === 3 ? 40 : 200;
+		g.fillStyle = "rgba(160,215,230,0.55)";
+		g.fillRect(glass, 100, 190, h - 130);
+		g.fillStyle = "rgba(255,255,255,0.4)";
+		g.beginPath();
+		g.moveTo(glass + 30, 100);
+		g.lineTo(glass + 66, 100);
+		g.lineTo(glass + 20, h - 30);
+		g.lineTo(glass, h - 30);
+		g.lineTo(glass, 190);
+		g.fill();
+	}
+	g.fillStyle = "#6b4a30";
+	for (const post of [
+		14,
+		w / 2 - 4,
+		w - 22
+	]) g.fillRect(post, 70, 8, h - 78);
+	const [bg, ink] = SIGN_INK[index];
+	g.fillStyle = bg;
+	g.fillRect(6, 4, w - 12, 66);
+	g.strokeStyle = ink;
+	g.lineWidth = 3;
+	g.strokeRect(12, 9, w - 24, 56);
+	g.fillStyle = ink;
+	g.font = `800 50px ${FONT}`;
+	g.textAlign = "center";
+	g.textBaseline = "middle";
+	g.direction = "rtl";
+	g.fillText(SHOPS[index], w / 2, 39);
+	g.restore();
+	glow.fillStyle = "#5e401e";
+	glow.fillRect(x + 18, y + 74, w - 36, h - 92);
+	glow.save();
+	glow.fillStyle = ink;
+	glow.font = `800 50px ${FONT}`;
+	glow.textAlign = "center";
+	glow.textBaseline = "middle";
+	glow.direction = "rtl";
+	glow.fillText(SHOPS[index], x + w / 2, y + 39);
+	glow.restore();
+}
+function louvers(g, x, y, w, h) {
+	g.fillStyle = "#ffffff";
+	g.fillRect(x, y, w, h);
+	g.fillStyle = "rgba(0,0,0,0.38)";
+	for (let line = y + 12; line < y + h - 8; line += 13) g.fillRect(x + 9, line, w - 18, 5);
+	g.strokeStyle = "rgba(0,0,0,0.45)";
+	g.lineWidth = 5;
+	g.strokeRect(x + 3, y + 3, w - 6, h - 6);
+}
+function paintCells(g, glow) {
+	const at = (kind) => cellRect({ kind });
+	{
+		const [x, y, w, h] = at("shutter");
+		louvers(g, x, y, w / 2, h);
+		louvers(g, x + w / 2, y, w / 2, h);
+	}
+	{
+		const [x, y, w, h] = at("ajar");
+		g.fillStyle = "#4a5a60";
+		g.fillRect(x, y, w, h);
+		g.fillStyle = "#93aab0";
+		g.fillRect(x + 78, y + 12, 100, h - 24);
+		louvers(g, x, y, 74, h);
+		louvers(g, x + w - 74, y, 74, h);
+		glow.fillStyle = "#6a4a20";
+		glow.fillRect(x + 78, y + 12, 100, h - 24);
+	}
+	for (const kind of ["glass", "lit"]) {
+		const [x, y, w, h] = at(kind);
+		g.fillStyle = "#f2eadb";
+		g.fillRect(x, y, w, h);
+		g.fillStyle = kind === "lit" ? "#f3cf86" : "#7fa6b6";
+		g.fillRect(x + 16, y + 16, w - 32, h - 32);
+		g.fillStyle = kind === "lit" ? "rgba(200,90,60,0.55)" : "rgba(240,240,235,0.6)";
+		for (const [cx, sign] of [[x + 16, 1], [x + w - 16, -1]]) {
+			g.beginPath();
+			g.moveTo(cx, y + 16);
+			g.lineTo(cx + sign * 86, y + 16);
+			g.quadraticCurveTo(cx + sign * 40, y + 120, cx + sign * 24, y + h - 16);
+			g.lineTo(cx, y + h - 16);
+			g.fill();
+		}
+		g.fillStyle = "#f2eadb";
+		g.fillRect(x + w / 2 - 6, y + 10, 12, h - 20);
+		g.fillRect(x + 10, y + h * .42, w - 20, 9);
+		if (kind === "lit") {
+			glow.fillStyle = "#ffbf66";
+			glow.fillRect(x + 16, y + 16, w - 32, h - 32);
+		} else {
+			glow.fillStyle = "#3a3020";
+			glow.fillRect(x + 16, y + 16, w - 32, h - 32);
+		}
+	}
+	{
+		const [x, y, w, h] = at("door");
+		g.fillStyle = "#3a3f42";
+		g.fillRect(x, y, w, h);
+		g.fillStyle = "#7d97a0";
+		g.fillRect(x + 90, y + 10, 76, h - 14);
+		louvers(g, x, y, 86, h);
+		louvers(g, x + w - 86, y, 86, h);
+		glow.fillStyle = "#8a6028";
+		glow.fillRect(x + 90, y + 10, 76, h - 14);
+	}
+	{
+		const [x, y, w, h] = at("screen");
+		g.fillStyle = "#4a3a30";
+		g.fillRect(x, y, w, h);
+		g.save();
+		g.beginPath();
+		g.rect(x + 14, y + 14, w - 28, h - 28);
+		g.clip();
+		g.strokeStyle = "#ffffff";
+		g.lineWidth = 7;
+		for (let k = -h; k < w; k += 24) {
+			g.beginPath();
+			g.moveTo(x + k, y);
+			g.lineTo(x + k + h, y + h);
+			g.moveTo(x + k + h, y);
+			g.lineTo(x + k, y + h);
+			g.stroke();
+		}
+		g.restore();
+		g.strokeStyle = "#ffffff";
+		g.lineWidth = 16;
+		g.strokeRect(x + 8, y + 8, w - 16, h - 16);
+		g.fillStyle = "#ffffff";
+		g.fillRect(x + w / 2 - 7, y, 14, h);
+		glow.fillStyle = "#4a3214";
+		glow.fillRect(x + 16, y + 16, w - 32, h - 32);
+	}
+	{
+		const [x, y, w, h] = at("rail");
+		g.fillStyle = "#ffffff";
+		g.fillRect(x, y, w, 26);
+		g.fillRect(x, y + h - 24, w, 24);
+		for (let bar = 0; bar < 8; bar++) g.fillRect(x + 8 + bar * 32, y, 13, h);
+		g.strokeStyle = "#ffffff";
+		g.lineWidth = 9;
+		for (let ringAt = 0; ringAt < 4; ringAt++) {
+			g.beginPath();
+			g.arc(x + 31 + ringAt * 64, y + h / 2, 21, 0, Math.PI * 2);
+			g.stroke();
+		}
+	}
+	{
+		const [x, y, w, h] = at("stripe");
+		for (let band = 0; band < 8; band++) {
+			g.fillStyle = band % 2 ? "#ffffff" : "#8f8f8f";
+			g.fillRect(x + band * 32, y, 32, h);
+		}
+	}
+	g.fillStyle = "#ffffff";
+	g.fillRect(0, 832, 64, 32);
+}
+function paintAtlas(scale) {
+	const main = board(ATLAS.width, ATLAS.height, scale);
+	const light = board(ATLAS.width, ATLAS.height, scale / 2);
+	if (!main || !light) return null;
+	light.ctx.fillStyle = "#000000";
+	light.ctx.fillRect(0, 0, ATLAS.width, ATLAS.height);
+	for (let index = 0; index < SHOPS.length; index++) paintShop(main.ctx, light.ctx, index);
+	paintCells(main.ctx, light.ctx);
+	return {
+		map: main.canvas,
+		glow: light.canvas
+	};
+}
+/** Whole-wall plaster in near-white, so each building's own color shows through. */
+function paintPlaster(size) {
+	const made = board(size, size, 1);
+	if (!made) return null;
+	const g = made.ctx;
+	const rnd = seeded(21);
+	g.fillStyle = "#f1eee8";
+	g.fillRect(0, 0, size, size);
+	for (let i = 0; i < 26; i++) {
+		const x = rnd() * size;
+		const y = rnd() * size;
+		const r = size * (.05 + rnd() * .16);
+		const spot = g.createRadialGradient(x, y, 0, x, y, r);
+		const dark = rnd() > .45;
+		spot.addColorStop(0, dark ? "rgba(120,96,70,0.2)" : "rgba(255,255,255,0.35)");
+		spot.addColorStop(1, "rgba(255,255,255,0)");
+		g.fillStyle = spot;
+		g.fillRect(x - r, y - r, r * 2, r * 2);
+	}
+	for (let i = 0; i < 34; i++) {
+		const x = rnd() * size;
+		const y = i % 3 === 0 ? 0 : rnd() * size * .7;
+		const len = size * (.06 + rnd() * .2);
+		const run = g.createLinearGradient(0, y, 0, y + len);
+		run.addColorStop(0, "rgba(84,66,48,0.32)");
+		run.addColorStop(1, "rgba(84,66,48,0)");
+		g.fillStyle = run;
+		g.fillRect(x, y, size * (.006 + rnd() * .02), len);
+	}
+	for (let i = 0; i < 2; i++) {
+		const x = rnd() * size * .86;
+		const y = size * (.35 + rnd() * .5);
+		g.fillStyle = "#cba48e";
+		g.beginPath();
+		for (let k = 0; k < 9; k++) {
+			const turn = k / 9 * Math.PI * 2;
+			const r = size * (.018 + rnd() * .03);
+			g.lineTo(x + Math.cos(turn) * r * 1.6, y + Math.sin(turn) * r);
+		}
+		g.fill();
+	}
+	const damp = g.createLinearGradient(0, size, 0, size * .8);
+	damp.addColorStop(0, "rgba(92,74,54,0.45)");
+	damp.addColorStop(1, "rgba(92,74,54,0)");
+	g.fillStyle = damp;
+	g.fillRect(0, size * .8, size, size * .2);
+	for (let i = 0; i < size * 14; i++) {
+		g.fillStyle = rnd() > .5 ? "rgba(255,255,255,0.16)" : "rgba(70,56,40,0.1)";
+		g.fillRect(rnd() * size, rnd() * size, 1.6, 1.6);
+	}
+	return made.canvas;
+}
+/** Bare red brick between concrete beams. */
+function paintBrick(size) {
+	const made = board(size, size, 1);
+	if (!made) return null;
+	const g = made.ctx;
+	const rnd = seeded(5);
+	g.fillStyle = "#b9a48e";
+	g.fillRect(0, 0, size, size);
+	const rows = 44;
+	const cols = 15;
+	const bh = size / rows;
+	const bw = size / cols;
+	for (let row = 0; row < rows; row++) for (let col = -1; col <= cols; col++) {
+		const tone = rnd();
+		g.fillStyle = `rgb(${168 + tone * 34},${88 + tone * 26},${62 + tone * 20})`;
+		g.fillRect(col * bw + (row % 2 ? bw / 2 : 0) + 1, row * bh + 1, bw - 2, bh - 2);
+	}
+	g.fillStyle = "#b3aca0";
+	for (let beam = 0; beam < 5; beam++) g.fillRect(0, beam * size / 4.6, size, size * .028);
+	for (const post of [
+		0,
+		.485,
+		.965
+	]) g.fillRect(size * post, 0, size * .035, size);
+	return made.canvas;
 }
 var VARIANTS = [
 	{
@@ -1588,15 +2547,15 @@ var TRACKS = [
 	"السباق سخن"
 ];
 var PHRASES = [
-	"يا سلام على السرعة!",
-	"الجمهور قام!",
-	"كلاكس يا بطل!",
-	"الحارة كلها بتتفرج!",
+	"يا سلام على السرعة يا معلم!",
+	"الناس كلها قامت!",
+	"زمّر يا بطل!",
+	"الحارة كلها بتتفرج عليك!",
 	"عدّي يا وحش!",
-	"خد بالك من الحيط!",
-	"اصطدام! ركّز!",
+	"خد بالك من الحيطة!",
+	"خبطت! ركّز يا معلم!",
 	"يلا بينا!",
-	"السباق سخن!"
+	"السباق سخن أوي!"
 ];
 var PLACES = [
 	"الأول",
@@ -1607,22 +2566,6 @@ var PLACES = [
 	"السادس",
 	"السابع",
 	"الثامن"
-];
-var BUILDING_COLORS = [
-	0xd7c4a3,
-	0xc9845a,
-	0xe6d3b3,
-	0xb86b4a,
-	0xefe2cf,
-	0xc9a27a
-];
-var SIGNS = [
-	"بقالة",
-	"قهوة",
-	"مخبز",
-	"حلاق",
-	"عطارة",
-	"عصير"
 ];
 function mulberry32(seed) {
 	let a = seed;
@@ -1654,7 +2597,7 @@ function mountRace(host) {
 	touch.innerHTML = "<div class='pedals'><button type='button' class='pedal brake' data-act='brake' aria-label='فرامل'><b>فرامل</b></button><button type='button' class='pedal gas' data-act='throttle' aria-label='بنزين'><b>بنزين</b></button></div><button type='button' class='horn' data-act='horn' aria-label='كلاكس'>كلاكس</button><button type='button' class='nitro-btn' data-act='nitro' aria-label='نيترو'>نيترو</button><div class='cluster steer'><button type='button' data-act='left' aria-label='يسار'>◀</button><button type='button' data-act='right' aria-label='يمين'>▶</button></div><div class='gears is-hidden'><button type='button' data-act='gear-down' aria-label='غيار أنزل'>−</button><b data-k='gear'>أ١</b><button type='button' data-act='gear-up' aria-label='غيار أطلع'>+</button></div>";
 	const menu = document.createElement("div");
 	menu.className = "menu";
-	menu.innerHTML = "<div class='card'><p class='kicker'>مضمار شوارع · ٨ متسابقين</p><h1>سباق الحارة</h1><p class='lede'>سباق، أو كريزي توك: استقبل الزبون ووصّله وخد فلوس.</p><div class='choices rules'><button type='button' class='choice selected' data-mode='race'><b>سباق</b><small>٨ متسابقين</small></button><button type='button' class='choice' data-mode='taxi'><b>كريزي توك</b><small>أوردر وتوصيل</small></button></div><div id='jobs' class='is-hidden'><p class='label'>شغل الوردية</p><div class='choices rules'><button type='button' class='choice selected' data-job='tuk'><b>توك توك</b><small>توصيل زباين</small></button><button type='button' class='choice' data-job='car'><b>عربية</b><small>تاكسي المدينة</small></button><button type='button' class='choice' data-job='cargo'><b>تروسيكل</b><small>نقل بضاعة</small></button></div><p class='hint'>كل ١٥٠ متر محطة: بنزينة وسوبر ماركت وورشة. قف جواها وادفع.</p></div><p class='label'>الطريق</p><div class='choices tracks' id='tracks'></div><p class='label'>شروط السباق</p><div class='choices times'><button type='button' class='choice selected' data-time='day'><b>نهار</b><small>سما صافية</small></button><button type='button' class='choice' data-time='sunset'><b>غروب</b><small>الضوء الدافي</small></button><button type='button' class='choice' data-time='night'><b>ليل</b><small>قمر وأعمدة</small></button></div><div class='choices rules'><button type='button' class='choice' data-gfx='low'><b>رسوم خفيفة</b><small>موبايل</small></button><button type='button' class='choice' data-gfx='medium'><b>رسوم وسط</b><small>متوازنة</small></button><button type='button' class='choice' data-gfx='high'><b>رسوم عالية</b><small>تفاصيل</small></button></div><div class='choices rules'><button type='button' class='choice selected' data-laps='1'><b>لفة</b><small>سريعة</small></button><button type='button' class='choice' data-laps='2'><b>لفتين</b><small>أطول</small></button><button type='button' class='choice' data-laps='3'><b>٣ لفات</b><small>بطولة</small></button></div><div class='choices rules'><button type='button' class='choice' data-ai='easy'><b>منافس هادي</b><small>أبطأ منك</small></button><button type='button' class='choice selected' data-ai='normal'><b>منافس عادي</b><small>منافسة</small></button><button type='button' class='choice' data-ai='hard'><b>منافس شرس</b><small>بيزق</small></button></div><div class='choices'><button type='button' class='choice selected' data-vehicle='tuktuk'><i class='swatch tuk'></i><b>توك توك</b><small>برتقالي وأزرق</small></button><button type='button' class='choice' data-vehicle='bicycle'><i class='swatch bike'></i><b>دراجة</b><small>أحمر وأصفر</small></button><button type='button' class='choice' data-vehicle='scooter'><i class='swatch scoot'></i><b>سكوتر</b><small>أبيض ووردي</small></button><button type='button' class='choice' data-vehicle='car'><i class='swatch car'></i><b>عربية</b><small>سريعة وثقيلة</small></button><button type='button' class='choice' data-vehicle='moto'><i class='swatch trike'></i><b>تروسيكل</b><small>عجلة قدام واتنين ورا</small></button></div><div id='gearbox' class='is-hidden'><p class='label'>ناقل العربية</p><div class='choices rules'><button type='button' class='choice selected' data-box='auto'><b>أوتوماتيك</b><small>الغيار لوحده</small></button><button type='button' class='choice' data-box='manual'><b>مانيوال</b><small>أنت اللي تغيّر</small></button></div></div><p class='label'>الشكل والسرعة</p><div class='choices variants' id='variants'></div><div id='garage' class='is-hidden'><p class='label'>تحديث التوكتوك · بعد التارجت جائزة وبعدين الورشة والبنزينة</p><div class='choices variants' id='garage-list'></div></div><div class='gender'><button type='button' class='choice selected' data-rider='boy'><b>ولد</b><small>السائق</small></button><button type='button' class='choice' data-rider='girl'><b>بنت</b><small>السائقة</small></button></div><button type='button' class='go' data-act='start'>ابدأ السباق</button><p class='hint'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p><p class='hint'>موديلات: Vinish.dev · CC BY 4.0</p><p class='best' data-k='best'></p></div>";
+	menu.innerHTML = "<div class='card'><p class='kicker'>مضمار شوارع · ٨ متسابقين</p><h1>سباق الحارة</h1><p class='lede'>سباق، أو كريزي توك: استقبل الزبون ووصّله وخد فلوس.</p><div class='choices rules'><button type='button' class='choice selected' data-mode='race'><b>سباق</b><small>٨ متسابقين</small></button><button type='button' class='choice' data-mode='taxi'><b>كريزي توك</b><small>أوردر وتوصيل</small></button></div><div id='jobs' class='is-hidden'><p class='label'>شغل الوردية</p><div class='choices rules'><button type='button' class='choice selected' data-job='tuk'><b>توك توك</b><small>توصيل زباين</small></button><button type='button' class='choice' data-job='car'><b>عربية</b><small>تاكسي المدينة</small></button><button type='button' class='choice' data-job='cargo'><b>تروسيكل</b><small>نقل بضاعة</small></button></div><p class='hint'>البنزينة على يمين الطريق كل ١٥٠ متر. ادخل الحارة اليمين وقف، أو دوس فولّي، والوردية تكمل.</p></div><p class='label'>الطريق</p><div class='choices tracks' id='tracks'></div><p class='label'>شروط السباق</p><div class='choices times'><button type='button' class='choice selected' data-time='day'><b>نهار</b><small>سما صافية</small></button><button type='button' class='choice' data-time='sunset'><b>غروب</b><small>الضوء الدافي</small></button><button type='button' class='choice' data-time='night'><b>ليل</b><small>قمر وأعمدة</small></button></div><div class='choices rules'><button type='button' class='choice' data-gfx='low'><b>رسوم خفيفة</b><small>موبايل</small></button><button type='button' class='choice' data-gfx='medium'><b>رسوم وسط</b><small>متوازنة</small></button><button type='button' class='choice' data-gfx='high'><b>رسوم عالية</b><small>تفاصيل</small></button></div><div class='choices rules'><button type='button' class='choice selected' data-laps='1'><b>لفة</b><small>سريعة</small></button><button type='button' class='choice' data-laps='2'><b>لفتين</b><small>أطول</small></button><button type='button' class='choice' data-laps='3'><b>٣ لفات</b><small>بطولة</small></button></div><div class='choices rules'><button type='button' class='choice' data-ai='easy'><b>منافس هادي</b><small>أبطأ منك</small></button><button type='button' class='choice selected' data-ai='normal'><b>منافس عادي</b><small>منافسة</small></button><button type='button' class='choice' data-ai='hard'><b>منافس شرس</b><small>بيزق</small></button></div><div class='choices'><button type='button' class='choice selected' data-vehicle='tuktuk'><i class='swatch tuk'></i><b>توك توك</b><small>برتقالي وأزرق</small></button><button type='button' class='choice' data-vehicle='bicycle'><i class='swatch bike'></i><b>دراجة</b><small>أحمر وأصفر</small></button><button type='button' class='choice' data-vehicle='scooter'><i class='swatch scoot'></i><b>سكوتر</b><small>أبيض ووردي</small></button><button type='button' class='choice' data-vehicle='car'><i class='swatch car'></i><b>عربية</b><small>سريعة وثقيلة</small></button><button type='button' class='choice' data-vehicle='moto'><i class='swatch trike'></i><b>تروسيكل</b><small>عجلة قدام واتنين ورا</small></button></div><div id='gearbox' class='is-hidden'><p class='label'>ناقل العربية</p><div class='choices rules'><button type='button' class='choice selected' data-box='auto'><b>أوتوماتيك</b><small>الغيار لوحده</small></button><button type='button' class='choice' data-box='manual'><b>مانيوال</b><small>أنت اللي تغيّر</small></button></div></div><p class='label'>الشكل والسرعة</p><div class='choices variants' id='variants'></div><div id='garage' class='is-hidden'><p class='label'>تحديث التوكتوك · بعد التارجت جائزة وبعدين الورشة والبنزينة</p><div class='choices variants' id='garage-list'></div></div><div class='gender'><button type='button' class='choice selected' data-rider='boy'><b>ولد</b><small>السائق</small></button><button type='button' class='choice' data-rider='girl'><b>بنت</b><small>السائقة</small></button></div><button type='button' class='go' data-act='start'>ابدأ السباق</button><p class='hint'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p><p class='hint'>موديلات: Vinish.dev · CC BY 4.0</p><p class='best' data-k='best'></p></div>";
 	const sheet = document.createElement("div");
 	sheet.className = "sheet is-hidden";
 	sheet.innerHTML = "<div class='card'><p class='kicker'>النهاية</p><p class='place' data-k='finish-place'></p><p class='lede' data-k='finish-time'></p><div class='choices' id='finish-garage'></div><div class='row'><button type='button' data-act='retry'>مرة تانية</button><button type='button' class='ghost' data-act='menu'>القائمة</button></div></div>";
@@ -1664,8 +2607,10 @@ function mountRace(host) {
 	host.append(canvas, grade, streak, hud, phrase, touch, menu, sheet, pauseSheet);
 	const pitCard = document.createElement("div");
 	pitCard.className = "pit-card is-hidden";
-	pitCard.innerHTML = "<button type='button' data-supply='coffee'><b>قهوة</b><small>١٢ج · +١٠ ث</small></button><button type='button' data-supply='oil'><b>زيت</b><small>١٨ج · حالة</small></button><button type='button' data-supply='tire'><b>كاوتش</b><small>٢٨ج · بنزين</small></button>";
+	pitCard.innerHTML = "<button type='button' class='fill is-hidden' data-act='fill'><b>فولّي</b><small>ادفع وكمل</small></button><button type='button' data-supply='coffee'><b>قهوة</b><small>١٢ج · +١٠ ث</small></button><button type='button' data-supply='oil'><b>زيت</b><small>١٨ج · حالة</small></button><button type='button' data-supply='tire'><b>كاوتش</b><small>٢٨ج · بنزين</small></button>";
 	host.append(pitCard);
+	const fillBtn = pitCard.querySelector("[data-act='fill']");
+	const supplyBtns = [...pitCard.querySelectorAll("[data-supply]")];
 	const perf = document.createElement("div");
 	perf.className = "perf is-hidden";
 	host.append(perf);
@@ -1700,6 +2645,7 @@ function mountRace(host) {
 	const comboEl = hud.querySelector("[data-k='combo']");
 	const gearEl = touch.querySelector("[data-k='gear']");
 	const gearBox = touch.querySelector(".gears");
+	const hornBtn = touch.querySelector("[data-act='horn']");
 	const speedEl = hud.querySelector("[data-k='speed']");
 	const nitroFill = hud.querySelector("[data-k='nitro']");
 	const trackEl = hud.querySelector("[data-k='track']");
@@ -1723,12 +2669,18 @@ function mountRace(host) {
 	let taxiClock = 0;
 	let shiftLeft = 120;
 	let shiftElapsed = 0;
+	let hungerAt = 70;
+	let hungry = false;
+	let hungerNag = 0;
+	let mealLatch = "";
 	let combo = 1;
 	let bestCombo = 1;
 	let tripHits = 0;
 	let tripDrifts = 0;
 	let tripHorned = false;
 	let driftHeld = false;
+	let steerFlipCd = 0;
+	let prevSteer = 0;
 	let offerSeed = 1;
 	let lives = [];
 	let active = null;
@@ -1758,6 +2710,7 @@ function mountRace(host) {
 	let launchGrace = 0;
 	let phraseTimer = 0;
 	let hornCd = 0;
+	let hornLatch = false;
 	let shake = 0;
 	let raceTime = 0;
 	let finishedOnce = false;
@@ -2932,12 +3885,12 @@ function mountRace(host) {
 		const sunset = timeOfDay === "sunset";
 		paintSky();
 		scene.environment = envMaps[timeOfDay];
-		scene.environmentIntensity = night ? .42 : sunset ? 1.05 : 1.15;
+		scene.environmentIntensity = night ? .95 : sunset ? 1.05 : 1.15;
 		scene.background = new Color(night ? 1054764 : sunset ? 0xe08958 : 9359346);
 		scene.fog = new Fog(night ? 1713988 : sunset ? 0xd9a27c : 0xc5dff0, night ? 28 : 40, night ? 120 : sunset ? 130 : 150);
 		hemi.color.set(night ? 0x9eb4de : sunset ? 0xffd7b8 : 0xd7eeff);
-		hemi.groundColor.set(night ? 1709070 : sunset ? 4085096 : 9280106);
-		hemi.intensity = night ? .62 : sunset ? .68 : .85;
+		hemi.groundColor.set(night ? 4864556 : sunset ? 4085096 : 9280106);
+		hemi.intensity = night ? 1.9 : sunset ? .68 : .85;
 		sun.color.set(night ? 0xd5def2 : sunset ? 0xffc27a : 0xfff6e4);
 		sun.intensity = night ? .85 : sunset ? 2.35 : 2.55;
 		sun.position.set(night ? 18 : sunset ? -14 : 8, night ? 28 : sunset ? 16 : 32, night ? -6 : sunset ? 10 : 6);
@@ -2946,13 +3899,128 @@ function mountRace(host) {
 		renderer.toneMappingExposure = night ? .95 : sunset ? 1.02 : 1.06;
 		if (lampGlow) lampGlow.emissiveIntensity = night ? 4.2 : sunset ? .35 : .05;
 		if (windowGlow) windowGlow.emissiveIntensity = night ? 1.7 : sunset ? .28 : .08;
-		poolMat.opacity = night ? .38 : 0;
+		poolMat.opacity = night ? .3 : 0;
 		let kept = 0;
 		for (const light of streetLights) {
 			const on = night && kept < 2;
 			light.intensity = on ? 8 : 0;
 			if (on) kept += 1;
 		}
+	}
+	function canvasTexture(source) {
+		if (!source) return null;
+		const tex = new CanvasTexture(source);
+		tex.colorSpace = SRGBColorSpace;
+		tex.anisotropy = 4;
+		disposables.push(tex);
+		return tex;
+	}
+	const atlas = paintAtlas(quality === "low" ? .5 : 1);
+	const atlasMap = canvasTexture(atlas?.map);
+	const facadeMat = new MeshStandardMaterial({
+		map: atlasMap,
+		vertexColors: true,
+		alphaTest: .45,
+		side: 2,
+		roughness: .82,
+		metalness: 0,
+		envMapIntensity: .6,
+		emissive: new Color(0xffffff),
+		emissiveMap: canvasTexture(atlas?.glow),
+		emissiveIntensity: .08
+	});
+	windowGlow = facadeMat;
+	const wallSize = quality === "low" ? 256 : 512;
+	const plasterMat = new MeshStandardMaterial({
+		map: canvasTexture(paintPlaster(wallSize)),
+		roughness: .95,
+		metalness: 0,
+		envMapIntensity: .6
+	});
+	const brickMat = new MeshStandardMaterial({
+		map: canvasTexture(paintBrick(wallSize)),
+		roughness: .95,
+		metalness: 0,
+		envMapIntensity: .6
+	});
+	disposables.push(facadeMat, plasterMat, brickMat);
+	function quadMesh(list, material, wholeImage = false) {
+		const positions = new Float32Array(list.length * 12);
+		const uvs = new Float32Array(list.length * 8);
+		const colors = new Float32Array(list.length * 12);
+		const indices = [];
+		const tint = new Color();
+		list.forEach((quad, i) => {
+			quad.corners.forEach((corner, k) => positions.set(corner, i * 12 + k * 3));
+			const [x, y, w, h] = wholeImage ? [
+				0,
+				0,
+				ATLAS.width,
+				ATLAS.height
+			] : cellRect(quad.cell);
+			const pad = wholeImage ? 0 : 1.5;
+			const u0 = (x + pad) / ATLAS.width;
+			const u1 = (x + w - pad) / ATLAS.width;
+			const v0 = 1 - (y + h - pad) / ATLAS.height;
+			const v1 = 1 - (y + pad) / ATLAS.height;
+			uvs.set([
+				u0,
+				v0,
+				u1,
+				v0,
+				u1,
+				v1,
+				u0,
+				v1
+			], i * 8);
+			tint.setHex(quad.tint);
+			for (let k = 0; k < 4; k++) colors.set([
+				tint.r,
+				tint.g,
+				tint.b
+			], i * 12 + k * 3);
+			const at = i * 4;
+			indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
+		});
+		const geo = new BufferGeometry();
+		geo.setAttribute("position", new BufferAttribute(positions, 3));
+		geo.setAttribute("uv", new BufferAttribute(uvs, 2));
+		if (!wholeImage) geo.setAttribute("color", new BufferAttribute(colors, 3));
+		geo.setIndex(indices);
+		geo.computeVertexNormals();
+		const mesh = new Mesh(geo, material);
+		mesh.receiveShadow = true;
+		return mesh;
+	}
+	function placeFacades(kit, adMaterials) {
+		const dummy = new Object3D();
+		const color = new Color();
+		const fill = (geo, list, material) => {
+			if (!list.length) return;
+			const mesh = new InstancedMesh(geo, material, list.length);
+			list.forEach((item, index) => {
+				dummy.position.set(item.x, item.y, item.z);
+				dummy.rotation.set(0, item.yaw, 0);
+				dummy.scale.set(item.sx, item.sy, item.sz);
+				dummy.updateMatrix();
+				mesh.setMatrixAt(index, dummy.matrix);
+				mesh.setColorAt(index, color.setHex(item.tint));
+			});
+			mesh.instanceMatrix.needsUpdate = true;
+			if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+			mesh.castShadow = quality !== "low";
+			mesh.receiveShadow = true;
+			city.add(mesh);
+		};
+		fill(new BoxGeometry(1, 1, 1), kit.walls, plasterMat);
+		fill(new BoxGeometry(1, 1, 1), kit.bricks, brickMat);
+		fill(new BoxGeometry(1, 1, 1), kit.boxes, mat(0xffffff, .9));
+		fill(new CylinderGeometry(.5, .5, 1, 8), kit.rounds, mat(0xffffff, .9));
+		if (kit.quads.length) city.add(quadMesh(kit.quads, facadeMat));
+		adMaterials.forEach((material, index) => {
+			const list = kit.ads.filter((ad) => ad.ad === index);
+			if (list.length) city.add(quadMesh(list, material, true));
+		});
 	}
 	let cityOwned = [];
 	let hazards = [];
@@ -3146,36 +4214,7 @@ function mountRace(host) {
 			stripe.rotation.y = zebraAt.yaw;
 			city.add(stripe);
 		}
-		const buildings = new InstancedMesh(new BoxGeometry(1, 1, 1), mat(0xffffff, .92), 80);
-		buildings.receiveShadow = true;
-		const windowMat = new MeshStandardMaterial({
-			color: 0xffffff,
-			roughness: .16,
-			metalness: .12,
-			emissive: new Color(0xffe2b8),
-			emissiveIntensity: .28
-		});
-		windowGlow = windowMat;
-		disposables.push(windowMat);
-		const windows = new InstancedMesh(new PlaneGeometry(1, 1), windowMat, 420);
 		persons = [];
-		let bi = 0;
-		let wi = 0;
-		const signColors = [
-			"#1d4e89",
-			"#8c2f2f",
-			"#2f6b3a",
-			"#c45512",
-			"#3d348b",
-			"#1f6b6b"
-		];
-		const shopGlowMat = new MeshStandardMaterial({
-			color: 0xffe1b0,
-			emissive: new Color(0xffb15a),
-			emissiveIntensity: .9,
-			roughness: .4
-		});
-		disposables.push(shopGlowMat);
 		const samples = COURSE.samples;
 		const adMaterials = ADS.map((ad) => {
 			const tex = makeAdTexture(ad);
@@ -3191,143 +4230,13 @@ function mountRace(host) {
 			disposables.push(material);
 			return material;
 		});
-		function placeHaraStreet() {
-			const kit = buildHaraKit(samples, ROAD_HALF);
-			const plaster = mat(0xffffff, .9);
-			const fill = (geo, list, material = plaster, colored = true) => {
-				if (!list.length) return;
-				const mesh = new InstancedMesh(geo, material, list.length);
-				list.forEach((item, index) => {
-					dummy.position.set(item.x, item.y, item.z);
-					dummy.rotation.set(0, item.yaw, 0);
-					dummy.scale.set(item.sx, item.sy, item.sz);
-					dummy.updateMatrix();
-					mesh.setMatrixAt(index, dummy.matrix);
-					if (colored) mesh.setColorAt(index, color.setHex(item.tint));
-				});
-				mesh.instanceMatrix.needsUpdate = true;
-				if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-				mesh.castShadow = quality !== "low";
-				mesh.receiveShadow = true;
-				city.add(mesh);
-			};
-			fill(new BoxGeometry(1, 1, 1), [
-				...kit.masses,
-				...kit.trims,
-				...kit.bases,
-				...kit.awnings,
-				...kit.balconies,
-				...kit.laundry,
-				...kit.units,
-				...kit.props
-			]);
-			fill(new PlaneGeometry(1, 1), kit.windows, windowMat);
-			fill(new PlaneGeometry(1, 1), kit.screens);
-			fill(new CylinderGeometry(.5, .5, 1, 8), kit.dishes);
-			fill(new CylinderGeometry(.45, .5, 1, 8), kit.tanks);
-			for (let shop = 0; shop < adMaterials.length; shop++) fill(new PlaneGeometry(1, 1), kit.ads.filter((ad) => ad.tint === shop), adMaterials[shop], false);
-			const room = quality === "low" ? 20 : 40;
-			for (const person of kit.people) {
-				if (persons.length >= room) break;
-				persons.push(person);
-			}
+		const kit = buildFacades(samples, ROAD_HALF, trackId === "corniche" ? "corniche" : trackId === "alleys" ? "alleys" : "hara", adMaterials.length, quality === "low");
+		placeFacades(kit, adMaterials);
+		const room = quality === "low" ? 20 : 40;
+		for (const person of kit.people) {
+			if (persons.length >= room) break;
+			persons.push(person);
 		}
-		if (trackId === "hara") placeHaraStreet();
-		else for (let i = 0; i < samples.length && bi < 80; i += 6) {
-			const point = samples[i];
-			const ahead = samples[(i + 2) % samples.length];
-			if (Math.hypot(point.tx - ahead.tx, point.tz - ahead.tz) > .45) continue;
-			for (const side of [-1, 1]) {
-				if (bi >= 80) break;
-				const h = 6 + rand() * 6;
-				const depth = 5.2;
-				const width = 7.2;
-				const outward = ROAD_HALF + 1.8 + depth / 2;
-				dummy.position.set(point.x + point.rx * side * outward, h / 2, point.z + point.rz * side * outward);
-				dummy.rotation.set(0, point.yaw, 0);
-				dummy.scale.set(depth, h, width);
-				dummy.updateMatrix();
-				buildings.setMatrixAt(bi, dummy.matrix);
-				color.setHex(BUILDING_COLORS[bi % BUILDING_COLORS.length]);
-				buildings.setColorAt(bi, color);
-				const face = ROAD_HALF + 1.62;
-				const faceYaw = Math.atan2(-side * point.rx, -side * point.rz);
-				const awningColors = [
-					0xc0392b,
-					1920649,
-					0xe07a32,
-					3107642,
-					0xf0c014,
-					7028620
-				];
-				const front = solidBox(.22, 2.15, 6.2, 1840916, .84);
-				front.position.set(point.x + point.rx * side * (ROAD_HALF + 1.55), 1.08, point.z + point.rz * side * (ROAD_HALF + 1.55));
-				front.rotation.y = point.yaw;
-				const awning = solidBox(.85, .12, 6.4, awningColors[bi % awningColors.length], .62);
-				awning.position.set(point.x + point.rx * side * (ROAD_HALF + 1.15), 2.25, point.z + point.rz * side * (ROAD_HALF + 1.15));
-				awning.rotation.y = point.yaw;
-				const shopGlow = new Mesh(new BoxGeometry(.1, .1, 5.6), shopGlowMat);
-				shopGlow.position.set(point.x + point.rx * side * (ROAD_HALF + 1.22), 2.08, point.z + point.rz * side * (ROAD_HALF + 1.22));
-				shopGlow.rotation.y = point.yaw;
-				city.add(front, awning, shopGlow);
-				for (let row = 0; row < 3; row++) for (let col = 0; col < 2; col++) {
-					const yy = 1.8 + row * 2.1;
-					if (yy > h - .8 || wi >= 420) continue;
-					const along = (col - .5) * 2.2;
-					dummy.position.set(point.x + point.rx * side * face + point.tx * along, yy, point.z + point.rz * side * face + point.tz * along);
-					dummy.rotation.set(0, faceYaw, 0);
-					dummy.scale.set(.9, 1.15, 1);
-					dummy.updateMatrix();
-					windows.setMatrixAt(wi, dummy.matrix);
-					color.setHex(rand() > .7 ? 0xf3d7a4 : 0xb7d7e6);
-					windows.setColorAt(wi, color);
-					wi++;
-				}
-				if (h > 6.4 && persons.length < (quality === "low" ? 16 : 40) && bi % 2 === 0) {
-					const by = 3.2;
-					const slab = solidBox(2.1, .1, .7, 9077112, .85);
-					slab.position.set(point.x + point.rx * side * (face + .2), by, point.z + point.rz * side * (face + .2));
-					slab.rotation.y = point.yaw;
-					city.add(slab);
-					persons.push({
-						x: point.x + point.rx * side * face,
-						y: 3.62,
-						z: point.z + point.rz * side * face,
-						phase: rand() * 6,
-						yaw: Math.atan2(side * point.rx, side * point.rz),
-						spot: "balcony",
-						scale: .88 + rand() * .16
-					});
-				}
-				if (bi % 3 === 0) {
-					const tex = makeSignTexture(SIGNS[bi % SIGNS.length], signColors[bi % signColors.length], "#f7f1e6");
-					if (tex) {
-						const signMat = new MeshStandardMaterial({
-							map: tex,
-							roughness: .6
-						});
-						disposables.push(signMat);
-						const sign = new Mesh(new PlaneGeometry(2.8, 1.15), signMat);
-						sign.position.set(point.x + point.rx * side * (face - .05) + point.tx * 1.6, 2.55, point.z + point.rz * side * (face - .05) + point.tz * 1.6);
-						sign.rotation.y = faceYaw;
-						city.add(sign);
-					}
-				}
-				const board = new Mesh(new PlaneGeometry(4.8, 2.35), adMaterials[bi % adMaterials.length]);
-				const adY = Math.min(h - 1.35, 4.7);
-				board.position.set(point.x + point.rx * side * (face - .02), adY, point.z + point.rz * side * (face - .02));
-				board.rotation.y = faceYaw;
-				city.add(board);
-				bi++;
-			}
-		}
-		buildings.count = bi;
-		windows.count = wi;
-		if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true;
-		if (windows.instanceColor) windows.instanceColor.needsUpdate = true;
-		buildings.instanceMatrix.needsUpdate = true;
-		windows.instanceMatrix.needsUpdate = true;
-		if (trackId !== "hara" && bi > 0) city.add(buildings, windows);
 		const crowdCap = quality === "low" ? 72 : quality === "high" ? 180 : 120;
 		const crowdStep = quality === "low" ? 6 : 3;
 		for (let i = 0; i < samples.length && persons.length < crowdCap; i += crowdStep) {
@@ -3354,8 +4263,8 @@ function mountRace(host) {
 			metalness: 0
 		});
 		disposables.push(clothMat);
-		bodies = new InstancedMesh(new CapsuleGeometry(.16, .36, 3, 6), clothMat, persons.length);
-		heads = new InstancedMesh(new SphereGeometry(.145, 10, 8), mat(0xf0c2a2, .62), persons.length);
+		bodies = new InstancedMesh(new CapsuleGeometry(.16, .36, 2, 6), clothMat, persons.length);
+		heads = new InstancedMesh(new SphereGeometry(.145, 8, 5), mat(0xf0c2a2, .62), persons.length);
 		bodies.castShadow = true;
 		heads.castShadow = true;
 		const shirtColors = [
@@ -3366,11 +4275,11 @@ function mountRace(host) {
 			7028620,
 			0xe07a32
 		];
-		const armGeo = new CapsuleGeometry(.045, .18, 3, 5);
+		const armGeo = new CapsuleGeometry(.045, .18, 1, 4);
 		armsL = new InstancedMesh(armGeo, clothMat, persons.length);
 		armsR = new InstancedMesh(armGeo, clothMat, persons.length);
-		pants = new InstancedMesh(new CapsuleGeometry(.15, .2, 2, 5), clothMat, persons.length);
-		hair = new InstancedMesh(new SphereGeometry(.135, 8, 6), clothMat, persons.length);
+		pants = new InstancedMesh(new CapsuleGeometry(.15, .2, 1, 5), clothMat, persons.length);
+		hair = new InstancedMesh(new SphereGeometry(.135, 6, 4), clothMat, persons.length);
 		armsL.castShadow = true;
 		armsR.castShadow = true;
 		pants.castShadow = true;
@@ -3410,17 +4319,15 @@ function mountRace(host) {
 		const trunks = new InstancedMesh(new CylinderGeometry(.12, .18, 3.1, 5), mat(9067058, .9), 40);
 		const crowns = new InstancedMesh(new SphereGeometry(.95, 6, 5), mat(3112262, .85), 40);
 		let palms = 0;
-		for (let i = 0; i < COURSE.samples.length && palms < 40; i += 14) {
-			const point = COURSE.samples[i];
-			const side = i % 28 === 0 ? -1 : 1;
-			const out = ROAD_HALF + 3.4;
-			dummy.position.set(point.x + point.rx * side * out, 1.55, point.z + point.rz * side * out);
+		for (const gap of kit.gaps) {
+			if (palms >= 40) break;
+			dummy.position.set(gap.x, 1.55, gap.z);
 			dummy.rotation.set(0, 0, 0);
 			dummy.scale.set(1, 1, 1);
 			dummy.updateMatrix();
 			trunks.setMatrixAt(palms, dummy.matrix);
 			dummy.position.y = 3.25;
-			dummy.scale.set(1, .45, 1);
+			dummy.scale.set(1, .7, 1);
 			dummy.updateMatrix();
 			crowns.setMatrixAt(palms, dummy.matrix);
 			palms++;
@@ -3547,40 +4454,45 @@ function mountRace(host) {
 				flee: 0
 			});
 		}
-		const foulBoard = document.createElement("canvas");
-		foulBoard.width = 256;
-		foulBoard.height = 128;
-		const foulCtx = foulBoard.getContext("2d");
-		if (foulCtx) {
-			foulCtx.fillStyle = "#2f6b3a";
-			foulCtx.fillRect(0, 0, 256, 128);
-			foulCtx.fillStyle = "#f7f1e6";
-			foulCtx.textAlign = "center";
-			foulCtx.direction = "rtl";
-			foulCtx.font = "700 78px Cairo, Noto Naskh Arabic, sans-serif";
-			foulCtx.fillText("فول", 128, 92);
-		}
-		const foulMap = new CanvasTexture(foulBoard);
-		disposables.push(foulMap);
-		const foulMat = new SpriteMaterial({
-			map: foulMap,
-			transparent: true,
-			depthWrite: false
-		});
-		disposables.push(foulMat);
-		for (let s = 30; s < COURSE.length - 18; s += 56) for (const sideSign of [-1, 1]) {
-			const cartS = s + (sideSign > 0 ? 18 : 0);
-			if (sideSign > 0 && onServiceBay(cartS, COURSE.length)) continue;
+		const foodBoard = (label, ink) => {
+			const board = document.createElement("canvas");
+			board.width = 256;
+			board.height = 128;
+			const ctx = board.getContext("2d");
+			if (ctx) {
+				ctx.fillStyle = ink;
+				ctx.fillRect(0, 0, 256, 128);
+				ctx.fillStyle = "#f7f1e6";
+				ctx.textAlign = "center";
+				ctx.direction = "rtl";
+				ctx.font = "700 72px Cairo, Noto Naskh Arabic, sans-serif";
+				ctx.fillText(label, 128, 88);
+			}
+			const map = new CanvasTexture(board);
+			disposables.push(map);
+			const material = new SpriteMaterial({
+				map,
+				transparent: true,
+				depthWrite: false
+			});
+			disposables.push(material);
+			return material;
+		};
+		const foulMat = foodBoard("فول", "#2f6b3a");
+		const liverMat = foodBoard("كبدة", "#6b2430");
+		const placeFood = (kind, cartS, sideSign) => {
+			if (onServiceBay(cartS, COURSE.length)) return;
 			const point = sampleAt(cartS);
 			const side = sideSign * (ROAD_HALF - 1.2);
 			const group = new Group();
-			const cart = new Mesh(new BoxGeometry(1.15, .78, 1.85), mat(3107642, .7));
+			const body = kind === "liver" ? 7021616 : 3107642;
+			const cart = new Mesh(new BoxGeometry(1.15, .78, 1.85), mat(body, .7));
 			cart.position.y = .5;
-			const pot = new Mesh(new CylinderGeometry(.32, .24, .38, 10), mat(0xc0392b, .48));
+			const pot = new Mesh(new CylinderGeometry(.32, .24, .38, 10), mat(kind === "liver" ? 2760984 : 0xc0392b, .48));
 			pot.position.set(0, 1.05, .2);
-			const lid = new Mesh(new CylinderGeometry(.34, .34, .06, 10), mat(0xe7c98a, .4, .4));
+			const lid = new Mesh(new CylinderGeometry(.34, .34, .06, 10), mat(kind === "liver" ? 0xc9845a : 0xe7c98a, .4, .4));
 			lid.position.set(0, 1.26, .2);
-			const canopy = new Mesh(new BoxGeometry(1.45, .08, 2.05), mat(0xe07a32, .55));
+			const canopy = new Mesh(new BoxGeometry(1.45, .08, 2.05), mat(kind === "liver" ? 9187119 : 0xe07a32, .55));
 			canopy.position.y = 1.72;
 			const pole = new Mesh(new CylinderGeometry(.04, .04, 1.15, 6), mat(1710618, .6));
 			pole.position.set(.45, 1.15, -.7);
@@ -3589,17 +4501,17 @@ function mountRace(host) {
 			wheelL.position.set(-.48, .18, .45);
 			const wheelR = wheelL.clone();
 			wheelR.position.z = -.55;
-			const sign = new Sprite(foulMat);
+			const sign = new Sprite(kind === "liver" ? liverMat : foulMat);
 			sign.position.set(0, 2.15, 0);
 			sign.scale.set(2.2, 1.1, 1);
 			group.add(cart, pot, lid, canopy, pole, wheelL, wheelR, sign);
 			const x = point.x + point.rx * side;
 			const z = point.z + point.rz * side;
 			group.position.set(x, 0, z);
-			group.rotation.y = point.yaw + (sideSign > 0 ? .15 : -.15);
+			group.rotation.y = point.yaw + sideSign * .15;
 			city.add(group);
 			hazards.push({
-				kind: "foul",
+				kind,
 				x,
 				z,
 				yaw: point.yaw,
@@ -3610,8 +4522,12 @@ function mountRace(host) {
 				hitCd: 0,
 				flee: 0
 			});
+		};
+		for (let s = 30; s < COURSE.length - 18; s += 56) {
+			placeFood("foul", s, -1);
+			placeFood("liver", s + 24, 1);
 		}
-		mergeStatic(city, [...motes, ...hazards.filter((hazard) => hazard.kind !== "foul").map((hazard) => hazard.mesh)]);
+		mergeStatic(city, [...motes, ...hazards.filter((hazard) => hazard.kind !== "foul" && hazard.kind !== "liver").map((hazard) => hazard.mesh)]);
 		cityOwned = disposables.splice(cityMark);
 		applyAtmosphere();
 	}
@@ -3745,6 +4661,7 @@ function mountRace(host) {
 	let poacher = null;
 	let poachIndex = 0;
 	let poachCd = 0;
+	let poacherHitCd = 0;
 	const TRAFFIC_IDS = [
 		"car-city",
 		"car-taxi",
@@ -3882,10 +4799,33 @@ function mountRace(host) {
 		} catch {}
 	}
 	function shout(text, hold = 1.35) {
-		phrase.classList.remove("count");
+		phrase.classList.remove("count", "talk");
 		phrase.textContent = text ?? PHRASES[Math.floor(Math.random() * PHRASES.length)];
 		phrase.classList.add("show");
 		phraseTimer = hold;
+	}
+	function speakPassenger(text, voice, hold = 1.7, mood = "talk") {
+		shout(text, hold);
+		phrase.classList.add("talk");
+		if (voice === "crate") {
+			tone(mood === "mad" ? 140 : 220, .12, "square", .04);
+			return;
+		}
+		try {
+			if (typeof speechSynthesis === "undefined") return;
+			const uttered = new SpeechSynthesisUtterance(text);
+			uttered.lang = "ar-EG";
+			const woman = voice === "woman";
+			uttered.pitch = woman ? mood === "mad" ? 1.7 : 1.48 : mood === "mad" ? .62 : .76;
+			uttered.rate = mood === "rush" || mood === "mad" ? 1.14 : woman ? 1.05 : .98;
+			const voices = speechSynthesis.getVoices();
+			const arabic = voices.filter((item) => /ar/i.test(item.lang));
+			const pool = arabic.length ? arabic : voices;
+			const picked = woman ? pool.find((item) => /female|woman|sara|salma|laila|zeina|hoda|amirah/i.test(item.name)) : pool.find((item) => /male|man|tarik|maged|hamed|shakir/i.test(`${item.name} ${item.voiceURI}`));
+			if (picked) uttered.voice = picked;
+			speechSynthesis.cancel();
+			speechSynthesis.speak(uttered);
+		} catch {}
 	}
 	let audioCtx = null;
 	let engineOsc = null;
@@ -4174,6 +5114,7 @@ function mountRace(host) {
 		scene.remove(root);
 	}
 	function clearActors() {
+		parkPassenger();
 		if (player) releaseRoot(player.root);
 		for (const rival of rivals) releaseRoot(rival.root);
 		rivals.length = 0;
@@ -4254,6 +5195,29 @@ function mountRace(host) {
 	const taxiArrow = new Mesh(new ConeGeometry(.26, .95, 4), new MeshBasicMaterial({ color: 0xf2c14e }));
 	taxiArrow.visible = false;
 	scene.add(taxiArrow);
+	const hungerBoard = document.createElement("canvas");
+	hungerBoard.width = 256;
+	hungerBoard.height = 128;
+	const hungerCtx = hungerBoard.getContext("2d");
+	if (hungerCtx) {
+		hungerCtx.fillStyle = "#f2c14e";
+		hungerCtx.fillRect(0, 0, 256, 128);
+		hungerCtx.fillStyle = "#12100e";
+		hungerCtx.textAlign = "center";
+		hungerCtx.direction = "rtl";
+		hungerCtx.font = "800 78px Cairo, Noto Naskh Arabic, sans-serif";
+		hungerCtx.fillText("جعان", 128, 90);
+	}
+	const hungerMap = new CanvasTexture(hungerBoard);
+	disposables.push(hungerMap);
+	const hungerSign = new Sprite(new SpriteMaterial({
+		map: hungerMap,
+		transparent: true,
+		depthWrite: false
+	}));
+	hungerSign.scale.set(2.1, 1.05, 1);
+	hungerSign.visible = false;
+	scene.add(hungerSign);
 	const customer = new Group();
 	const customerBody = new Mesh(new CapsuleGeometry(.18, .42, 4, 8), new MeshStandardMaterial({
 		color: 0xf2c14e,
@@ -4267,9 +5231,104 @@ function mountRace(host) {
 	customerHead.position.y = 1.28;
 	const customerArm = new Mesh(new CapsuleGeometry(.05, .28, 3, 4), customerBody.material);
 	customerArm.position.set(.24, .95, 0);
-	customer.add(customerBody, customerHead, customerArm);
+	const customerHair = new Mesh(new SphereGeometry(.15, 10, 8), new MeshStandardMaterial({
+		color: 1708557,
+		roughness: .85
+	}));
+	customerHair.position.set(0, 1.38, .02);
+	const customerSkirt = new Mesh(new CylinderGeometry(.2, .26, .32, 8), new MeshStandardMaterial({
+		color: 0xc23b5a,
+		roughness: .7
+	}));
+	customerSkirt.position.y = .46;
+	customerSkirt.visible = false;
+	const customerCrate = new Mesh(new BoxGeometry(.62, .46, .62), mat(0xc9845a, .7).clone());
+	customerCrate.position.y = .36;
+	customerCrate.visible = false;
+	customer.add(customerBody, customerHead, customerArm, customerHair, customerSkirt, customerCrate);
 	customer.visible = false;
 	scene.add(customer);
+	let passenger = null;
+	let alightNext = "offers";
+	const passengerFrom = new Vector3();
+	const passengerDoor = new Vector3();
+	function parkPassenger() {
+		if (customer.parent && customer.parent !== scene) scene.attach(customer);
+		customer.visible = false;
+		customer.scale.setScalar(1);
+		passenger = null;
+	}
+	function seatLocal(out) {
+		const kind = player?.kind;
+		if (passenger?.voice === "crate") out.set(0, .78, .55);
+		else if (kind === "car") out.set(.42, .72, .22);
+		else if (kind === "bicycle" || kind === "scooter") out.set(.22, .78, .36);
+		else out.set(.46, 1.05, .42);
+		return out;
+	}
+	function dressPassenger(offer) {
+		const voice = riderVoice(offer.name, !!offer.haul);
+		const woman = voice === "woman";
+		const person = voice !== "crate";
+		customerBody.visible = person;
+		customerHead.visible = person;
+		customerArm.visible = person;
+		customerHair.visible = person;
+		customerSkirt.visible = woman;
+		customerCrate.visible = !person;
+		if (person) {
+			customerBody.material.color.setHex(offer.color);
+			customerHair.scale.set(1, woman ? .9 : .42, woman ? 1.05 : .8);
+			customerHair.position.y = woman ? 1.36 : 1.44;
+			if (woman) customerSkirt.material.color.setHex(offer.color);
+		} else customerCrate.material.color.setHex(offer.color);
+		return voice;
+	}
+	function updatePassenger(dt) {
+		if (!passenger || !player) return;
+		if (passenger.phase === "board") {
+			passenger.t += dt / 1.15;
+			const u = Math.min(1, passenger.t);
+			seatLocal(passengerDoor);
+			player.visual.localToWorld(passengerDoor);
+			customer.position.lerpVectors(passengerFrom, passengerDoor, u);
+			customer.position.y += Math.sin(u * Math.PI) * .55;
+			customer.rotation.y = player.yaw + Math.sin(u * 8) * .25;
+			customer.scale.setScalar(1.08 + -.28 * u);
+			customerArm.rotation.z = Math.sin(raceTime * 14) * .95;
+			customerArm.rotation.x = -.4;
+			if (u < 1) return;
+			player.visual.attach(customer);
+			customer.position.copy(seatLocal(passengerDoor));
+			customer.rotation.set(0, 0, 0);
+			customer.scale.setScalar(.8);
+			passenger.phase = "sit";
+			passenger.t = 0;
+			return;
+		}
+		if (passenger.phase === "sit") {
+			const seat = seatLocal(passengerDoor);
+			const bob = Math.sin(raceTime * 8) * .025 * Math.min(1, Math.abs(player.speed) / 5);
+			customer.position.set(seat.x, seat.y + bob, seat.z);
+			customer.rotation.set(0, 0, 0);
+			customer.scale.setScalar(.8);
+			const nagging = !!active && tripShouldNag(fareAge, active.clock);
+			customerArm.rotation.x = nagging ? -1.05 : -.25;
+			customerArm.rotation.z = nagging ? .2 + Math.sin(raceTime * 12) * .75 : .35;
+			customerHead.rotation.y = nagging ? Math.sin(raceTime * 7) * .45 : Math.sin(raceTime * 2) * .08;
+			return;
+		}
+		passenger.t += dt / 1.25;
+		const u = Math.min(1, passenger.t);
+		const curb = nearestCourse(player.x, player.z, player.along);
+		const side = curb.side >= 0 ? 2.35 : -2.35;
+		passengerDoor.set(curb.x + curb.rx * side, 0, curb.z + curb.rz * side);
+		customer.position.lerpVectors(passengerFrom, passengerDoor, u);
+		customer.position.y += Math.sin(u * Math.PI) * .28;
+		customer.rotation.y = Math.atan2(passengerDoor.x - passengerFrom.x, passengerDoor.z - passengerFrom.z);
+		customer.scale.setScalar(.8 + .28 * u);
+		customerArm.rotation.z = passenger.voice === "woman" ? Math.sin(u * 10) * .4 : Math.sin(raceTime * 16) * .8;
+	}
 	function makeStand() {
 		const pad = makeBeacon();
 		const group = new Group();
@@ -4317,20 +5376,18 @@ function mountRace(host) {
 			label: ""
 		};
 	}
-	const stands = [
-		makeStand(),
-		makeStand(),
-		makeStand()
-	];
+	const stands = Array.from({ length: 10 }, () => makeStand());
 	const arrowDir = new Vector3();
 	const arrowUp = new Vector3(0, 1, 0);
+	const gasAim = new Vector3();
 	function hideTaxi() {
 		taxiArrow.visible = false;
+		hungerSign.visible = false;
 		pickPad.visible = false;
 		dropPad.visible = false;
 		shopPad.visible = false;
 		gasPad.visible = false;
-		customer.visible = false;
+		parkPassenger();
 		for (const stand of stands) {
 			stand.pad.visible = false;
 			stand.group.visible = false;
@@ -4364,7 +5421,7 @@ function mountRace(host) {
 	function showOffers() {
 		pickPad.visible = false;
 		dropPad.visible = false;
-		customer.visible = false;
+		parkPassenger();
 		taxiArrow.visible = false;
 		const side = Math.min(ROAD_HALF - .8, 2.2);
 		lives.forEach((offer, index) => {
@@ -4372,9 +5429,10 @@ function mountRace(host) {
 			if (!stand) return;
 			stand.body.material.color.setHex(offer.color);
 			tintGroup(stand.pad, offer.color);
-			parkFare(stand.pad, offer.pickS, index === 1 ? -side : side);
-			parkFare(stand.group, offer.pickS, index === 1 ? -side : side);
-			offer.side = index === 1 ? -side : side;
+			const sideSign = index % 2 === 0 ? 1 : -1;
+			parkFare(stand.pad, offer.pickS, sideSign * side);
+			parkFare(stand.group, offer.pickS, sideSign * side);
+			offer.side = sideSign * side;
 			const haul = !!offer.haul;
 			stand.body.visible = !haul;
 			stand.head.visible = !haul;
@@ -4393,7 +5451,7 @@ function mountRace(host) {
 			stand.label = "";
 		}
 		fareWho.textContent = "اختار زبون";
-		fareWhere.textContent = lives.map((offer) => `${offer.label} ${offer.meters}`).join(" · ");
+		fareWhere.textContent = `${lives.length} زباين على الطريق`;
 		fareChip.classList.remove("is-hidden");
 		farePop = 1.5;
 	}
@@ -4405,6 +5463,7 @@ function mountRace(host) {
 		tripHorned = false;
 		fareAge = 0;
 		taxiClock = offer.clock;
+		const from = stands[lives.indexOf(offer)]?.group.position.clone() ?? player?.root.position.clone() ?? new Vector3();
 		for (const stand of stands) {
 			stand.pad.visible = false;
 			stand.group.visible = false;
@@ -4417,8 +5476,80 @@ function mountRace(host) {
 		fareWho.textContent = offer.name;
 		fareWhere.textContent = offer.ask;
 		fareChip.classList.remove("is-hidden");
-		farePop = 1.6;
-		shout(offer.ask, 1.4);
+		farePop = 2.2;
+		const voice = dressPassenger(offer);
+		const late = pickupIsLate(shiftElapsed - offer.born, offer.passed);
+		if (customer.parent && customer.parent !== scene) scene.attach(customer);
+		customer.visible = true;
+		customer.position.copy(from);
+		customer.scale.setScalar(1.08);
+		customer.rotation.y = player?.yaw ?? 0;
+		passengerFrom.copy(from);
+		passenger = {
+			phase: "board",
+			t: 0,
+			voice,
+			nag: 2.8,
+			nagN: 0
+		};
+		speakPassenger(boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late ? "mad" : "glad");
+	}
+	function payAndLeave(forcedLate) {
+		if (!active || !player || taxiStep === "alight") return;
+		const offer = active;
+		const late = forcedLate || tripIsLate(fareAge, offer.clock);
+		const voice = passenger?.voice ?? riderVoice(offer.name, !!offer.haul);
+		const line = dropLine(voice, {
+			late,
+			hits: tripHits,
+			horned: tripHorned,
+			drifts: tripDrifts
+		}, offerSeed + taxiDrops);
+		if (tripHits === 0 && !late) combo = bumpCombo(combo);
+		else if (late || tripHits > 0) combo = breakCombo();
+		bestCombo = Math.max(bestCombo, combo);
+		const pay = settleFare(offer, {
+			seconds: fareAge,
+			hits: tripHits,
+			drifts: tripDrifts,
+			horned: tripHorned
+		}, combo);
+		const before = earned;
+		earned += pay;
+		wallet += pay;
+		taxiMoney += pay;
+		taxiDrops += 1;
+		shiftLeft = grantShift(shiftLeft, shiftElapsed, !late && isFastDrop(fareAge, offer.clock));
+		saveRig();
+		tone(late ? 196 : 880, .1, "square", .05);
+		tone(late ? 146 : 1174, .18, "triangle", .04);
+		comboEl.textContent = `x${combo}`;
+		let extra = "";
+		if (crossedStage(before, earned)) {
+			const reward = stageReward(stageFor(before).level);
+			wallet += reward;
+			saveRig();
+			extra = ` · جائزة ${reward}`;
+		}
+		alightNext = taxiDrops >= 10 ? "done" : extra ? "shop" : "offers";
+		fareWho.textContent = offer.name;
+		fareWhere.textContent = `+${pay} ج${extra}`;
+		fareChip.classList.remove("is-hidden");
+		farePop = 2.6;
+		speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
+		if (!passenger) dressPassenger(offer);
+		if (customer.parent !== scene) scene.attach(customer);
+		customer.visible = true;
+		passengerFrom.copy(customer.position);
+		passenger = {
+			phase: "exit",
+			t: 0,
+			voice,
+			nag: 0,
+			nagN: 0
+		};
+		active = null;
+		taxiStep = "alight";
 	}
 	let pitPads = [];
 	let pitRoot = null;
@@ -4513,7 +5644,7 @@ function mountRace(host) {
 		];
 		for (const mark of stationMarks(COURSE.length)) for (const bay of bays) {
 			const point = sampleAt(mark + bay.at);
-			const padSide = Math.max(1.35, ROAD_HALF - 1.15);
+			const padSide = Math.max(1.6, ROAD_HALF - 2.05);
 			const shedSide = ROAD_HALF + 1.55;
 			const group = new Group();
 			const ox = point.rx * (shedSide - padSide);
@@ -4631,7 +5762,7 @@ function mountRace(host) {
 	}
 	function fixBody() {
 		if (condition >= 98) {
-			shout("المركبة سليمة", .6);
+			shout("العربية سليمة يا معلم", .6);
 			return;
 		}
 		const cost = repairCost(condition);
@@ -4664,19 +5795,82 @@ function mountRace(host) {
 		saveRig();
 		shout(next.shout, .7);
 	}
+	function shoulderBay(kind) {
+		if (!player) return null;
+		const len = Math.max(1, COURSE.length);
+		const me = nearestCourse(player.x, player.z, player.along);
+		let best = null;
+		for (const pad of pitPads) {
+			if (pad.kind !== kind) continue;
+			const along = Math.abs(loopGap(player.along, pad.s, len));
+			if (!best || along < best.along) best = {
+				pad,
+				along
+			};
+		}
+		if (!best) return null;
+		return {
+			...best,
+			onShoulder: me.side > Math.max(.9, ROAD_HALF - 2.7)
+		};
+	}
+	function enteredBay(bay) {
+		if (!bay || !player) return false;
+		if (Math.abs(player.speed) > 7.5 || bay.along > 7) return false;
+		return bay.onShoulder || bay.along < 4.5;
+	}
+	function resumeShift() {
+		if (taxiStep === "drop" && active) {
+			dropPad.visible = true;
+			taxiArrow.visible = true;
+			return;
+		}
+		if (lives.length) {
+			taxiStep = "choose";
+			showOffers();
+			return;
+		}
+		rollOffers();
+	}
 	function serviceDriveIn() {
 		if (!player) return;
 		const market = closestPit("market");
-		if (market && market.gap < 8) pitCard.classList.remove("is-hidden");
-		else pitCard.classList.add("is-hidden");
-		const near = closestPit();
-		if (!near || near.gap > 6.2) pitLatch = "";
-		if (!near || near.gap > 3.3 || Math.abs(player.speed) > 5.5) return;
-		const key = `${near.pad.kind}@${near.pad.s}`;
-		if (pitLatch === key || near.pad.kind === "market") return;
-		pitLatch = key;
-		if (near.pad.kind === "gas") fillTank();
-		else fixBody();
+		const gas = shoulderBay("gas");
+		const fix = shoulderBay("fix");
+		const nearMarket = !!market && market.gap < 8;
+		const nearGas = !!gas && gas.along < 12;
+		pitCard.classList.toggle("is-hidden", !(nearMarket || nearGas));
+		fillBtn?.classList.toggle("is-hidden", !nearGas);
+		for (const button of supplyBtns) button.classList.toggle("is-hidden", !nearMarket);
+		if (gas && gas.along > 12 && pitLatch.startsWith("gas@")) pitLatch = "";
+		if (fix && fix.along > 12 && pitLatch.startsWith("fix@")) pitLatch = "";
+		if (enteredBay(gas) && fuel < 92) {
+			const key = `gas@${gas.pad.s}`;
+			if (pitLatch !== key) {
+				pitLatch = key;
+				fillTank();
+				if (taxiStep === "gas" || taxiStep === "shop") resumeShift();
+			}
+		} else if (enteredBay(fix)) {
+			const key = `fix@${fix.pad.s}`;
+			if (pitLatch !== key) {
+				pitLatch = key;
+				fixBody();
+				if ((taxiStep === "shop" || taxiStep === "gas") && fuel < 30) showService("gas");
+				else if (taxiStep === "shop" || taxiStep === "gas") resumeShift();
+			}
+		}
+	}
+	function pumpHere() {
+		const gas = shoulderBay("gas");
+		if (!player || !gas || gas.along > 12) {
+			shout("قرب من البنزينة", .7);
+			return;
+		}
+		player.speed *= .15;
+		pitLatch = `gas@${gas.pad.s}`;
+		fillTank();
+		if (taxiStep === "gas" || taxiStep === "shop") resumeShift();
 	}
 	function showService(kind) {
 		taxiStep = kind;
@@ -4689,7 +5883,7 @@ function mountRace(host) {
 		} else if (player) servicePoint.set(player.x, 0, player.z);
 		pickPad.visible = false;
 		dropPad.visible = false;
-		customer.visible = false;
+		parkPassenger();
 		for (const stand of stands) {
 			stand.pad.visible = false;
 			stand.group.visible = false;
@@ -4708,21 +5902,29 @@ function mountRace(host) {
 			showService("shop");
 			return;
 		}
-		if (fuel < 24) {
-			showService("gas");
-			return;
-		}
+		if (fuel < 24) shout("ادخل البنزينة وكمل الوردية", .9);
 		rollOffers();
 	}
 	function rollOffers() {
 		offerSeed += 1;
 		const dealt = job === "cargo" ? dealCargo(offerSeed) : dealOffers(offerSeed);
 		const base = player?.along ?? 10;
-		lives = dealt.map((offer, index) => ({
-			...offer,
-			pickS: base + 24 + index * 18,
-			side: index === 1 ? -1 : 1
-		}));
+		const len = Math.max(1, COURSE.length);
+		lives = dealt.map((offer, index) => {
+			let pickS = base + 18 + index * 14;
+			let guard = 0;
+			while (onServiceBay((pickS % len + len) % len, len) && guard < 6) {
+				pickS += 7;
+				guard += 1;
+			}
+			return {
+				...offer,
+				pickS,
+				side: index % 2 === 0 ? 1 : -1,
+				born: shiftElapsed,
+				passed: false
+			};
+		});
 		poachIndex = farthestIndex(lives.map((offer) => offer.pickS));
 		poachCd = 1.6;
 		parkPoacherBehind();
@@ -4799,8 +6001,10 @@ function mountRace(host) {
 				bestNote = "رقم جديد. ";
 			} else bestNote = `أحسن رقم ${best}. `;
 		} catch {}
-		finishPlace.textContent = `${starText(stars)}  ${taxiMoney} جنيه`;
-		finishTime.textContent = `مكسب الوردية ${taxiMoney} جنيه. ${bestNote}الزباين ${taxiDrops}. أعلى كومبو x${bestCombo}.`;
+		finishPlace.textContent = `${starText(stars)}  الرصيد ${wallet} جنيه`;
+		finishTime.textContent = `مكسب الوردية ${taxiMoney} جنيه. الرصيد التراكمي ${wallet} جنيه. ${bestNote}الزباين ${taxiDrops}/10. أعلى كومبو x${bestCombo}.`;
+		const retry = sheet.querySelector("[data-act='retry']");
+		if (retry) retry.textContent = "كمل وردية";
 		sheet.classList.remove("is-hidden");
 		touch.classList.add("is-hidden");
 		gearBox.classList.add("is-hidden");
@@ -4809,6 +6013,33 @@ function mountRace(host) {
 		shout("الوردية خلصت", .8);
 		if (engineGain) engineGain.gain.value = 1e-4;
 		finishCheer();
+	}
+	function continueShift() {
+		if (playMode !== "taxi" || !player) {
+			begin();
+			return;
+		}
+		finishedOnce = false;
+		phase = "race";
+		taxiDrops = 0;
+		taxiMoney = 0;
+		combo = 1;
+		bestCombo = 1;
+		shiftLeft = 120;
+		shiftElapsed = 0;
+		hungerAt = 70;
+		hungry = false;
+		hungerNag = 0;
+		mealLatch = "";
+		hungerSign.visible = false;
+		sheet.classList.add("is-hidden");
+		touch.classList.remove("is-hidden");
+		hud.classList.remove("is-hidden");
+		hud.classList.add("is-taxi");
+		taxiBars.classList.remove("is-hidden");
+		rollOffers();
+		shiftEl.textContent = `0/10`;
+		shout("وردية جديدة · ١٠ زباين", 1.4);
 	}
 	function pointArrow(target, color) {
 		if (!player) return;
@@ -4950,6 +6181,30 @@ function mountRace(host) {
 		poacher.speed = pace;
 		poacher.baseX = side;
 	}
+	/** The rival tuk blocks the player like any other vehicle, but never shoves a player who is ahead of it. */
+	function bumpPoacher(dt) {
+		if (!poacher || !player) return;
+		poacherHitCd = Math.max(0, poacherHitCd - dt);
+		const me = player;
+		const reachLong = (me.kind === "car" ? 1.55 : 1.05) + (poacher.kind === "car" ? 1.55 : 1.05);
+		const reachWide = (me.kind === "car" ? .72 : .58) + (poacher.kind === "car" ? .72 : .58);
+		const fx = -Math.sin(poacher.yaw);
+		const fz = -Math.cos(poacher.yaw);
+		const rx = Math.cos(poacher.yaw);
+		const rz = -Math.sin(poacher.yaw);
+		const push = boxPush((me.x - poacher.x) * fx + (me.z - poacher.z) * fz, (me.x - poacher.x) * rx + (me.z - poacher.z) * rz, reachLong, reachWide);
+		if (!push) return;
+		me.x += fx * push.along + rx * push.side;
+		me.z += fz * push.along + rz * push.side;
+		if (poacherHitCd > 0) return;
+		poacherHitCd = 1.4;
+		if (Math.abs(me.speed) < 1.5) return;
+		me.speed *= .6;
+		scratch(6);
+		shake = Math.max(shake, .32);
+		thud();
+		shout("خبطت المنافس!", .7);
+	}
 	function updatePoacher(dt) {
 		if (playMode !== "taxi" || taxiStep !== "choose" || !lives.length) return;
 		ensurePoacher();
@@ -4966,6 +6221,14 @@ function mountRace(host) {
 		if (delta > len * .5) delta -= len;
 		if (delta < -len * .5) delta += len;
 		poacher.speed = Math.max(6.4, taxiKit().stats.max * .9);
+		const gapToMe = loopGap(poacher.along, me.along, len) * Math.sign(delta || 1);
+		const mySide = nearestCourse(me.x, me.z, me.along).side;
+		const room = (me.kind === "car" ? .72 : .58) + (poacher.kind === "car" ? .72 : .58) + .35;
+		const homeSide = Math.min(ROAD_HALF - 1.1, 1.5);
+		let aimSide = homeSide;
+		if (gapToMe > -2.6 && gapToMe < 9 && Math.abs(mySide - homeSide) < room) aimSide = mySide > 0 ? mySide - room : mySide + room;
+		poacher.baseX += clamp(aimSide - poacher.baseX, -3 * dt, 3 * dt);
+		if (gapToMe > 0 && gapToMe < 3.2 && Math.abs(mySide - poacher.baseX) < room - .2) poacher.speed = Math.min(poacher.speed, Math.max(0, me.speed));
 		poacher.along += Math.sign(delta || 1) * poacher.speed * dt;
 		const point = sampleAt(poacher.along);
 		poacher.x = point.x + point.rx * poacher.baseX;
@@ -4982,41 +6245,107 @@ function mountRace(host) {
 		if (!lives.length) rollOffers();
 		else showOffers();
 	}
+	function nearestFood() {
+		if (!player) return null;
+		let best = null;
+		let bestD = 1e400;
+		for (const hazard of hazards) {
+			if (hazard.kind !== "foul" && hazard.kind !== "liver") continue;
+			const dist = Math.hypot(player.x - hazard.x, player.z - hazard.z);
+			if (dist < bestD) {
+				bestD = dist;
+				best = hazard;
+			}
+		}
+		return best;
+	}
+	function tryEat() {
+		if (!hungry || !player) return;
+		if (Math.abs(player.speed) > 4.5) {
+			mealLatch = "";
+			return;
+		}
+		let ate = false;
+		for (const hazard of hazards) {
+			if (hazard.kind !== "foul" && hazard.kind !== "liver") continue;
+			if (Math.hypot(player.x - hazard.x, player.z - hazard.z) > 2.6) continue;
+			const key = `${hazard.kind}@${Math.round(hazard.s)}`;
+			if (mealLatch === key) return;
+			mealLatch = key;
+			const cost = mealPrice(hazard.kind);
+			wallet = Math.max(0, wallet - Math.min(wallet, cost));
+			saveRig();
+			hungry = false;
+			hungerAt = shiftElapsed + 70;
+			hungerSign.visible = false;
+			tone(392, .12, "triangle", .05);
+			tone(523, .2, "sine", .04);
+			shout(hazard.kind === "liver" ? `الكبدة ظبطتني · ${cost} ج` : `الفول ظبطني · ${cost} ج`, 1.3);
+			ate = true;
+			break;
+		}
+		if (!ate) mealLatch = "";
+	}
 	function updateTaxi(dt) {
 		if (!player || phase !== "race") return;
 		shiftElapsed += dt;
-		if (shiftElapsed >= 300) {
-			shiftLeft = 0;
-			finishTaxi();
-			return;
-		}
 		shiftLeft -= dt;
 		if (shiftElapsed + shiftLeft > 300) shiftLeft = Math.max(0, 300 - shiftElapsed);
-		if (shiftLeft <= 0) {
-			shiftLeft = 0;
-			finishTaxi();
+		if (!hungry && shiftElapsed >= hungerAt) {
+			hungry = true;
+			hungerNag = 14;
+			shout("أنا جعان، وقف عند الفول أو الكبدة", 1.6);
+		}
+		hungerSign.visible = hungry;
+		if (hungry && player) hungerSign.position.set(player.x, 2.85, player.z);
+		if (hungry) {
+			hungerNag -= dt;
+			if (hungerNag <= 0) {
+				hungerNag = 14;
+				if (phraseTimer <= 0) shout("أنا جعان", 1.1);
+			}
+			tryEat();
+		} else mealLatch = "";
+		updateTraffic(dt);
+		bumpPoacher(dt);
+		if (taxiStep === "alight") {
+			updatePassenger(dt);
+			if (passenger && passenger.phase === "exit" && passenger.t >= 1) {
+				const next = alightNext;
+				passenger = null;
+				parkPassenger();
+				if (next === "done") finishTaxi();
+				else openPit(next === "shop");
+			}
 			return;
 		}
-		updateTraffic(dt);
 		if (taxiStep === "drop" && active) {
-			taxiClock -= dt;
-			fareAge += dt;
-			if (taxiClock <= 0) {
-				shout("الزبون نزل زعلان", .7);
-				combo = breakCombo();
-				rollOffers();
-				return;
+			if (passenger?.phase !== "board") {
+				taxiClock -= dt;
+				fareAge += dt;
+				if (passenger?.phase === "sit" && tripShouldNag(fareAge, active.clock)) {
+					passenger.nag -= dt;
+					if (passenger.nag <= 0) {
+						passenger.nag = 4.6;
+						passenger.nagN += 1;
+						speakPassenger(hurryLine(passenger.voice, passenger.nagN), passenger.voice, 1.35, "rush");
+					}
+				}
+				if (taxiClock <= 0) {
+					payAndLeave(true);
+					return;
+				}
 			}
+			updatePassenger(dt);
 		}
 		fuel = Math.max(0, fuel - fuelUse(player.speed, dt));
 		condition = Math.max(0, condition - wearUse(player.speed, dt));
 		if (fuel <= 0 && !fuelWarned) {
 			fuelWarned = true;
-			shout("البنزين خلّص، ادخل أقرب بنزينة", .9);
+			shout("البنزين خلّص، ادخل البنزينة على اليمين", .9);
 		}
 		if (fuel > 12) fuelWarned = false;
-		if (taxiStep === "choose" || taxiStep === "drop") serviceDriveIn();
-		else pitCard.classList.add("is-hidden");
+		serviceDriveIn();
 		farePop = Math.max(0, farePop - dt);
 		if (farePop <= 0) fareChip.classList.add("is-hidden");
 		const slow = Math.abs(player.speed) < 6;
@@ -5033,6 +6362,7 @@ function mountRace(host) {
 				const offer = lives[index];
 				if (!stand || !offer || !stand.group.visible) continue;
 				const gap = Math.hypot(me.x - stand.group.position.x, me.z - stand.group.position.z);
+				if (!offer.passed && me.along > offer.pickS + 16) offer.passed = true;
 				const wide = clamp(gap * .16, 1.9, 6.4);
 				stand.sign.scale.set(wide, wide / 2, 1);
 				stand.sign.position.y = 1.75 + wide * .27;
@@ -5047,7 +6377,17 @@ function mountRace(host) {
 				rollOffers();
 				return;
 			}
-			if (nearestOffer && nearestAt) pointArrow(nearestAt, nearestOffer.color);
+			if (fuel < 22) {
+				const pads = pitPads.filter((pad) => pad.kind === "gas");
+				const bay = pads[nextBay(me.along, pads.map((pad) => pad.s), COURSE.length)];
+				if (bay) {
+					gasAim.set(bay.x, 0, bay.z);
+					pointArrow(gasAim, 3107642);
+				}
+			} else if (hungry) {
+				const food = nearestFood();
+				if (food) pointArrow(food.mesh.position, food.kind === "liver" ? 7021616 : 3107642);
+			} else if (nearestOffer && nearestAt) pointArrow(nearestAt, nearestOffer.color);
 			updatePoacher(dt);
 			if (taxiStep !== "choose") return;
 			if (nearestOffer && nearestGap < 2.8 && Math.abs(me.speed) < 7) board(nearestOffer);
@@ -5062,46 +6402,12 @@ function mountRace(host) {
 			taxiArrow.position.set(player.x, 2.95 + Math.sin(raceTime * 6) * .12, player.z);
 			taxiArrow.quaternion.setFromUnitVectors(arrowUp, arrowDir);
 		}
-		const gap = Math.hypot(player.x - target.x, player.z - target.z);
-		if (taxiStep === "drop" && active && gap < 3.1 && slow) {
-			if (tripHits === 0) combo = bumpCombo(combo);
-			bestCombo = Math.max(bestCombo, combo);
-			const pay = settleFare(active, {
-				seconds: fareAge,
-				hits: tripHits,
-				drifts: tripDrifts,
-				horned: tripHorned
-			}, combo);
-			const before = earned;
-			earned += pay;
-			wallet += pay;
-			taxiMoney += pay;
-			taxiDrops += 1;
-			shiftLeft = grantShift(shiftLeft, shiftElapsed, isFastDrop(fareAge, active.clock));
-			saveRig();
-			tone(880, .1, "square", .05);
-			tone(1174, .2, "triangle", .04);
-			comboEl.textContent = `x${combo}`;
-			if (crossedStage(before, earned)) {
-				const reward = stageReward(stageFor(before).level);
-				wallet += reward;
-				saveRig();
-				shout(`جائزة ${reward} جنيه`, .9);
-				openPit(true);
-				return;
-			}
-			shout(`+${pay} جنيه`, .65);
-			openPit(false);
-		} else if ((taxiStep === "shop" || taxiStep === "gas") && gap < 3.2 && slow) {
-			if (taxiStep === "shop") {
-				fixBody();
-				if (fuel < 30) showService("gas");
-				else rollOffers();
-			} else {
-				fillTank();
-				rollOffers();
-			}
+		if (hungry) {
+			const food = nearestFood();
+			if (food && Math.hypot(player.x - food.x, player.z - food.z) < 30) pointArrow(food.mesh.position, food.kind === "liver" ? 7021616 : 3107642);
 		}
+		const gap = Math.hypot(player.x - target.x, player.z - target.z);
+		if (taxiStep === "drop" && active && gap < 3.1 && slow && passenger?.phase !== "board") payAndLeave(false);
 	}
 	function begin() {
 		ensureAudio();
@@ -5142,6 +6448,10 @@ function mountRace(host) {
 		shiftLeft = 120;
 		shiftElapsed = 0;
 		offerSeed = 1 + Math.floor(Math.random() * 1e6);
+		hungerAt = 70;
+		hungry = false;
+		hungerNag = 0;
+		mealLatch = "";
 		combo = 1;
 		bestCombo = 1;
 		tripHits = 0;
@@ -5154,7 +6464,7 @@ function mountRace(host) {
 			fuelFill.style.width = `${Math.round(fuel)}%`;
 			bodyFill.style.width = `${Math.round(condition)}%`;
 			bodyLabel.textContent = job === "car" ? "حالة العربية" : job === "cargo" ? "حالة التروسيكل" : "حالة التوك";
-			shiftEl.textContent = "2:00";
+			shiftEl.textContent = `0/10`;
 			comboEl.textContent = "x1";
 		}
 		if (playMode === "race") {
@@ -5190,7 +6500,8 @@ function mountRace(host) {
 		hud.classList.toggle("is-taxi", playMode === "taxi");
 		touch.classList.remove("is-hidden");
 		camera.position.set(start.x - start.tx * 9, 3.4, start.z - start.tz * 9);
-		placeLabel.textContent = playMode === "taxi" ? "فلوس" : "المركز";
+		placeLabel.textContent = playMode === "taxi" ? "الرصيد" : "المركز";
+		if (playMode === "taxi") placeEl.textContent = `${wallet} ج`;
 		distLabel.textContent = playMode === "taxi" ? "الوقت" : "المسافة";
 		phrase.textContent = playMode === "taxi" ? "3" : "5";
 		phrase.classList.add("count", "show");
@@ -5215,6 +6526,8 @@ function mountRace(host) {
 		say(place === 1 ? "المركز الأول! يا معلم!" : `خلّصت في المركز ${PLACES[place - 1] ?? String(place)}`);
 		const bestLine = best == null || raceTime <= best ? "زمن جديد محفوظ على الجهاز." : `أفضل زمن: ${best.toFixed(2)} ث`;
 		finishTime.textContent = `${raceTime.toFixed(2)} ثانية. ${bestLine}`;
+		const retry = sheet.querySelector("[data-act='retry']");
+		if (retry) retry.textContent = "مرة تانية";
 		sheet.classList.remove("is-hidden");
 		touch.classList.add("is-hidden");
 		gearBox.classList.add("is-hidden");
@@ -5325,9 +6638,10 @@ function mountRace(host) {
 				phase = "race";
 				launchGrace = .85;
 				if (playMode === "taxi") {
-					if (condition < 42 || fuel < 24) openPit(false);
-					else rollOffers();
-					shout("أول أوردر", .6);
+					rollOffers();
+					if (fuel < 24) shout("البنزين ناقص، ادخل البنزينة وكمل", 1.1);
+					else if (condition < 42) shout("عدّي على الورشة والوردية مكملة", 1.1);
+					else shout("أول مشوار يا معلم", .6);
 				} else {
 					shout("يلا بينا!");
 					say("يلا بينا! السباق بدأ");
@@ -5365,9 +6679,8 @@ function mountRace(host) {
 			crowdFocus.x = me.x;
 			crowdFocus.z = me.z;
 			if (playMode === "taxi") {
-				const stage = stageFor(earned);
-				placeLabel.textContent = stage.done ? "الفلوس" : `مرحلة ${stage.level}`;
-				placeEl.textContent = stage.done ? String(wallet) : `${earned}/${stage.goal}`;
+				placeLabel.textContent = "الرصيد";
+				placeEl.textContent = `${wallet} ج`;
 				distLabel.textContent = "الوقت";
 				distEl.textContent = `${Math.ceil(taxiClock)} ث`;
 			} else {
@@ -5399,9 +6712,22 @@ function mountRace(host) {
 		if (pressed("KeyD") || pressed("ArrowRight") || touchState.right) steer -= 1;
 		if (steerOverride != null) steer = steerOverride;
 		steer = clamp(steer, -1, 1);
-		const horn = touchState.horn || pressed("Space") || pressed("KeyH");
+		steerFlipCd = Math.max(0, steerFlipCd - dt);
+		const horn = touchState.horn || hornLatch || pressed("Space") || pressed("KeyH");
 		const drifting = brake > 0 && Math.abs(steer) > .35 && player.speed > 6;
-		if (playMode === "taxi" && taxiStep === "drop" && drifting && !driftHeld) tripDrifts += 1;
+		const snapTurn = prevSteer * steer < -.25 && Math.abs(steer) > .6 && Math.abs(player.speed) > 7;
+		if (playMode === "taxi" && taxiStep === "drop" && passenger?.phase === "sit" && snapTurn && !drifting && steerFlipCd <= 0) {
+			steerFlipCd = 5;
+			speakPassenger(swerveLine(passenger.voice, Math.round(raceTime * 10)), passenger.voice, 2.1, "mad");
+		}
+		prevSteer = steer;
+		if (playMode === "taxi" && taxiStep === "drop" && drifting && !driftHeld) {
+			tripDrifts += 1;
+			if (passenger?.phase === "sit" && steerFlipCd <= 0) {
+				steerFlipCd = 4.2;
+				speakPassenger(driftLine(passenger.voice, tripDrifts), passenger.voice, 2.1, "mad");
+			}
+		}
 		driftHeld = drifting;
 		if (drifting) nitro = Math.min(1, nitro + dt * .22);
 		if ((touchState.nitro || pressed("ShiftLeft") || pressed("ShiftRight")) && nitro > .04 && player.speed > 1) {
@@ -5420,7 +6746,7 @@ function mountRace(host) {
 		if (carBox && gearbox === "manual" && player.speed > 0) player.speed = Math.min(player.speed, gearCap(gear, stats.max));
 		player.speed = clamp(player.speed, -4.2, nitroTop(stats.max, boosting));
 		if (playMode === "taxi") {
-			const pace = driveFactor(fuel, condition) * jobPace(job, taxiStep === "drop");
+			const pace = driveFactor(fuel, condition) * jobPace(job, taxiStep === "drop") * (hungry ? .78 : 1);
 			player.speed = clamp(player.speed, -4.2 * pace, nitroTop(stats.max, boosting) * pace);
 		}
 		const speedFactor = clamp(Math.abs(player.speed) / 3.2, 0, 1);
@@ -5429,7 +6755,7 @@ function mountRace(host) {
 		if (drifting) {
 			player.lat += steer * player.speed * 1.25 * dt;
 			player.lat *= Math.exp(-1.7 * dt);
-			if (sayCd <= 0) say("انجراف حلو!");
+			if (!(playMode === "taxi" && passenger?.phase === "sit") && sayCd <= 0) say("يا سلام على اللفة يا معلم!");
 		} else {
 			player.lat += steer * player.speed * .55 * dt;
 			player.lat *= Math.exp(-5.5 * dt);
@@ -5452,15 +6778,18 @@ function mountRace(host) {
 			shake = Math.max(shake, .16);
 			if (sayCd <= 0 && intoWall > .25) {
 				scratch(3);
-				shout("خد بالك من الحيط!");
+				shout("خد بالك من الحيطة!");
 				sayCd = 1.4;
 			}
 		}
 		player.along = advanceAlong(player.along, nearestCourse(player.x, player.z, player.along).s);
 		if (horn && hornCd <= 0) {
+			hornLatch = false;
 			if (playMode === "taxi" && taxiStep === "drop") tripHorned = true;
 			cheer = 1.8;
 			hornCd = .42;
+			hornBtn?.classList.add("is-hot");
+			window.setTimeout(() => hornBtn?.classList.remove("is-hot"), 280);
 			hornSound();
 		}
 		for (const rival of rivals) {
@@ -5548,6 +6877,10 @@ function mountRace(host) {
 						say("مطب!");
 					}
 				} else {
+					if ((hazard.kind === "foul" || hazard.kind === "liver") && actor === player && hungry && Math.abs(actor.speed) < 4.5) {
+						hazard.hitCd = .35;
+						continue;
+					}
 					actor.speed *= .5;
 					const push = Math.hypot(actor.x - hazard.x, actor.z - hazard.z) || 1;
 					actor.x += (actor.x - hazard.x) / push * .55;
@@ -5555,7 +6888,7 @@ function mountRace(host) {
 					if (actor === player) {
 						scratch(7);
 						shake = Math.max(shake, .45);
-						say("خد بالك من عربية الفول!");
+						say(hazard.kind === "liver" ? "خد بالك من عربية الكبدة!" : "خد بالك من عربية الفول!");
 					}
 				}
 			}
@@ -5586,7 +6919,7 @@ function mountRace(host) {
 					b.speed *= .82;
 					shake = Math.max(shake, .35);
 					scratch(8);
-					shout("اصطدام! ركّز!");
+					shout("خبطت! ركّز يا معلم!");
 					thud();
 					b.hit = true;
 				}
@@ -5599,6 +6932,7 @@ function mountRace(host) {
 		}
 		raceTime += dt;
 		syncActor(player, dt, drifting ? steer * 1.7 : steer);
+		if (playMode === "taxi" && hungry) player.rider.head.rotation.x = .42;
 		for (const rival of rivals) syncActor(rival, dt, 0);
 		if (playMode === "taxi") updateTaxi(dt);
 		if (playMode === "race" && me.along >= COURSE.length * laps - 3) finishRace();
@@ -5614,15 +6948,13 @@ function mountRace(host) {
 		const lapNow = Math.min(laps, Math.floor(me.along / COURSE.length) + 1);
 		const intoLap = me.along % COURSE.length;
 		if (playMode === "taxi") {
-			const stage = stageFor(earned);
-			placeLabel.textContent = stage.done ? "الفلوس" : `مرحلة ${stage.level}`;
-			placeEl.textContent = stage.done ? String(wallet) : `${earned}/${stage.goal}`;
+			placeLabel.textContent = "الرصيد";
+			placeEl.textContent = `${wallet} ج`;
 			const left = taxiStep === "drop" ? Math.round(Math.hypot(me.x - dropPad.position.x, me.z - dropPad.position.z)) : null;
-			distEl.textContent = taxiStep === "shop" ? "ورشة" : taxiStep === "gas" ? "بنزينة" : taxiStep === "choose" ? "اختار" : left == null ? `${Math.max(0, Math.ceil(taxiClock))} ث` : `${Math.max(0, Math.ceil(taxiClock))} ث · ${left} م`;
+			distEl.textContent = taxiStep === "shop" ? "ورشة" : taxiStep === "gas" ? "بنزينة" : taxiStep === "alight" ? "نزل" : taxiStep === "choose" ? "اختار" : left == null ? `${Math.max(0, Math.ceil(taxiClock))} ث` : `${Math.max(0, Math.ceil(taxiClock))} ث · ${left} م`;
 			fuelFill.style.width = `${Math.round(fuel)}%`;
 			bodyFill.style.width = `${Math.round(condition)}%`;
-			const leftClock = Math.max(0, Math.ceil(shiftLeft));
-			shiftEl.textContent = `${Math.floor(leftClock / 60)}:${String(leftClock % 60).padStart(2, "0")}`;
+			shiftEl.textContent = `${taxiDrops}/10${hungry ? " · جعان" : ""}`;
 			comboEl.textContent = `x${combo}`;
 		} else {
 			placeEl.textContent = String(ahead + 1);
@@ -5776,6 +7108,7 @@ function mountRace(host) {
 		}
 		if (e.code === "KeyQ" && !e.repeat) shiftBy(-1);
 		if (e.code === "KeyE" && !e.repeat) shiftBy(1);
+		if ((e.code === "Space" || e.code === "KeyH") && !e.repeat) hornLatch = true;
 		if ([
 			"Space",
 			"ArrowUp",
@@ -5822,7 +7155,10 @@ function mountRace(host) {
 		if (act === "brake") bindHold(button, (d) => touchState.brake = d ? 1 : 0);
 		if (act === "left") bindHold(button, (d) => touchState.left = d);
 		if (act === "right") bindHold(button, (d) => touchState.right = d);
-		if (act === "horn") bindHold(button, (d) => touchState.horn = d);
+		if (act === "horn") bindHold(button, (d) => {
+			touchState.horn = d;
+			if (d) hornLatch = true;
+		});
 		if (act === "nitro") bindHold(button, (d) => touchState.nitro = d);
 		if (act === "gear-up") button.addEventListener("pointerdown", (event) => {
 			event.preventDefault();
@@ -5901,6 +7237,7 @@ function mountRace(host) {
 	pitCard.querySelectorAll("[data-supply]").forEach((button) => {
 		button.addEventListener("click", () => buySupply(button.dataset.supply || ""));
 	});
+	pitCard.querySelector("[data-act='fill']")?.addEventListener("click", () => pumpHere());
 	menu.querySelectorAll("[data-mode]").forEach((button) => {
 		button.addEventListener("click", () => {
 			playMode = button.dataset.mode === "taxi" ? "taxi" : "race";
@@ -5972,7 +7309,10 @@ function mountRace(host) {
 		document.activeElement?.blur?.();
 		begin();
 	});
-	sheet.querySelector("[data-act='retry']")?.addEventListener("click", () => begin());
+	sheet.querySelector("[data-act='retry']")?.addEventListener("click", () => {
+		if (playMode === "taxi") continueShift();
+		else begin();
+	});
 	sheet.querySelector("[data-act='menu']")?.addEventListener("click", () => returnToMenu());
 	window.__controlsTest = {
 		getYaw: () => player?.yaw ?? 0,
@@ -5984,40 +7324,52 @@ function mountRace(host) {
 			probeKeys = codes;
 		}
 	};
-	return { dispose() {
-		running = false;
-		renderer.setAnimationLoop(null);
-		ro.disconnect();
-		window.removeEventListener("keydown", onKeyDown);
-		window.removeEventListener("keyup", onKeyUp);
-		window.removeEventListener("blur", onBlur);
-		delete window.__controlsTest;
-		try {
-			engineOsc?.stop();
-			engineOsc2?.stop();
-		} catch {}
-		audioCtx?.close().catch(() => void 0);
-		scene.traverse((obj) => {
-			const mesh = obj;
-			if (mesh.geometry) mesh.geometry.dispose();
-		});
-		for (const item of disposables) item.dispose();
-		for (const item of cityOwned) item.dispose();
-		renderer.dispose();
-		host.replaceChildren();
-	} };
+	return {
+		setLines(pack) {
+			applyLinePack(pack);
+		},
+		dispose() {
+			running = false;
+			renderer.setAnimationLoop(null);
+			ro.disconnect();
+			window.removeEventListener("keydown", onKeyDown);
+			window.removeEventListener("keyup", onKeyUp);
+			window.removeEventListener("blur", onBlur);
+			delete window.__controlsTest;
+			try {
+				engineOsc?.stop();
+				engineOsc2?.stop();
+			} catch {}
+			audioCtx?.close().catch(() => void 0);
+			scene.traverse((obj) => {
+				const mesh = obj;
+				if (mesh.geometry) mesh.geometry.dispose();
+			});
+			for (const item of disposables) item.dispose();
+			for (const item of cityOwned) item.dispose();
+			renderer.dispose();
+			host.replaceChildren();
+		}
+	};
 }
 function Home() {
 	const host = (0, import_react.useRef)(null);
+	const race = (0, import_react.useRef)(null);
+	const apply = (0, import_react.useCallback)((pack) => {
+		race.current?.setLines(pack);
+	}, []);
 	(0, import_react.useEffect)(() => {
 		const el = host.current;
 		if (!el) return;
-		const race = mountRace(el);
-		return () => race.dispose();
+		race.current = mountRace(el);
+		return () => {
+			race.current?.dispose();
+			race.current = null;
+		};
 	}, []);
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		ref: host,
 		className: "game-root"
-	});
+	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LineDesk, { onPack: apply })] });
 }
 export { Home as component };

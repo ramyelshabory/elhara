@@ -1,0 +1,1450 @@
+نفّذ التعديل ده على مشروع «سباق الحارة» زي ما هو. الكود جاهز ومتجرب، فما تعيدش كتابته وما تزودش مميزات.
+
+الخطوات:
+1. احفظ الملف ده كله باسم elhara-street.txt بره مجلد المشروع.
+2. من مجلد المشروع شغّل:   git apply --check elhara-street.txt   وبعدها   git apply elhara-street.txt
+   (اكتب المسار الكامل للملف. لو git مش متاح:  patch -p1 < elhara-street.txt )
+3. لو جزء ما ركبش لأن الكود اتغير، طبّق الجزء ده بإيدك بنفس المعنى. ما تستبدلش engine.ts كله.
+4. شغّل:  npm run typecheck   و   npm run build   و   node --experimental-strip-types --test src/game/*.test.ts   (المفروض 43 اختبار ينجحوا).
+5. خد صورة لكل طريق بالنهار، وصورة لـ«حارة وسط» بالليل، وصورة على 390×844.
+
+التعديل مبني على نسخة ce972fa. اللي فيه:
+- facade-kit.ts: عمارات متلاصقة على الطرق التلاتة، ببلكونات حديد وشيش وغسيل وتكييفات ودش وخزانات وزينة.
+- facade-atlas.ts: رسم واجهات 8 محلات والشبابيك وخامة البياض والطوب، من غير أي صور خارجية.
+- الشبابيك ويفط المحلات بتنوّر بالليل، والليل أوضح.
+- النخل في الفراغات بين العمارات.
+- التوك المنافس بقى صلب: بيلف حواليك، ولو خبطته بتتأثر.
+- ناس بمضلعات أقل عشان الأداء.
+- اتشال street-kit.test.ts وبداله facade-kit.test.ts.
+
+diff --git a/package.json b/package.json
+index 65d94df..e5cf1db 100644
+--- a/package.json
++++ b/package.json
+@@ -16,7 +16,7 @@
+     "preview:stop": "node scripts/preview.mjs stop",
+     "typecheck": "tsc --noEmit",
+     "check:auth": "node scripts/check-auth-invariant.mjs",
+-    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/game/race-rules.test.ts src/game/street-kit.test.ts src/game/fares.test.ts src/game/garage.test.ts src/game/service.test.ts src/game/fare-rules.test.ts src/game/combo.test.ts src/game/stars.test.ts src/game/shift.test.ts src/game/pits.test.ts src/game/gearbox.test.ts src/game/traffic-rules.test.ts",
++    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/game/race-rules.test.ts src/game/facade-kit.test.ts src/game/fares.test.ts src/game/garage.test.ts src/game/service.test.ts src/game/fare-rules.test.ts src/game/combo.test.ts src/game/stars.test.ts src/game/shift.test.ts src/game/pits.test.ts src/game/gearbox.test.ts src/game/traffic-rules.test.ts",
+     "lint": "eslint .",
+     "format": "prettier --write ."
+   },
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 86df4f9..e09da3c 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -11,7 +11,9 @@ import { boxGap, boxPush, loopGap } from "./traffic-rules";
+ import { mergeStatic } from "./merge-static";
+ import { shiftStars, starText } from "./stars";
+ import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
+-import { buildHaraKit, type StreetBox } from "./street-kit";
++import type { StreetBox } from "./street-kit";
++import { ATLAS, buildFacades, cellRect, type FacadeKit, type Quad } from "./facade-kit";
++import { paintAtlas, paintBrick, paintPlaster } from "./facade-atlas";
+ 
+ export type VehicleId = "tuktuk" | "bicycle" | "scooter" | "car" | "moto";
+ export type RiderId = "boy" | "girl";
+@@ -340,8 +342,6 @@ const PHRASES = [
+ ];
+ 
+ const PLACES = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن"];
+-const BUILDING_COLORS = [0xd7c4a3, 0xc9845a, 0xe6d3b3, 0xb86b4a, 0xefe2cf, 0xc9a27a];
+-const SIGNS = ["بقالة", "قهوة", "مخبز", "حلاق", "عطارة", "عصير"];
+ 
+ declare global {
+   interface Window {
+@@ -1758,12 +1758,12 @@ export function mountRace(host: HTMLElement) {
+     const sunset = timeOfDay === "sunset";
+     paintSky();
+     scene.environment = envMaps[timeOfDay];
+-    scene.environmentIntensity = night ? 0.42 : sunset ? 1.05 : 1.15;
++    scene.environmentIntensity = night ? 0.95 : sunset ? 1.05 : 1.15;
+     scene.background = new THREE.Color(night ? 0x10182c : sunset ? 0xe08958 : 0x8ecff2);
+     scene.fog = new THREE.Fog(night ? 0x1a2744 : sunset ? 0xd9a27c : 0xc5dff0, night ? 28 : 40, night ? 120 : sunset ? 130 : 150);
+     hemi.color.set(night ? 0x9eb4de : sunset ? 0xffd7b8 : 0xd7eeff);
+-    hemi.groundColor.set(night ? 0x1a140e : sunset ? 0x3e5568 : 0x8d9a6a);
+-    hemi.intensity = night ? 0.62 : sunset ? 0.68 : 0.85;
++    hemi.groundColor.set(night ? 0x4a3a2c : sunset ? 0x3e5568 : 0x8d9a6a);
++    hemi.intensity = night ? 1.9 : sunset ? 0.68 : 0.85;
+     sun.color.set(night ? 0xd5def2 : sunset ? 0xffc27a : 0xfff6e4);
+     sun.intensity = night ? 0.85 : sunset ? 2.35 : 2.55;
+     sun.position.set(night ? 18 : sunset ? -14 : 8, night ? 28 : sunset ? 16 : 32, night ? -6 : sunset ? 10 : 6);
+@@ -1772,7 +1772,7 @@ export function mountRace(host: HTMLElement) {
+     renderer.toneMappingExposure = night ? 0.95 : sunset ? 1.02 : 1.06;
+     if (lampGlow) lampGlow.emissiveIntensity = night ? 4.2 : sunset ? 0.35 : 0.05;
+     if (windowGlow) windowGlow.emissiveIntensity = night ? 1.7 : sunset ? 0.28 : 0.08;
+-    poolMat.opacity = night ? 0.38 : 0;
++    poolMat.opacity = night ? 0.3 : 0;
+     let kept = 0;
+     for (const light of streetLights) {
+       const on = night && kept < 2;
+@@ -1781,6 +1781,97 @@ export function mountRace(host: HTMLElement) {
+     }
+   }
+ 
++  // Facade paint is made once and shared by every track.
++  function canvasTexture(source: HTMLCanvasElement | null | undefined) {
++    if (!source) return null;
++    const tex = new THREE.CanvasTexture(source);
++    tex.colorSpace = THREE.SRGBColorSpace;
++    tex.anisotropy = 4;
++    disposables.push(tex);
++    return tex;
++  }
++  const atlas = paintAtlas(quality === "low" ? 0.5 : 1);
++  const atlasMap = canvasTexture(atlas?.map);
++  const facadeMat = new THREE.MeshStandardMaterial({
++    map: atlasMap,
++    vertexColors: true,
++    alphaTest: 0.45,
++    side: THREE.DoubleSide,
++    roughness: 0.82,
++    metalness: 0,
++    envMapIntensity: 0.6,
++    emissive: new THREE.Color(0xffffff),
++    emissiveMap: canvasTexture(atlas?.glow),
++    emissiveIntensity: 0.08,
++  });
++  windowGlow = facadeMat;
++  const wallSize = quality === "low" ? 256 : 512;
++  const plasterMat = new THREE.MeshStandardMaterial({ map: canvasTexture(paintPlaster(wallSize)), roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
++  const brickMat = new THREE.MeshStandardMaterial({ map: canvasTexture(paintBrick(wallSize)), roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
++  disposables.push(facadeMat, plasterMat, brickMat);
++
++  function quadMesh(list: Quad[], material: THREE.Material, wholeImage = false) {
++    const positions = new Float32Array(list.length * 12);
++    const uvs = new Float32Array(list.length * 8);
++    const colors = new Float32Array(list.length * 12);
++    const indices: number[] = [];
++    const tint = new THREE.Color();
++    list.forEach((quad, i) => {
++      quad.corners.forEach((corner, k) => positions.set(corner, i * 12 + k * 3));
++      const [x, y, w, h] = wholeImage ? [0, 0, ATLAS.width, ATLAS.height] : cellRect(quad.cell);
++      const pad = wholeImage ? 0 : 1.5;
++      const u0 = (x + pad) / ATLAS.width;
++      const u1 = (x + w - pad) / ATLAS.width;
++      const v0 = 1 - (y + h - pad) / ATLAS.height;
++      const v1 = 1 - (y + pad) / ATLAS.height;
++      uvs.set([u0, v0, u1, v0, u1, v1, u0, v1], i * 8);
++      tint.setHex(quad.tint);
++      for (let k = 0; k < 4; k++) colors.set([tint.r, tint.g, tint.b], i * 12 + k * 3);
++      const at = i * 4;
++      indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
++    });
++    const geo = new THREE.BufferGeometry();
++    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
++    geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
++    if (!wholeImage) geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
++    geo.setIndex(indices);
++    geo.computeVertexNormals();
++    const mesh = new THREE.Mesh(geo, material);
++    mesh.receiveShadow = true;
++    return mesh;
++  }
++
++  function placeFacades(kit: FacadeKit, adMaterials: THREE.Material[]) {
++    const dummy = new THREE.Object3D();
++    const color = new THREE.Color();
++    const fill = (geo: THREE.BufferGeometry, list: StreetBox[], material: THREE.Material) => {
++      if (!list.length) return;
++      const mesh = new THREE.InstancedMesh(geo, material, list.length);
++      list.forEach((item, index) => {
++        dummy.position.set(item.x, item.y, item.z);
++        dummy.rotation.set(0, item.yaw, 0);
++        dummy.scale.set(item.sx, item.sy, item.sz);
++        dummy.updateMatrix();
++        mesh.setMatrixAt(index, dummy.matrix);
++        mesh.setColorAt(index, color.setHex(item.tint));
++      });
++      mesh.instanceMatrix.needsUpdate = true;
++      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
++      mesh.castShadow = quality !== "low";
++      mesh.receiveShadow = true;
++      city.add(mesh);
++    };
++    fill(new THREE.BoxGeometry(1, 1, 1), kit.walls, plasterMat);
++    fill(new THREE.BoxGeometry(1, 1, 1), kit.bricks, brickMat);
++    fill(new THREE.BoxGeometry(1, 1, 1), kit.boxes, mat(0xffffff, 0.9));
++    fill(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), kit.rounds, mat(0xffffff, 0.9));
++    if (kit.quads.length) city.add(quadMesh(kit.quads, facadeMat));
++    adMaterials.forEach((material, index) => {
++      const list = kit.ads.filter((ad) => ad.ad === index);
++      if (list.length) city.add(quadMesh(list, material, true));
++    });
++  }
++
+   let cityOwned: Array<{ dispose: () => void }> = [];
+   type Hazard = {
+     kind: "bump" | "foul" | "cat";
+@@ -1967,29 +2058,7 @@ export function mountRace(host: HTMLElement) {
+       city.add(stripe);
+     }
+ 
+-    const buildings = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, 0.92), 80);
+-    buildings.receiveShadow = true;
+-    const windowMat = new THREE.MeshStandardMaterial({
+-      color: 0xffffff,
+-      roughness: 0.16,
+-      metalness: 0.12,
+-      emissive: new THREE.Color(0xffe2b8),
+-      emissiveIntensity: 0.28,
+-    });
+-    windowGlow = windowMat;
+-    disposables.push(windowMat);
+-    const windows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), windowMat, 420);
+     persons = [];
+-    let bi = 0;
+-    let wi = 0;
+-    const signColors = ["#1d4e89", "#8c2f2f", "#2f6b3a", "#c45512", "#3d348b", "#1f6b6b"];
+-    const shopGlowMat = new THREE.MeshStandardMaterial({
+-      color: 0xffe1b0,
+-      emissive: new THREE.Color(0xffb15a),
+-      emissiveIntensity: 0.9,
+-      roughness: 0.4,
+-    });
+-    disposables.push(shopGlowMat);
+     const samples = COURSE.samples;
+     const adMaterials = ADS.map((ad) => {
+       const tex = makeAdTexture(ad);
+@@ -2005,138 +2074,19 @@ export function mountRace(host: HTMLElement) {
+       disposables.push(material);
+       return material;
+     });
+-    function placeHaraStreet() {
+-      const kit = buildHaraKit(samples, ROAD_HALF);
+-      const plaster = mat(0xffffff, 0.9);
+-      const fill = (geo: THREE.BufferGeometry, list: StreetBox[], material: THREE.Material = plaster, colored = true) => {
+-        if (!list.length) return;
+-        const mesh = new THREE.InstancedMesh(geo, material, list.length);
+-        list.forEach((item, index) => {
+-          dummy.position.set(item.x, item.y, item.z);
+-          dummy.rotation.set(0, item.yaw, 0);
+-          dummy.scale.set(item.sx, item.sy, item.sz);
+-          dummy.updateMatrix();
+-          mesh.setMatrixAt(index, dummy.matrix);
+-          if (colored) mesh.setColorAt(index, color.setHex(item.tint));
+-        });
+-        mesh.instanceMatrix.needsUpdate = true;
+-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+-        mesh.castShadow = quality !== "low";
+-        mesh.receiveShadow = true;
+-        city.add(mesh);
+-      };
+-      fill(new THREE.BoxGeometry(1, 1, 1), [...kit.masses, ...kit.trims, ...kit.bases, ...kit.awnings, ...kit.balconies, ...kit.laundry, ...kit.units, ...kit.props]);
+-      fill(new THREE.PlaneGeometry(1, 1), kit.windows, windowMat);
+-      fill(new THREE.PlaneGeometry(1, 1), kit.screens);
+-      fill(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), kit.dishes);
+-      fill(new THREE.CylinderGeometry(0.45, 0.5, 1, 8), kit.tanks);
+-      for (let shop = 0; shop < adMaterials.length; shop++) {
+-        fill(new THREE.PlaneGeometry(1, 1), kit.ads.filter((ad) => ad.tint === shop), adMaterials[shop]!, false);
+-      }
+-      const room = quality === "low" ? 20 : 40;
+-      for (const person of kit.people) {
+-        if (persons.length >= room) break;
+-        persons.push(person);
+-      }
+-    }
+-    if (trackId === "hara") placeHaraStreet();
+-    else for (let i = 0; i < samples.length && bi < 80; i += 6) {
+-      const point = samples[i]!;
+-      const ahead = samples[(i + 2) % samples.length]!;
+-      const bend = Math.hypot(point.tx - ahead.tx, point.tz - ahead.tz);
+-      if (bend > 0.45) continue;
+-      for (const side of [-1, 1] as const) {
+-        if (bi >= 80) break;
+-        const h = 6 + rand() * 6;
+-        const depth = 5.2;
+-        const width = 7.2;
+-        const outward = ROAD_HALF + 1.8 + depth / 2;
+-        dummy.position.set(point.x + point.rx * side * outward, h / 2, point.z + point.rz * side * outward);
+-        dummy.rotation.set(0, point.yaw, 0);
+-        dummy.scale.set(depth, h, width);
+-        dummy.updateMatrix();
+-        buildings.setMatrixAt(bi, dummy.matrix);
+-        color.setHex(BUILDING_COLORS[bi % BUILDING_COLORS.length]!);
+-        buildings.setColorAt(bi, color);
+-
+-        const face = ROAD_HALF + 1.62;
+-        const faceYaw = Math.atan2(-side * point.rx, -side * point.rz);
+-        const awningColors = [0xc0392b, 0x1d4e89, 0xe07a32, 0x2f6b3a, 0xf0c014, 0x6b3f8c];
+-        const front = solidBox(0.22, 2.15, 6.2, 0x1c1714, 0.84);
+-        front.position.set(point.x + point.rx * side * (ROAD_HALF + 1.55), 1.08, point.z + point.rz * side * (ROAD_HALF + 1.55));
+-        front.rotation.y = point.yaw;
+-        const awning = solidBox(0.85, 0.12, 6.4, awningColors[bi % awningColors.length]!, 0.62);
+-        awning.position.set(point.x + point.rx * side * (ROAD_HALF + 1.15), 2.25, point.z + point.rz * side * (ROAD_HALF + 1.15));
+-        awning.rotation.y = point.yaw;
+-        const shopGlow = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 5.6), shopGlowMat);
+-        shopGlow.position.set(point.x + point.rx * side * (ROAD_HALF + 1.22), 2.08, point.z + point.rz * side * (ROAD_HALF + 1.22));
+-        shopGlow.rotation.y = point.yaw;
+-        city.add(front, awning, shopGlow);
+-        for (let row = 0; row < 3; row++) {
+-          for (let col = 0; col < 2; col++) {
+-            const yy = 1.8 + row * 2.1;
+-            if (yy > h - 0.8 || wi >= 420) continue;
+-            const along = (col - 0.5) * 2.2;
+-            dummy.position.set(
+-              point.x + point.rx * side * face + point.tx * along,
+-              yy,
+-              point.z + point.rz * side * face + point.tz * along,
+-            );
+-            dummy.rotation.set(0, faceYaw, 0);
+-            dummy.scale.set(0.9, 1.15, 1);
+-            dummy.updateMatrix();
+-            windows.setMatrixAt(wi, dummy.matrix);
+-            color.setHex(rand() > 0.7 ? 0xf3d7a4 : 0xb7d7e6);
+-            windows.setColorAt(wi, color);
+-            wi++;
+-          }
+-        }
+-
+-        if (h > 6.4 && persons.length < (quality === "low" ? 16 : 40) && bi % 2 === 0) {
+-          const by = 3.2;
+-          const slab = solidBox(2.1, 0.1, 0.7, 0x8a8178, 0.85);
+-          slab.position.set(point.x + point.rx * side * (face + 0.2), by, point.z + point.rz * side * (face + 0.2));
+-          slab.rotation.y = point.yaw;
+-          city.add(slab);
+-          persons.push({
+-            x: point.x + point.rx * side * face,
+-            y: by + 0.42,
+-            z: point.z + point.rz * side * face,
+-            phase: rand() * 6,
+-            yaw: Math.atan2(side * point.rx, side * point.rz),
+-            spot: "balcony",
+-            scale: 0.88 + rand() * 0.16,
+-          });
+-        }
+-
+-        if (bi % 3 === 0) {
+-          const label = SIGNS[bi % SIGNS.length]!;
+-          const tex = makeSignTexture(label, signColors[bi % signColors.length]!, "#f7f1e6");
+-          if (tex) {
+-            const signMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+-            disposables.push(signMat);
+-            const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.15), signMat);
+-            sign.position.set(point.x + point.rx * side * (face - 0.05) + point.tx * 1.6, 2.55, point.z + point.rz * side * (face - 0.05) + point.tz * 1.6);
+-            sign.rotation.y = faceYaw;
+-            city.add(sign);
+-          }
+-        }
+-
+-        const board = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 2.35), adMaterials[bi % adMaterials.length]!);
+-        const adY = Math.min(h - 1.35, 4.7);
+-        board.position.set(point.x + point.rx * side * (face - 0.02), adY, point.z + point.rz * side * (face - 0.02));
+-        board.rotation.y = faceYaw;
+-        city.add(board);
+-        bi++;
+-      }
++    const kit: FacadeKit = buildFacades(
++      samples,
++      ROAD_HALF,
++      trackId === "corniche" ? "corniche" : trackId === "alleys" ? "alleys" : "hara",
++      adMaterials.length,
++      quality === "low",
++    );
++    placeFacades(kit, adMaterials);
++    const room = quality === "low" ? 20 : 40;
++    for (const person of kit.people) {
++      if (persons.length >= room) break;
++      persons.push(person);
+     }
+-    buildings.count = bi;
+-    windows.count = wi;
+-    if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true;
+-    if (windows.instanceColor) windows.instanceColor.needsUpdate = true;
+-    buildings.instanceMatrix.needsUpdate = true;
+-    windows.instanceMatrix.needsUpdate = true;
+-    if (trackId !== "hara" && bi > 0) city.add(buildings, windows);
+ 
+     const crowdCap = quality === "low" ? 72 : quality === "high" ? 180 : 120;
+     const crowdStep = quality === "low" ? 6 : 3;
+@@ -2161,16 +2111,16 @@ export function mountRace(host: HTMLElement) {
+ 
+     const clothMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0 });
+     disposables.push(clothMat);
+-    bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.16, 0.36, 3, 6), clothMat, persons.length);
+-    heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.145, 10, 8), mat(0xf0c2a2, 0.62), persons.length);
++    bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.16, 0.36, 2, 6), clothMat, persons.length);
++    heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.145, 8, 5), mat(0xf0c2a2, 0.62), persons.length);
+     bodies.castShadow = true;
+     heads.castShadow = true;
+     const shirtColors = [0x2457a6, 0xc23b5a, 0x2f6b3a, 0xf2c14e, 0x6b3f8c, 0xe07a32];
+-    const armGeo = new THREE.CapsuleGeometry(0.045, 0.18, 3, 5);
++    const armGeo = new THREE.CapsuleGeometry(0.045, 0.18, 1, 4);
+     armsL = new THREE.InstancedMesh(armGeo, clothMat, persons.length);
+     armsR = new THREE.InstancedMesh(armGeo, clothMat, persons.length);
+-    pants = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.15, 0.2, 2, 5), clothMat, persons.length);
+-    hair = new THREE.InstancedMesh(new THREE.SphereGeometry(0.135, 8, 6), clothMat, persons.length);
++    pants = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.15, 0.2, 1, 5), clothMat, persons.length);
++    hair = new THREE.InstancedMesh(new THREE.SphereGeometry(0.135, 6, 4), clothMat, persons.length);
+     armsL.castShadow = true;
+     armsR.castShadow = true;
+     pants.castShadow = true;
+@@ -2199,17 +2149,15 @@ export function mountRace(host: HTMLElement) {
+     const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 3.1, 5), mat(0x8a5a32, 0.9), 40);
+     const crowns = new THREE.InstancedMesh(new THREE.SphereGeometry(0.95, 6, 5), mat(0x2f7d46, 0.85), 40);
+     let palms = 0;
+-    for (let i = 0; i < COURSE.samples.length && palms < 40; i += 14) {
+-      const point = COURSE.samples[i]!;
+-      const side = i % 28 === 0 ? -1 : 1;
+-      const out = ROAD_HALF + 3.4;
+-      dummy.position.set(point.x + point.rx * side * out, 1.55, point.z + point.rz * side * out);
++    for (const gap of kit.gaps) {
++      if (palms >= 40) break;
++      dummy.position.set(gap.x, 1.55, gap.z);
+       dummy.rotation.set(0, 0, 0);
+       dummy.scale.set(1, 1, 1);
+       dummy.updateMatrix();
+       trunks.setMatrixAt(palms, dummy.matrix);
+       dummy.position.y = 3.25;
+-      dummy.scale.set(1, 0.45, 1);
++      dummy.scale.set(1, 0.7, 1);
+       dummy.updateMatrix();
+       crowns.setMatrixAt(palms, dummy.matrix);
+       palms++;
+@@ -2553,6 +2501,7 @@ export function mountRace(host: HTMLElement) {
+   let poacher: Actor | null = null;
+   let poachIndex = 0;
+   let poachCd = 0;
++  let poacherHitCd = 0;
+   const TRAFFIC_IDS = ["car-city", "car-taxi", "moto-work"];
+   let showcase: { root: THREE.Group; wheels: Wheel[]; kind: VehicleId; who: RiderId; variant: string } | null = null;
+ 
+@@ -3749,6 +3698,33 @@ export function mountRace(host: HTMLElement) {
+     poacher.baseX = side;
+   }
+ 
++  /** The rival tuk blocks the player like any other vehicle, but never shoves a player who is ahead of it. */
++  function bumpPoacher(dt: number) {
++    if (!poacher || !player) return;
++    poacherHitCd = Math.max(0, poacherHitCd - dt);
++    const me = player;
++    const reachLong = (me.kind === "car" ? 1.55 : 1.05) + (poacher.kind === "car" ? 1.55 : 1.05);
++    const reachWide = (me.kind === "car" ? 0.72 : 0.58) + (poacher.kind === "car" ? 0.72 : 0.58);
++    const fx = -Math.sin(poacher.yaw);
++    const fz = -Math.cos(poacher.yaw);
++    const rx = Math.cos(poacher.yaw);
++    const rz = -Math.sin(poacher.yaw);
++    const long = (me.x - poacher.x) * fx + (me.z - poacher.z) * fz;
++    const side = (me.x - poacher.x) * rx + (me.z - poacher.z) * rz;
++    const push = boxPush(long, side, reachLong, reachWide);
++    if (!push) return;
++    me.x += fx * push.along + rx * push.side;
++    me.z += fz * push.along + rz * push.side;
++    if (poacherHitCd > 0) return;
++    poacherHitCd = 1.4;
++    if (Math.abs(me.speed) < 1.5) return;
++    me.speed *= 0.6;
++    scratch(6);
++    shake = Math.max(shake, 0.32);
++    thud();
++    shout("خبطت المنافس!", 0.7);
++  }
++
+   function updatePoacher(dt: number) {
+     if (playMode !== "taxi" || taxiStep !== "choose" || !lives.length) return;
+     ensurePoacher();
+@@ -3766,6 +3742,15 @@ export function mountRace(host: HTMLElement) {
+     if (delta > len * 0.5) delta -= len;
+     if (delta < -len * 0.5) delta += len;
+     poacher.speed = Math.max(6.4, taxiKit().stats.max * 0.9);
++    // Swing around the player instead of driving through.
++    const gapToMe = loopGap(poacher.along, me.along, len) * Math.sign(delta || 1);
++    const mySide = nearestCourse(me.x, me.z, me.along).side;
++    const room = (me.kind === "car" ? 0.72 : 0.58) + (poacher.kind === "car" ? 0.72 : 0.58) + 0.35;
++    const homeSide = Math.min(ROAD_HALF - 1.1, 1.5);
++    let aimSide = homeSide;
++    if (gapToMe > -2.6 && gapToMe < 9 && Math.abs(mySide - homeSide) < room) aimSide = mySide > 0 ? mySide - room : mySide + room;
++    poacher.baseX += clamp(aimSide - poacher.baseX, -3 * dt, 3 * dt);
++    if (gapToMe > 0 && gapToMe < 3.2 && Math.abs(mySide - poacher.baseX) < room - 0.2) poacher.speed = Math.min(poacher.speed, Math.max(0, me.speed));
+     poacher.along += Math.sign(delta || 1) * poacher.speed * dt;
+     const point = sampleAt(poacher.along);
+     poacher.x = point.x + point.rx * poacher.baseX;
+@@ -3799,6 +3784,7 @@ export function mountRace(host: HTMLElement) {
+       return;
+     }
+     updateTraffic(dt);
++    bumpPoacher(dt);
+     if (taxiStep === "drop" && active) {
+       taxiClock -= dt;
+       fareAge += dt;
+diff --git a/src/game/facade-atlas.ts b/src/game/facade-atlas.ts
+new file mode 100644
+index 0000000..9a79ec8
+--- /dev/null
++++ b/src/game/facade-atlas.ts
+@@ -0,0 +1,337 @@
++import { ATLAS, SHOPS, cellRect, type Cell } from "./facade-kit";
++
++type Ctx = CanvasRenderingContext2D;
++const FONT = "Cairo, 'Noto Naskh Arabic', 'Geeza Pro', Tahoma, sans-serif";
++const SIGN_INK = [
++  ["#1f5c3a", "#fff4d8"],
++  ["#4a2a18", "#f2c14e"],
++  ["#c4742a", "#fff8ea"],
++  ["#23466e", "#ffffff"],
++  ["#7a3f1c", "#ffe9b8"],
++  ["#d9622b", "#fff6df"],
++  ["#2f7d3b", "#fffbe6"],
++  ["#1c2430", "#5fd0e8"],
++] as const;
++const GOODS = ["#c8402f", "#f0b429", "#2f6fb0", "#3f9a52", "#f4efe2", "#8a4a9a", "#e4803a"];
++
++function seeded(seed: number) {
++  let a = seed;
++  return () => {
++    a = (a + 0x6d2b79f5) | 0;
++    let t = Math.imul(a ^ (a >>> 15), 1 | a);
++    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
++    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
++  };
++}
++
++function board(width: number, height: number, scale: number) {
++  const canvas = document.createElement("canvas");
++  canvas.width = Math.round(width * scale);
++  canvas.height = Math.round(height * scale);
++  const ctx = canvas.getContext("2d");
++  if (!ctx) return null;
++  ctx.scale(scale, scale);
++  return { canvas, ctx };
++}
++
++function paintShop(g: Ctx, glow: Ctx, index: number) {
++  const [x, y, w, h] = cellRect({ kind: "shop", index });
++  const rnd = seeded(index * 97 + 3);
++  g.save();
++  g.beginPath();
++  g.rect(x, y, w, h);
++  g.clip();
++  g.translate(x, y);
++  // Stone frame.
++  g.fillStyle = "#cbb795";
++  g.fillRect(0, 0, w, h);
++  g.fillStyle = "rgba(70,50,30,0.35)";
++  g.fillRect(0, h - 26, w, 26);
++  // Lit inside.
++  const inside = g.createLinearGradient(0, 74, 0, h);
++  inside.addColorStop(0, "#f0cf94");
++  inside.addColorStop(1, "#8a6038");
++  g.fillStyle = inside;
++  g.fillRect(18, 74, w - 36, h - 84);
++  // Shelves and goods.
++  for (let row = 0; row < 3; row++) {
++    const top = 92 + row * 50;
++    g.fillStyle = "#5e3d22";
++    g.fillRect(24, top + 38, w - 48, 6);
++    let at = 30;
++    while (at < w - 48) {
++      const wide = 10 + rnd() * 20;
++      const tall = 16 + rnd() * 20;
++      g.fillStyle = index === 1 ? ["#7a4a2c", "#e8d8b8", "#b5803f"][Math.floor(rnd() * 3)]! : GOODS[Math.floor(rnd() * GOODS.length)]!;
++      if (index === 5 || index === 6) {
++        g.beginPath();
++        g.arc(at + wide / 2, top + 38 - wide / 2, wide / 2, 0, Math.PI * 2);
++        g.fill();
++      } else if (index === 2) {
++        g.fillStyle = ["#d99a4e", "#c17f35", "#e8b56c"][Math.floor(rnd() * 3)]!;
++        g.beginPath();
++        g.ellipse(at + wide / 2, top + 30, wide / 2 + 3, 9, 0, 0, Math.PI * 2);
++        g.fill();
++      } else g.fillRect(at, top + 38 - tall, wide, tall);
++      at += wide + 4;
++    }
++  }
++  // Doorway, and a half-lowered roller door on some shops.
++  const door = index % 2 ? 60 : w - 172;
++  g.fillStyle = "#2c1d14";
++  g.fillRect(door, 96, 112, h - 106);
++  g.fillStyle = "rgba(255,206,130,0.3)";
++  g.fillRect(door + 8, 104, 96, h - 114);
++  if (index === 3 || index === 7) {
++    const glass = index === 3 ? 40 : 200;
++    g.fillStyle = "rgba(160,215,230,0.55)";
++    g.fillRect(glass, 100, 190, h - 130);
++    g.fillStyle = "rgba(255,255,255,0.4)";
++    g.beginPath();
++    g.moveTo(glass + 30, 100);
++    g.lineTo(glass + 66, 100);
++    g.lineTo(glass + 20, h - 30);
++    g.lineTo(glass, h - 30);
++    g.lineTo(glass, 190);
++    g.fill();
++  }
++  // Frame posts.
++  g.fillStyle = "#6b4a30";
++  for (const post of [14, w / 2 - 4, w - 22]) g.fillRect(post, 70, 8, h - 78);
++  // Sign.
++  const [bg, ink] = SIGN_INK[index]!;
++  g.fillStyle = bg;
++  g.fillRect(6, 4, w - 12, 66);
++  g.strokeStyle = ink;
++  g.lineWidth = 3;
++  g.strokeRect(12, 9, w - 24, 56);
++  g.fillStyle = ink;
++  g.font = `800 50px ${FONT}`;
++  g.textAlign = "center";
++  g.textBaseline = "middle";
++  g.direction = "rtl";
++  g.fillText(SHOPS[index]!, w / 2, 39);
++  g.restore();
++
++  glow.fillStyle = "#5e401e";
++  glow.fillRect(x + 18, y + 74, w - 36, h - 92);
++  // Only the letters of the sign light up.
++  glow.save();
++  glow.fillStyle = ink;
++  glow.font = `800 50px ${FONT}`;
++  glow.textAlign = "center";
++  glow.textBaseline = "middle";
++  glow.direction = "rtl";
++  glow.fillText(SHOPS[index]!, x + w / 2, y + 39);
++  glow.restore();
++}
++
++function louvers(g: Ctx, x: number, y: number, w: number, h: number) {
++  g.fillStyle = "#ffffff";
++  g.fillRect(x, y, w, h);
++  g.fillStyle = "rgba(0,0,0,0.38)";
++  for (let line = y + 12; line < y + h - 8; line += 13) g.fillRect(x + 9, line, w - 18, 5);
++  g.strokeStyle = "rgba(0,0,0,0.45)";
++  g.lineWidth = 5;
++  g.strokeRect(x + 3, y + 3, w - 6, h - 6);
++}
++
++function paintCells(g: Ctx, glow: Ctx) {
++  const at = (kind: Exclude<Cell["kind"], "shop">) => cellRect({ kind });
++  {
++    const [x, y, w, h] = at("shutter");
++    louvers(g, x, y, w / 2, h);
++    louvers(g, x + w / 2, y, w / 2, h);
++  }
++  {
++    const [x, y, w, h] = at("ajar");
++    g.fillStyle = "#4a5a60";
++    g.fillRect(x, y, w, h);
++    g.fillStyle = "#93aab0";
++    g.fillRect(x + 78, y + 12, 100, h - 24);
++    louvers(g, x, y, 74, h);
++    louvers(g, x + w - 74, y, 74, h);
++    glow.fillStyle = "#6a4a20";
++    glow.fillRect(x + 78, y + 12, 100, h - 24);
++  }
++  for (const kind of ["glass", "lit"] as const) {
++    const [x, y, w, h] = at(kind);
++    g.fillStyle = "#f2eadb";
++    g.fillRect(x, y, w, h);
++    g.fillStyle = kind === "lit" ? "#f3cf86" : "#7fa6b6";
++    g.fillRect(x + 16, y + 16, w - 32, h - 32);
++    g.fillStyle = kind === "lit" ? "rgba(200,90,60,0.55)" : "rgba(240,240,235,0.6)";
++    for (const [cx, sign] of [[x + 16, 1], [x + w - 16, -1]] as const) {
++      g.beginPath();
++      g.moveTo(cx, y + 16);
++      g.lineTo(cx + sign * 86, y + 16);
++      g.quadraticCurveTo(cx + sign * 40, y + 120, cx + sign * 24, y + h - 16);
++      g.lineTo(cx, y + h - 16);
++      g.fill();
++    }
++    g.fillStyle = "#f2eadb";
++    g.fillRect(x + w / 2 - 6, y + 10, 12, h - 20);
++    g.fillRect(x + 10, y + h * 0.42, w - 20, 9);
++    if (kind === "lit") {
++      glow.fillStyle = "#ffbf66";
++      glow.fillRect(x + 16, y + 16, w - 32, h - 32);
++    } else {
++      glow.fillStyle = "#3a3020";
++      glow.fillRect(x + 16, y + 16, w - 32, h - 32);
++    }
++  }
++  {
++    const [x, y, w, h] = at("door");
++    g.fillStyle = "#3a3f42";
++    g.fillRect(x, y, w, h);
++    g.fillStyle = "#7d97a0";
++    g.fillRect(x + 90, y + 10, 76, h - 14);
++    louvers(g, x, y, 86, h);
++    louvers(g, x + w - 86, y, 86, h);
++    glow.fillStyle = "#8a6028";
++    glow.fillRect(x + 90, y + 10, 76, h - 14);
++  }
++  {
++    // Wooden lattice.
++    const [x, y, w, h] = at("screen");
++    g.fillStyle = "#4a3a30";
++    g.fillRect(x, y, w, h);
++    g.save();
++    g.beginPath();
++    g.rect(x + 14, y + 14, w - 28, h - 28);
++    g.clip();
++    g.strokeStyle = "#ffffff";
++    g.lineWidth = 7;
++    for (let k = -h; k < w; k += 24) {
++      g.beginPath();
++      g.moveTo(x + k, y);
++      g.lineTo(x + k + h, y + h);
++      g.moveTo(x + k + h, y);
++      g.lineTo(x + k, y + h);
++      g.stroke();
++    }
++    g.restore();
++    g.strokeStyle = "#ffffff";
++    g.lineWidth = 16;
++    g.strokeRect(x + 8, y + 8, w - 16, h - 16);
++    g.fillStyle = "#ffffff";
++    g.fillRect(x + w / 2 - 7, y, 14, h);
++    glow.fillStyle = "#4a3214";
++    glow.fillRect(x + 16, y + 16, w - 32, h - 32);
++  }
++  {
++    // Iron rail. Everything between the bars stays see-through.
++    const [x, y, w, h] = at("rail");
++    g.fillStyle = "#ffffff";
++    g.fillRect(x, y, w, 26);
++    g.fillRect(x, y + h - 24, w, 24);
++    for (let bar = 0; bar < 8; bar++) g.fillRect(x + 8 + bar * 32, y, 13, h);
++    g.strokeStyle = "#ffffff";
++    g.lineWidth = 9;
++    for (let ringAt = 0; ringAt < 4; ringAt++) {
++      g.beginPath();
++      g.arc(x + 31 + ringAt * 64, y + h / 2, 21, 0, Math.PI * 2);
++      g.stroke();
++    }
++  }
++  {
++    const [x, y, w, h] = at("stripe");
++    for (let band = 0; band < 8; band++) {
++      g.fillStyle = band % 2 ? "#ffffff" : "#8f8f8f";
++      g.fillRect(x + band * 32, y, 32, h);
++    }
++  }
++  g.fillStyle = "#ffffff";
++  g.fillRect(0, 832, 64, 32);
++}
++
++export function paintAtlas(scale: number) {
++  const main = board(ATLAS.width, ATLAS.height, scale);
++  const light = board(ATLAS.width, ATLAS.height, scale / 2);
++  if (!main || !light) return null;
++  light.ctx.fillStyle = "#000000";
++  light.ctx.fillRect(0, 0, ATLAS.width, ATLAS.height);
++  for (let index = 0; index < SHOPS.length; index++) paintShop(main.ctx, light.ctx, index);
++  paintCells(main.ctx, light.ctx);
++  return { map: main.canvas, glow: light.canvas };
++}
++
++/** Whole-wall plaster in near-white, so each building's own color shows through. */
++export function paintPlaster(size: number) {
++  const made = board(size, size, 1);
++  if (!made) return null;
++  const g = made.ctx;
++  const rnd = seeded(21);
++  g.fillStyle = "#f1eee8";
++  g.fillRect(0, 0, size, size);
++  for (let i = 0; i < 26; i++) {
++    const x = rnd() * size;
++    const y = rnd() * size;
++    const r = size * (0.05 + rnd() * 0.16);
++    const spot = g.createRadialGradient(x, y, 0, x, y, r);
++    const dark = rnd() > 0.45;
++    spot.addColorStop(0, dark ? "rgba(120,96,70,0.2)" : "rgba(255,255,255,0.35)");
++    spot.addColorStop(1, "rgba(255,255,255,0)");
++    g.fillStyle = spot;
++    g.fillRect(x - r, y - r, r * 2, r * 2);
++  }
++  // Water runs from the roof and below windows.
++  for (let i = 0; i < 34; i++) {
++    const x = rnd() * size;
++    const y = i % 3 === 0 ? 0 : rnd() * size * 0.7;
++    const len = size * (0.06 + rnd() * 0.2);
++    const run = g.createLinearGradient(0, y, 0, y + len);
++    run.addColorStop(0, "rgba(84,66,48,0.32)");
++    run.addColorStop(1, "rgba(84,66,48,0)");
++    g.fillStyle = run;
++    g.fillRect(x, y, size * (0.006 + rnd() * 0.02), len);
++  }
++  // Fallen plaster shows brick.
++  for (let i = 0; i < 2; i++) {
++    const x = rnd() * size * 0.86;
++    const y = size * (0.35 + rnd() * 0.5);
++    g.fillStyle = "#cba48e";
++    g.beginPath();
++    for (let k = 0; k < 9; k++) {
++      const turn = (k / 9) * Math.PI * 2;
++      const r = size * (0.018 + rnd() * 0.03);
++      g.lineTo(x + Math.cos(turn) * r * 1.6, y + Math.sin(turn) * r);
++    }
++    g.fill();
++  }
++  const damp = g.createLinearGradient(0, size, 0, size * 0.8);
++  damp.addColorStop(0, "rgba(92,74,54,0.45)");
++  damp.addColorStop(1, "rgba(92,74,54,0)");
++  g.fillStyle = damp;
++  g.fillRect(0, size * 0.8, size, size * 0.2);
++  for (let i = 0; i < size * 14; i++) {
++    g.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.16)" : "rgba(70,56,40,0.1)";
++    g.fillRect(rnd() * size, rnd() * size, 1.6, 1.6);
++  }
++  return made.canvas;
++}
++
++/** Bare red brick between concrete beams. */
++export function paintBrick(size: number) {
++  const made = board(size, size, 1);
++  if (!made) return null;
++  const g = made.ctx;
++  const rnd = seeded(5);
++  g.fillStyle = "#b9a48e";
++  g.fillRect(0, 0, size, size);
++  const rows = 44;
++  const cols = 15;
++  const bh = size / rows;
++  const bw = size / cols;
++  for (let row = 0; row < rows; row++) {
++    for (let col = -1; col <= cols; col++) {
++      const tone = rnd();
++      g.fillStyle = `rgb(${168 + tone * 34},${88 + tone * 26},${62 + tone * 20})`;
++      g.fillRect(col * bw + (row % 2 ? bw / 2 : 0) + 1, row * bh + 1, bw - 2, bh - 2);
++    }
++  }
++  g.fillStyle = "#b3aca0";
++  for (let beam = 0; beam < 5; beam++) g.fillRect(0, (beam * size) / 4.6, size, size * 0.028);
++  for (const post of [0, 0.485, 0.965]) g.fillRect(size * post, 0, size * 0.035, size);
++  return made.canvas;
++}
+diff --git a/src/game/facade-kit.test.ts b/src/game/facade-kit.test.ts
+new file mode 100644
+index 0000000..343e9dc
+--- /dev/null
++++ b/src/game/facade-kit.test.ts
+@@ -0,0 +1,52 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { buildFacades, cellRect, ATLAS, FACE, SHOPS } from "./facade-kit.ts";
++import type { StreetSample } from "./street-kit.ts";
++
++function ring(radius: number): StreetSample[] {
++  const count = Math.round((radius * Math.PI * 2) / 3);
++  return Array.from({ length: count }, (_, i) => {
++    const t = (i / count) * Math.PI * 2;
++    return { x: Math.cos(t) * radius, z: Math.sin(t) * radius, tx: -Math.sin(t), tz: Math.cos(t), rx: Math.cos(t), rz: Math.sin(t), yaw: 0 };
++  });
++}
++
++const half = 6.6;
++
++test("the street looks the same on every load", () => {
++  const a = buildFacades(ring(90), half, "hara", 8);
++  const b = buildFacades(ring(90), half, "hara", 8);
++  assert.deepEqual(a.walls, b.walls);
++  assert.equal(a.quads.length, b.quads.length);
++});
++
++test("buildings fill both sides and never stand on the road", () => {
++  const kit = buildFacades(ring(90), half, "hara", 8);
++  const all = [...kit.walls, ...kit.bricks];
++  assert.ok(all.length > 110, String(all.length));
++  for (const wall of all) {
++    const away = Math.abs(Math.hypot(wall.x, wall.z) - 90);
++    assert.ok(away > half + FACE - 0.6 + wall.sz * 0.4, String(away));
++  }
++});
++
++test("shop goods stay on the sidewalk", () => {
++  const kit = buildFacades(ring(90), half, "hara", 8);
++  for (const item of kit.boxes) assert.ok(Math.abs(Math.hypot(item.x, item.z) - 90) > half + 0.6);
++});
++
++test("every ad gets a wall", () => {
++  const kit = buildFacades(ring(90), half, "hara", 8);
++  assert.equal(new Set(kit.ads.map((ad) => ad.ad)).size, 8);
++});
++
++test("atlas cells stay inside the atlas", () => {
++  for (let index = 0; index < SHOPS.length; index++) {
++    const [x, y, w, h] = cellRect({ kind: "shop", index });
++    assert.ok(x + w <= ATLAS.width && y + h <= ATLAS.height);
++  }
++  for (const kind of ["shutter", "ajar", "glass", "lit", "door", "screen", "rail", "stripe", "plain"] as const) {
++    const [x, y, w, h] = cellRect({ kind });
++    assert.ok(x >= 0 && x + w <= ATLAS.width && y + h <= ATLAS.height);
++  }
++});
+diff --git a/src/game/facade-kit.ts b/src/game/facade-kit.ts
+new file mode 100644
+index 0000000..70a8dc0
+--- /dev/null
++++ b/src/game/facade-kit.ts
+@@ -0,0 +1,368 @@
++import type { StreetBox, StreetPerson, StreetSample } from "./street-kit";
++
++/** Cells of the facade atlas, in pixels from the top left. */
++export const ATLAS = { width: 2048, height: 864 };
++export const SHOPS = ["بقالة", "قهوة", "مخبز", "حلاق", "عطارة", "عصير", "خضار", "موبايلات"] as const;
++
++export type Cell =
++  | { kind: "shop"; index: number }
++  | { kind: "shutter" | "ajar" | "glass" | "lit" | "door" | "screen" | "rail" | "stripe" | "plain" };
++
++export function cellRect(cell: Cell): [number, number, number, number] {
++  if (cell.kind === "shop") return [(cell.index % 4) * 512, Math.floor(cell.index / 4) * 288, 512, 288];
++  const order = ["shutter", "ajar", "glass", "lit", "door", "screen", "rail", "stripe"] as const;
++  if (cell.kind === "plain") return [8, 836, 24, 20];
++  return [order.indexOf(cell.kind) * 256, 576, 256, 256];
++}
++
++export type Vec = [number, number, number];
++/** Corners go bottom left, bottom right, top right, top left, as seen from the street. */
++export type Quad = { corners: [Vec, Vec, Vec, Vec]; cell: Cell; tint: number };
++export type Theme = "hara" | "corniche" | "alleys";
++
++export type FacadeKit = {
++  walls: StreetBox[];
++  bricks: StreetBox[];
++  boxes: StreetBox[];
++  rounds: StreetBox[];
++  quads: Quad[];
++  ads: Array<Quad & { ad: number }>;
++  people: StreetPerson[];
++  /** Open lots between buildings, for trees. */
++  gaps: Array<{ x: number; z: number }>;
++};
++
++const PLASTER: Record<Theme, number[]> = {
++  hara: [0xe8b98a, 0xf0d9a0, 0xe9dcc0, 0xe3a08a, 0xf3e6cc, 0xd9b98c, 0xf0c49a, 0xc9cfb4],
++  corniche: [0xf6f1e4, 0xd5e4ea, 0xf3e2bd, 0xf7ede0, 0xe6d3c4, 0xcfe0da],
++  alleys: [0xd8a878, 0xe0c08c, 0xcf9a74, 0xe6cfa6, 0xc99078, 0xd6c49c],
++};
++const SHUTTERS = [0x3f7d5a, 0x7a4a2c, 0x3c6f94, 0x5b7a3a, 0x8a5a34];
++const CLOTH = [0xf7f7f4, 0xd3455b, 0x2f68b4, 0xf2c14e, 0x5fa87a, 0xe98a4a];
++const AWNINGS = [0xc8402f, 0x2a6aa3, 0xe0812f, 0x2f7d4b, 0xd8a81c, 0x7a4a9a];
++const PRODUCE = [0xd23c2a, 0xf0a020, 0x4f9a3a, 0xf2d04a, 0x8a3a6a];
++
++const GROUND = 2.75;
++const FLOOR = 2.15;
++/** Buildings stand at the back edge of the sidewalk. */
++export const FACE = 2.6;
++
++function mix(index: number) {
++  let a = Math.imul(index + 1, 0x6d2b79f5);
++  a = Math.imul(a ^ (a >>> 15), 1 | a);
++  return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
++}
++
++function pick<T>(list: readonly T[], index: number) {
++  return list[Math.floor(mix(index) * list.length) % list.length]!;
++}
++
++type Lot = { x: number; z: number; rx: number; rz: number; w: number; d: number };
++
++function lotCorners(lot: Lot): Array<[number, number]> {
++  const out: Array<[number, number]> = [];
++  for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) {
++    out.push([lot.x + lot.rx * lot.w * a - lot.rz * lot.d * b, lot.z + lot.rz * lot.w * a + lot.rx * lot.d * b]);
++  }
++  return out;
++}
++
++/** Separating-axis test for two turned rectangles. */
++function lotsTouch(a: Lot, b: Lot) {
++  if (Math.hypot(a.x - b.x, a.z - b.z) > (a.w + a.d + b.w + b.d) / 2) return false;
++  const ca = lotCorners(a);
++  const cb = lotCorners(b);
++  for (const [ax, az] of [[a.rx, a.rz], [-a.rz, a.rx], [b.rx, b.rz], [-b.rz, b.rx]] as const) {
++    const pa = ca.map(([x, z]) => x * ax + z * az);
++    const pb = cb.map(([x, z]) => x * ax + z * az);
++    if (Math.max(...pa) < Math.min(...pb) + 0.12 || Math.max(...pb) < Math.min(...pa) + 0.12) return false;
++  }
++  return true;
++}
++
++export function buildFacades(samples: StreetSample[], roadHalf: number, theme: Theme, adCount: number, light = false): FacadeKit {
++  const kit: FacadeKit = { walls: [], bricks: [], boxes: [], rounds: [], quads: [], ads: [], people: [], gaps: [] };
++  const lots: Lot[] = [];
++  const clear = (x: number, z: number) => {
++    let near = Infinity;
++    for (const s of samples) near = Math.min(near, Math.hypot(s.x - x, s.z - z));
++    return near;
++  };
++  let n = 0;
++
++  for (const side of [-1, 1] as const) {
++    const line = samples.map((p) => ({ x: p.x + p.rx * side * (roadHalf + FACE), z: p.z + p.rz * side * (roadHalf + FACE), nx: p.rx * side, nz: p.rz * side }));
++    const steps = line.map((p, i) => Math.hypot(line[(i + 1) % line.length]!.x - p.x, line[(i + 1) % line.length]!.z - p.z));
++    const total = steps.reduce((sum, step) => sum + step, 0);
++    const at = (dist: number) => {
++      let left = dist;
++      let i = 0;
++      while (i < steps.length - 1 && left > steps[i]!) left -= steps[i++]!;
++      const a = line[i]!;
++      const b = line[(i + 1) % line.length]!;
++      const t = steps[i]! > 0 ? Math.min(1, left / steps[i]!) : 0;
++      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, nx: a.nx, nz: a.nz };
++    };
++
++    let dist = side > 0 ? 3 : 0;
++    let run = 0;
++    while (dist < total - 6) {
++      const seed = n * 17 + (side > 0 ? 5 : 11);
++      const w = 5.8 + mix(seed) * 1.7;
++      const a = at(dist);
++      const b = at(dist + w);
++      const chord = Math.hypot(b.x - a.x, b.z - a.z);
++      if (chord < w * 0.86) {
++        dist += 1.5;
++        continue;
++      }
++      const mid = at(dist + w / 2);
++      let nx = -(b.z - a.z) / chord;
++      let nz = (b.x - a.x) / chord;
++      if (nx * mid.nx + nz * mid.nz < 0) {
++        nx = -nx;
++        nz = -nz;
++      }
++      const fx = (a.x + b.x) / 2;
++      const fz = (a.z + b.z) / 2;
++      let lot: Lot | null = null;
++      for (const d of [4.8, 3, 1.4]) {
++        const tryLot: Lot = { x: fx + (nx * d) / 2, z: fz + (nz * d) / 2, rx: -nz, rz: nx, w: chord - 0.06, d };
++        const open = [...lotCorners(tryLot), [fx, fz] as [number, number], [tryLot.x, tryLot.z] as [number, number]];
++        if (open.every(([x, z]) => clear(x, z) > roadHalf + 1.75) && !lots.some((other) => lotsTouch(other, tryLot))) {
++          lot = tryLot;
++          break;
++        }
++      }
++      if (!lot) {
++        dist += 1.5;
++        continue;
++      }
++      lots.push(lot);
++      raise(kit, lot, { fx, fz, nx, nz }, theme, seed, n, adCount, light);
++      n++;
++      run++;
++      dist += w;
++      if (run % 7 === 0) {
++        const gap = at(dist + 1.6);
++        kit.gaps.push({ x: gap.x + gap.nx * 0.6, z: gap.z + gap.nz * 0.6 });
++        dist += 3.2;
++      }
++    }
++  }
++
++  if (theme !== "corniche") hangBunting(kit, samples, roadHalf);
++  return kit;
++}
++
++function raise(
++  kit: FacadeKit,
++  lot: Lot,
++  face: { fx: number; fz: number; nx: number; nz: number },
++  theme: Theme,
++  seed: number,
++  n: number,
++  adCount: number,
++  light: boolean,
++) {
++  const { fx, fz, nx, nz } = face;
++  const rx = -nz;
++  const rz = nx;
++  const w = lot.w;
++  const yaw = Math.atan2(-rz, rx);
++  const floors = theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : 2 + Math.floor(mix(seed + 1) * 4);
++  const height = GROUND + floors * FLOOR + 0.35;
++  const brick = theme !== "corniche" && n % 5 === 3;
++  const wall = pick(PLASTER[theme], seed + 2);
++  const shutter = pick(SHUTTERS, seed + 3);
++  const shop = n % SHOPS.length;
++  const hasAd = adCount > 0 && n % 4 === 1 && floors >= 2;
++
++  // r runs along the front, o comes out towards the road.
++  const spot = (r: number, y: number, o: number): Vec => [fx + rx * r - nx * o, y, fz + rz * r - nz * o];
++  const box = (r: number, y: number, o: number, sx: number, sy: number, sz: number, tint: number) => {
++    const [x, yy, z] = spot(r, y, o);
++    kit.boxes.push({ x, y: yy, z, yaw, sx, sy, sz, tint });
++  };
++  const pane = (r0: number, r1: number, y0: number, y1: number, o: number, cell: Cell, tint = 0xffffff) => {
++    kit.quads.push({ corners: [spot(r0, y0, o), spot(r1, y0, o), spot(r1, y1, o), spot(r0, y1, o)], cell, tint });
++  };
++
++  (brick ? kit.bricks : kit.walls).push({
++    x: lot.x,
++    y: height / 2,
++    z: lot.z,
++    yaw,
++    sx: w,
++    sy: height,
++    sz: lot.d,
++    tint: brick ? 0xffffff : wall,
++  });
++  // Roof edge and a floor band.
++  box(0, height + 0.04, 0.02, w + 0.1, 0.26, 0.3, brick ? 0xb9b2a6 : 0xf4ecdd);
++  box(0, GROUND + 0.12, 0.05, w, 0.16, 0.18, brick ? 0xb9b2a6 : 0xf4ecdd);
++
++  // Shop.
++  pane(-w * 0.47, w * 0.47, 0.1, GROUND, 0.03, { kind: "shop", index: shop });
++  const cloth = AWNINGS[(n + shop) % AWNINGS.length]!;
++  const reach = 1.05;
++  kit.quads.push({
++    corners: [spot(-w * 0.46, 1.72, reach), spot(w * 0.46, 1.72, reach), spot(w * 0.46, 2.12, 0.06), spot(-w * 0.46, 2.12, 0.06)],
++    cell: { kind: "stripe" },
++    tint: cloth,
++  });
++  pane(-w * 0.46, w * 0.46, 1.56, 1.73, reach, { kind: "stripe" }, cloth);
++  stockShop(shop, w, seed, box, light);
++
++  // Upper floors.
++  const cols = w > 6.6 ? [-0.32, 0, 0.32] : [-0.25, 0.25];
++  for (let floor = 0; floor < floors; floor++) {
++    const base = GROUND + 0.2 + floor * FLOOR;
++    if (hasAd && floor === 0) continue;
++    const terrace = floor % 2 === (n % 2) && theme !== "alleys" ? -1 : floor === 1 ? (n % cols.length) : -1;
++    const wide = floor % 2 === (n % 2) && theme !== "alleys";
++    cols.forEach((share, col) => {
++      const r = share * w;
++      const roll = mix(seed + floor * 13 + col * 7);
++      const balcony = wide ? col !== cols.length - 1 || cols.length === 2 : terrace === col;
++      if (balcony) {
++        pane(r - 0.42, r + 0.42, base + 0.02, base + 1.66, 0.03, { kind: "door" }, shutter);
++      } else {
++        const kind = theme === "alleys" && roll > 0.72 ? "screen" : roll < 0.4 ? "shutter" : roll < 0.68 ? "ajar" : roll < 0.86 ? "glass" : "lit";
++        const tint = kind === "shutter" || kind === "ajar" || kind === "screen" ? (kind === "screen" ? 0x8a5a34 : shutter) : 0xffffff;
++        pane(r - 0.42, r + 0.42, base + 0.45, base + 1.6, 0.03, { kind }, tint);
++        if (!light) box(r, base + 0.4, 0.08, 1, 0.08, 0.2, 0xe9dfcd);
++        if (kind === "screen") box(r, base + 1.68, 0.16, 1.04, 0.1, 0.36, 0x6b4426);
++      }
++      if (!balcony && !light && roll > 0.3 && roll < 0.62) {
++        box(r + 0.66, base + 0.72, 0.17, 0.5, 0.36, 0.28, 0xdfe3e6);
++        box(r + 0.66, base + 0.72, 0.32, 0.24, 0.24, 0.02, 0x6d757c);
++      }
++    });
++    if (wide) {
++      const span = cols.length === 2 ? w * 0.84 : w * 0.62;
++      const mid = cols.length === 2 ? 0 : -w * 0.16;
++      balconyAt(kit, spot, pane, box, mid, span, base, seed + floor, light);
++    } else if (terrace >= 0) {
++      balconyAt(kit, spot, pane, box, cols[terrace]! * w, 1.7, base, seed + floor, light);
++    }
++  }
++
++  if (hasAd) {
++    const y0 = GROUND + 0.28;
++    const half = Math.min(2.1, w * 0.36);
++    box(0, y0 + half * 0.5, 0.06, half * 2 + 0.2, half + 0.18, 0.1, 0x2b2622);
++    kit.ads.push({
++      corners: [spot(-half, y0, 0.13), spot(half, y0, 0.13), spot(half, y0 + half, 0.13), spot(-half, y0 + half, 0.13)],
++      cell: { kind: "plain" },
++      tint: 0xffffff,
++      ad: ((n - 1) / 4) % adCount,
++    });
++  }
++
++  // Roof life.
++  if (n % 3 !== 2) {
++    const [x, , z] = spot(-w * 0.24, 0, -0.9);
++    kit.rounds.push({ x, y: height + 0.62, z, yaw: 0, sx: 0.8, sy: 0.95, sz: 0.8, tint: n % 2 ? 0x2f6f9f : 0xd9d4c8 });
++  }
++  if (n % 2 === 0) {
++    const [x, , z] = spot(w * 0.22, 0, -0.5);
++    kit.boxes.push({ x, y: height + 0.45, z, yaw: yaw + 0.5, sx: 0.06, sy: 0.7, sz: 0.06, tint: 0x5b5f63 });
++    kit.boxes.push({ x, y: height + 0.85, z, yaw: yaw + 0.5, sx: 0.72, sy: 0.6, sz: 0.06, tint: 0xd5d9dc });
++  }
++  if (brick) for (const r of [-0.42, 0.42]) box(r * w, height + 0.5, -0.25, 0.16, 0.9, 0.16, 0xa9a297);
++}
++
++function balconyAt(
++  kit: FacadeKit,
++  spot: (r: number, y: number, o: number) => Vec,
++  pane: (r0: number, r1: number, y0: number, y1: number, o: number, cell: Cell, tint?: number) => void,
++  box: (r: number, y: number, o: number, sx: number, sy: number, sz: number, tint: number) => void,
++  r: number,
++  span: number,
++  base: number,
++  seed: number,
++  light: boolean,
++) {
++  const out = 0.78;
++  const left = r - span / 2;
++  const right = r + span / 2;
++  box(r, base - 0.04, out / 2, span, 0.12, out, 0xd9cdb8);
++  // One rail cell covers about 1.7 m, so split long balconies.
++  const parts = Math.max(1, Math.round(span / 1.7));
++  for (let i = 0; i < parts; i++) {
++    pane(left + (span * i) / parts, left + (span * (i + 1)) / parts, base + 0.02, base + 0.66, out - 0.03, { kind: "rail" }, 0x2a2c2e);
++  }
++  for (const edge of [left + 0.02, right - 0.02]) {
++    kit.quads.push({
++      corners: [spot(edge, base + 0.02, 0.02), spot(edge, base + 0.02, out - 0.03), spot(edge, base + 0.66, out - 0.03), spot(edge, base + 0.66, 0.02)],
++      cell: { kind: "rail" },
++      tint: 0x2a2c2e,
++    });
++  }
++  if (mix(seed + 31) > 0.45) {
++    const count = Math.min(5, Math.max(2, Math.floor(span / 0.55)));
++    for (let i = 0; i < count; i++) {
++      const at = left + 0.3 + i * 0.5;
++      const drop = 0.42 + mix(seed + i * 3) * 0.3;
++      pane(at, at + 0.38, base + 0.6 - drop, base + 0.6, out + 0.05, { kind: "plain" }, CLOTH[Math.floor(mix(seed + i) * CLOTH.length)]!);
++    }
++  }
++  if (!light && mix(seed + 47) > 0.6) {
++    box(right - 0.25, base + 0.16, out - 0.22, 0.26, 0.24, 0.26, 0xb5653a);
++    box(right - 0.25, base + 0.42, out - 0.22, 0.34, 0.32, 0.34, 0x3f8a48);
++  }
++  if (mix(seed + 59) > 0.55) {
++    const [x, y, z] = spot(r - 0.1, base + 0.42, 0.42);
++    const [ox, , oz] = spot(r - 0.1, 0, 1.42);
++    kit.people.push({ x, y, z, yaw: Math.atan2(-(ox - x), -(oz - z)), phase: mix(seed) * 6, scale: 0.9, spot: "balcony" });
++  }
++}
++
++function stockShop(
++  shop: number,
++  w: number,
++  seed: number,
++  box: (r: number, y: number, o: number, sx: number, sy: number, sz: number, tint: number) => void,
++  light: boolean,
++) {
++  const crates = (from: number, count: number, tints: number[]) => {
++    for (let i = 0; i < count; i++) {
++      const r = from + i * 0.62;
++      box(r, 0.34, 0.5, 0.54, 0.28, 0.46, 0xb98350);
++      box(r, 0.52, 0.5, 0.46, 0.12, 0.38, tints[(i + seed) % tints.length]!);
++    }
++  };
++  if (shop === 1) {
++    for (const r of light ? [-w * 0.22] : [-w * 0.28, w * 0.2]) {
++      box(r, 0.52, 0.72, 0.5, 0.05, 0.5, 0xd8d2c4);
++      box(r, 0.32, 0.72, 0.07, 0.38, 0.07, 0x4a4038);
++      for (const chair of [-0.5, 0.5]) {
++        box(r + chair, 0.3, 0.72, 0.28, 0.06, 0.28, 0x7a4a2c);
++        box(r + chair * 1.26, 0.48, 0.72, 0.05, 0.36, 0.28, 0x7a4a2c);
++      }
++    }
++  } else if (shop === 6 || shop === 5) crates(-w * 0.38, light ? 3 : 5, PRODUCE);
++  else if (shop === 0) crates(-w * 0.38, light ? 2 : 3, [0x3c7ab8, 0xd23c2a, 0xf2d04a]);
++  else if (shop === 4) crates(w * 0.08, light ? 2 : 3, [0xc77a24, 0x8a4a22, 0xb8a13a]);
++  else if (shop === 2) box(-w * 0.26, 0.5, 0.45, 1.5, 0.6, 0.4, 0xe0b878);
++}
++
++/** Paper flags on a sagging line across the street. */
++function hangBunting(kit: FacadeKit, samples: StreetSample[], roadHalf: number) {
++  const reach = roadHalf + FACE - 0.1;
++  for (let i = 9; i < samples.length - 4; i += 15) {
++    const p = samples[i]!;
++    const flags = 18;
++    for (let k = 0; k < flags; k++) {
++      const place = (t: number): Vec => {
++        const o = (t * 2 - 1) * reach;
++        return [p.x + p.rx * o, 5.7 - Math.sin(t * Math.PI) * 0.9, p.z + p.rz * o];
++      };
++      const a = place(k / flags);
++      const b = place((k + 0.72) / flags);
++      const m: Vec = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 0.46, (a[2] + b[2]) / 2];
++      kit.quads.push({ corners: [m, m, b, a], cell: { kind: "plain" }, tint: CLOTH[(k + i) % CLOTH.length]! });
++    }
++  }
++}
+diff --git a/src/game/street-kit.test.ts b/src/game/street-kit.test.ts
+deleted file mode 100644
+index b06defd..0000000
+--- a/src/game/street-kit.test.ts
++++ /dev/null
+@@ -1,39 +0,0 @@
+-import assert from "node:assert/strict";
+-import { test } from "node:test";
+-import { buildHaraKit, type StreetSample } from "./street-kit.ts";
+-
+-function straight(count: number): StreetSample[] {
+-  return Array.from({ length: count }, (_, i) => ({
+-    x: i * 3,
+-    z: 0,
+-    tx: 1,
+-    tz: 0,
+-    rx: 0,
+-    rz: 1,
+-    yaw: 0,
+-  }));
+-}
+-
+-test("hara street kit is the same every time", () => {
+-  const samples = straight(90);
+-  const first = buildHaraKit(samples, 6.6);
+-  const second = buildHaraKit(samples, 6.6);
+-  assert.equal(first.masses.length, second.masses.length);
+-  assert.ok(first.masses.length >= 8);
+-  assert.equal(first.masses[0]!.x, second.masses[0]!.x);
+-  assert.equal(first.awnings[3]!.tint, second.awnings[3]!.tint);
+-});
+-
+-test("windows sit above the shop ads", () => {
+-  const kit = buildHaraKit(straight(90), 6.6);
+-  assert.ok(kit.ads.length > 0);
+-  assert.ok(kit.windows.length > 0);
+-  for (const ad of kit.ads) assert.ok(ad.y + ad.sy * 0.5 < 4.2);
+-  for (const window of kit.windows) assert.ok(window.y - window.sy * 0.5 > 4.2);
+-});
+-
+-test("sidewalk props stay outside the road", () => {
+-  const half = 6.6;
+-  const kit = buildHaraKit(straight(90), half);
+-  for (const prop of kit.props) assert.ok(Math.abs(prop.z) > half);
+-});
+diff --git a/src/game/street-kit.ts b/src/game/street-kit.ts
+index e45eca6..6651394 100644
+--- a/src/game/street-kit.ts
++++ b/src/game/street-kit.ts
+@@ -28,155 +28,3 @@ export type StreetPerson = {
+   scale: number;
+   spot: "balcony";
+ };
+-
+-export const SHOP_COLORS = [0x2f6b3a, 0x6b3f2a, 0xe0b15a, 0xc23b5a, 0x6b3f8c, 0xe07a32];
+-const PLASTER = [0xd7c4a3, 0xc9845a, 0xe6d3b3, 0xb86b4a, 0xefe2cf, 0xc9a27a, 0xf4e1c1, 0xa86b52];
+-const CLOTH = [0xf7f7f8, 0xc23b5a, 0x2457a6, 0xf2c14e];
+-
+-function mix(index: number) {
+-  let a = Math.imul(index + 1, 0x6d2b79f5);
+-  a = Math.imul(a ^ (a >>> 15), 1 | a);
+-  return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
+-}
+-
+-export function buildHaraKit(samples: StreetSample[], roadHalf: number) {
+-  const masses: StreetBox[] = [];
+-  const trims: StreetBox[] = [];
+-  const bases: StreetBox[] = [];
+-  const awnings: StreetBox[] = [];
+-  const windows: StreetBox[] = [];
+-  const balconies: StreetBox[] = [];
+-  const laundry: StreetBox[] = [];
+-  const units: StreetBox[] = [];
+-  const dishes: StreetBox[] = [];
+-  const tanks: StreetBox[] = [];
+-  const screens: StreetBox[] = [];
+-  const props: StreetBox[] = [];
+-  const ads: StreetBox[] = [];
+-  const people: StreetPerson[] = [];
+-  let n = 0;
+-
+-  for (let i = 0; i < samples.length; i += 8) {
+-    const point = samples[i]!;
+-    const ahead = samples[(i + 2) % samples.length]!;
+-    const bend = Math.hypot(point.tx - ahead.tx, point.tz - ahead.tz);
+-    if (bend > 0.42) continue;
+-    for (const side of [-1, 1] as const) {
+-      const floors = 3 + (n % 3);
+-      const depth = 4.3 + (n % 3) * 0.3;
+-      const width = 6.1 + (n % 4) * 0.2;
+-      const floorH = 2.05;
+-      const h = 4.4 + floors * floorH;
+-      const plaster = PLASTER[n % PLASTER.length]!;
+-      const shop = n % 6;
+-      const outward = roadHalf + 1.7 + depth / 2;
+-      const cx = point.x + point.rx * side * outward;
+-      const cz = point.z + point.rz * side * outward;
+-      const face = roadHalf + 1.5;
+-      const fx = point.x + point.rx * side * face;
+-      const fz = point.z + point.rz * side * face;
+-      const faceYaw = Math.atan2(-side * point.rx, -side * point.rz);
+-      masses.push({ x: cx, y: h / 2, z: cz, yaw: point.yaw, sx: depth, sy: h, sz: width, tint: plaster });
+-      trims.push({ x: cx, y: h - 0.12, z: cz, yaw: point.yaw, sx: depth + 0.2, sy: 0.28, sz: width + 0.16, tint: 0xefe6d6 });
+-      bases.push({
+-        x: point.x + point.rx * side * (roadHalf + 1.72),
+-        y: 1.2,
+-        z: point.z + point.rz * side * (roadHalf + 1.72),
+-        yaw: point.yaw,
+-        sx: 0.28,
+-        sy: 2.4,
+-        sz: width * 0.94,
+-        tint: 0x241c18,
+-      });
+-      awnings.push({
+-        x: point.x + point.rx * side * (roadHalf + 1.05),
+-        y: 2.55,
+-        z: point.z + point.rz * side * (roadHalf + 1.05),
+-        yaw: point.yaw,
+-        sx: 1.15,
+-        sy: 0.1,
+-        sz: width * 0.98,
+-        tint: SHOP_COLORS[shop]!,
+-      });
+-      ads.push({ x: fx, y: 3.2, z: fz, yaw: faceYaw, sx: 3.1, sy: 1.15, sz: 1, tint: shop });
+-      for (let floor = 0; floor < floors; floor++) {
+-        const yy = 4.85 + floor * floorH;
+-        if (yy > h - 0.8) continue;
+-        for (const col of [-1.2, 1.2]) {
+-          windows.push({
+-            x: fx + point.tx * col,
+-            y: yy,
+-            z: fz + point.tz * col,
+-            yaw: faceYaw,
+-            sx: 0.82,
+-            sy: 1.05,
+-            sz: 1,
+-            tint: mix(n + floor) > 0.7 ? 0xf3d7a4 : 0x9ec4de,
+-          });
+-        }
+-        if (floor === 0 || floor === 2) {
+-          balconies.push({
+-            x: point.x + point.rx * side * (face + 0.42),
+-            y: yy - 0.72,
+-            z: point.z + point.rz * side * (face + 0.42),
+-            yaw: point.yaw,
+-            sx: 0.75,
+-            sy: 0.08,
+-            sz: 2.3,
+-            tint: 0x8d8478,
+-          });
+-        }
+-      }
+-      if (n % 2 === 0) {
+-        laundry.push({
+-          x: fx + point.tx * 0.2,
+-          y: 5.3,
+-          z: fz + point.tz * 0.2,
+-          yaw: point.yaw,
+-          sx: 0.08,
+-          sy: 0.62,
+-          sz: 0.85,
+-          tint: CLOTH[n % CLOTH.length]!,
+-        });
+-        people.push({
+-          x: fx,
+-          y: 5.15,
+-          z: fz,
+-          yaw: Math.atan2(side * point.rx, side * point.rz),
+-          phase: mix(n) * 6,
+-          scale: 0.9,
+-          spot: "balcony",
+-        });
+-      }
+-      if (n % 3 !== 0) {
+-        units.push({
+-          x: fx + point.tx * -1.7,
+-          y: 5.15,
+-          z: fz + point.tz * -1.7,
+-          yaw: point.yaw,
+-          sx: 0.22,
+-          sy: 0.32,
+-          sz: 0.5,
+-          tint: 0xd5dbe2,
+-        });
+-      }
+-      if (n % 3 === 1) dishes.push({ x: cx - point.tx, y: h + 0.2, z: cz - point.tz, yaw: n, sx: 0.85, sy: 0.1, sz: 0.85, tint: 0xc5ccd4 });
+-      if (n % 4 === 0) tanks.push({ x: cx + point.tx, y: h + 0.45, z: cz + point.tz, yaw: 0, sx: 0.7, sy: 0.85, sz: 0.7, tint: 0x2c3138 });
+-      if (n % 5 === 0) screens.push({ x: fx + point.tx * 1.2, y: 5.4, z: fz + point.tz * 1.2, yaw: faceYaw, sx: 0.9, sy: 1.35, sz: 1, tint: 0x4a3428 });
+-      const propOut = roadHalf + 0.95;
+-      props.push({
+-        x: point.x + point.rx * side * propOut + point.tx * (n % 2 ? 1.1 : -1.1),
+-        y: 0.2,
+-        z: point.z + point.rz * side * propOut + point.tz * (n % 2 ? 1.1 : -1.1),
+-        yaw: point.yaw,
+-        sx: shop === 1 ? 0.34 : 0.42,
+-        sy: shop === 1 ? 0.42 : 0.26,
+-        sz: shop === 1 ? 0.34 : 0.42,
+-        tint: shop === 1 ? 0x6b3f2a : 0xc9845a,
+-      });
+-      n++;
+-    }
+-  }
+-
+-  return { masses, trims, bases, awnings, windows, balconies, laundry, units, dishes, tanks, screens, props, ads, people };
+-}

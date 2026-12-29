@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHIFT_MAX, SHIFT_START, baseFare, cargoFare, canSteal, closePassPay, dealCargo, dealOffers, farthestIndex, grantShift, isFastDrop, perkMark, settleFare, trafficForStage } from "./fare-rules.ts";
+import { SHIFT_FARES, SHIFT_MAX, SHIFT_START, baseFare, cargoFare, canSteal, closePassPay, dealCargo, dealOffers, farthestIndex, grantShift, isFastDrop, mealPrice, perkMark, settleFare, trafficForStage } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -15,6 +15,12 @@ test("every deal shows near, mid, and far in a shuffled order", () => {
   assert.equal(baseFare(120), 55);
   assert.ok(baseFare(60) < baseFare(120));
   assert.ok(baseFare(120) < baseFare(220));
+});
+
+test("a shift is ten customers, and a meal has a price", () => {
+  assert.equal(SHIFT_FARES, 10);
+  assert.equal(mealPrice("foul"), 6);
+  assert.equal(mealPrice("liver"), 10);
 });
 
 test("riders pay for the promise they made", () => {
