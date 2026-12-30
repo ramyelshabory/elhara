@@ -67,7 +67,7 @@ export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts): Deal[] {
   }
   if (kind === "fix") {
     const care: Deal[] = [];
-    if (kit.tyres < 70 && parts) care.push({ id: "tyres", icon: "🛞", name: "كاوتش جديد", note: `الحالي ${arabic(Math.round(kit.tyres))}٪`, price: tyrePrice(parts), gain: { tyres: 100 } });
+    if (kit.tyres < 70 && parts) care.push({ id: "tyres", icon: "⭕", name: "كاوتش جديد", note: `الحالي ${arabic(Math.round(kit.tyres))}٪`, price: tyrePrice(parts), gain: { tyres: 100 } });
     if (kit.oil >= OIL_DUE - 3) {
       const hot = kit.oil >= OIL_HOT;
       care.push({ id: "oil", icon: hot ? "🔥" : "🛢️", name: hot ? "عمرة مكنة" : "تغيير زيت", note: hot ? "المكنة سخنت" : `بقاله ${arabic(kit.oil)} مشاوير`, price: oilPrice(kit.oil), gain: { oil: 0 } });
@@ -77,11 +77,11 @@ export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts): Deal[] {
     const missing = 100 - kit.condition;
     const deals: Deal[] = [
       { id: "full", icon: "🔧", name: "صيانة شاملة", note: "ترجع ١٠٠٪", price: full, gain: { condition: 100 } },
-      { id: "half", icon: "🪛", name: "تصليح سريع", note: "يصلّح ٥٠٪ من التلف", price: Math.ceil(full / 2), gain: { condition: pct(Math.round(kit.condition + missing / 2)) } },
+      { id: "half", icon: "🔩", name: "تصليح سريع", note: "يصلّح ٥٠٪ من التلف", price: Math.ceil(full / 2), gain: { condition: pct(Math.round(kit.condition + missing / 2)) } },
     ];
     if (kit.wallet > 0 && deals.every((deal) => deal.price > kit.wallet)) {
       const condition = pct(Math.round(kit.condition + (missing * kit.wallet) / full));
-      deals.push({ id: "rest", icon: "🪛", name: "باللي معاك", note: `توصل لـ ${arabic(condition)}٪`, price: kit.wallet, gain: { condition } });
+      deals.push({ id: "rest", icon: "🔩", name: "باللي معاك", note: `توصل لـ ${arabic(condition)}٪`, price: kit.wallet, gain: { condition } });
     }
     // What is most urgent comes first, so it is the one already picked.
     return kit.condition < 60 ? [...deals, ...care] : [...care, ...deals];
@@ -89,7 +89,7 @@ export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts): Deal[] {
   if (kind === "food") {
     if (kit.food >= 95) return [];
     const meal = (id: string, icon: string, name: string, price: number, fills: number): Deal => ({ id, icon, name, note: `شبع +${arabic(fills)}٪`, price, gain: { food: pct(kit.food + fills) } });
-    return [meal("foul", "🫘", "سندوتش فول", 7, 40), meal("liver", "🥖", "سندوتش كبدة", 15, 65), meal("mix", "🍽️", "وجبة مشكّلة", 25, 100)];
+    return [meal("foul", "🥣", "سندوتش فول", 7, 40), meal("liver", "🥖", "سندوتش كبدة", 15, 65), meal("mix", "🍽️", "وجبة مشكّلة", 25, 100)];
   }
   const shelf: Deal[] = [{ id: "water", icon: "💧", name: "زجاجة مياه", note: "شبع +١٥٪", price: 5, gain: { food: pct(kit.food + 15) } }];
   shelf.push({ id: "energy", icon: "⚡", name: "مشروب طاقة", note: "يملا النيترو فورًا", price: 20, gain: { nitro: 1 } });

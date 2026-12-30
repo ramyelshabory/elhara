@@ -5424,7 +5424,7 @@ export function mountRace(host: HTMLElement) {
       bodyFill.style.background = condition >= 55 ? "#3d9a4a" : condition >= 30 ? "#e07a32" : "#c8402f";
       foodFill.style.width = `${Math.round(food)}%`;
       foodFill.style.background = food >= FOOD_LOW ? "#e0a432" : "#c8402f";
-      const bag = [workshop.tyres < 20 ? "🛞 كاوتش" : "", oilState(workshop.oil) === "ok" ? "" : oilState(workshop.oil) === "due" ? "🛢️ زيت" : "🔥 المكنة سخنت", fresh > 0 ? `🌲 ×${arabic(fresh)}` : "", errand ? "🛍️ طلبات" : "", patience > 0 ? "☕" : ""].filter(Boolean).join(" · ");
+      const bag = [workshop.tyres < 20 ? "⭕ كاوتش" : "", oilState(workshop.oil) === "ok" ? "" : oilState(workshop.oil) === "due" ? "🛢️ زيت" : "🔥 المكنة سخنت", fresh > 0 ? `🌲 ×${arabic(fresh)}` : "", errand ? "🛍️ طلبات" : "", patience > 0 ? "☕" : ""].filter(Boolean).join(" · ");
       if (bagEl.textContent !== bag) bagEl.textContent = bag;
       shiftEl.textContent = `${taxiDrops} زبون${hungry ? " · جعان" : ""}`;
       comboEl.textContent = `x${combo}`;

@@ -13,7 +13,7 @@ export const PARTS: PartCard[] = [
     { name: "٢٠٠ سي سي", note: "أسرع ٨٪", price: 900 },
     { name: "٢٥٠ تربو", note: "أسرع ١٦٪ وتطلع المطبات", price: 2800 },
   ] },
-  { id: "tyres", icon: "🛞", title: "الكاوتش", group: "power", steps: [
+  { id: "tyres", icon: "⭕", title: "الكاوتش", group: "power", steps: [
     { name: "بلدي", note: "بيتاكل بسرعة", price: 0 },
     { name: "تيوبلس", note: "ثبات أحسن وعمر أطول", price: 450 },
     { name: "رياضي عريض", note: "ماسك في الغرز", price: 1400 },
