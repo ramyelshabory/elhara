@@ -27,11 +27,12 @@ await build({
 });
 
 const js = readFileSync(join(outDir, "game.js"), "utf8");
-const modelsDir = join(root, "public", "models");
 const models = {};
-for (const name of readdirSync(modelsDir)) {
-  if (!name.endsWith(".glb")) continue;
-  models[name] = readFileSync(join(modelsDir, name)).toString("base64");
+// The tuk, the people, the reflections and the decoder that opens them.
+for (const dir of [join(root, "public", "assets"), join(root, "public", "draco")]) {
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) models[entry.name] = readFileSync(join(entry.parentPath, entry.name)).toString("base64");
+  }
 }
 
 const voicesDir = join(root, "public", "voices");
@@ -60,7 +61,7 @@ const html = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>سباق الحارة</title>
+<title>كريزي توك · Crazy Tuk</title>
 <style>${style}</style>
 </head>
 <body>

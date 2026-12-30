@@ -27,23 +27,23 @@ type Look = {
 
 const NIGHT: Look = {
   top: 0x05070f, mid: 0x0d1733, horizon: 0x24365f, fog: 0x1a2744, fogDensity: 0.0125,
-  hemiSky: 0x9eb4de, hemiGround: 0x4a3a2c, hemi: 1.9, sun: 0xd5def2, fill: 0x8ea0c4, fillPower: 0.22, env: 0.95, exposure: 0.95,
+  hemiSky: 0x9eb4de, hemiGround: 0x4a3a2c, hemi: 3.1, sun: 0xd5def2, fill: 0x8ea0c4, fillPower: 0.34, env: 0.25, exposure: 0.65,
 };
 const DAWN: Look = {
   top: 0x5f86bd, mid: 0xc9a6b4, horizon: 0xffb48c, fog: 0xe8b9a4, fogDensity: 0.0115,
-  hemiSky: 0xffd9cc, hemiGround: 0x5e5a5c, hemi: 0.95, sun: 0xffbf96, fill: 0x9fb4d8, fillPower: 0.42, env: 1, exposure: 1.02,
+  hemiSky: 0xffd9cc, hemiGround: 0x5e5a5c, hemi: 0.95, sun: 0xffbf96, fill: 0x9fb4d8, fillPower: 0.42, env: 0.8, exposure: 1.0,
 };
 const DAY: Look = {
   top: 0x2f8fdc, mid: 0x62b6ee, horizon: 0xbfe2f6, fog: 0xb9d9ee, fogDensity: 0.0098,
-  hemiSky: 0xd7eeff, hemiGround: 0x8d9a6a, hemi: 0.85, sun: 0xfff6e4, fill: 0xc5d7ef, fillPower: 0.55, env: 1.15, exposure: 1.06,
+  hemiSky: 0xd7eeff, hemiGround: 0x8d9a6a, hemi: 0.85, sun: 0xfff6e4, fill: 0xc5d7ef, fillPower: 0.55, env: 1, exposure: 1.1,
 };
 const SUNSET: Look = {
   top: 0x5f8fbe, mid: 0xe9a57c, horizon: 0xf08a4b, fog: 0xd9a27c, fogDensity: 0.0112,
-  hemiSky: 0xffd7b8, hemiGround: 0x3e5568, hemi: 0.68, sun: 0xffc27a, fill: 0x8fb4d8, fillPower: 0.4, env: 1.05, exposure: 1.02,
+  hemiSky: 0xffd7b8, hemiGround: 0x3e5568, hemi: 0.68, sun: 0xffc27a, fill: 0x8fb4d8, fillPower: 0.4, env: 0.9, exposure: 1.05,
 };
 const DUSK: Look = {
   top: 0x182248, mid: 0x5a4678, horizon: 0xb8627a, fog: 0x6a4f72, fogDensity: 0.012,
-  hemiSky: 0xc0a8d0, hemiGround: 0x443848, hemi: 1.35, sun: 0xffa070, fill: 0x8a94c0, fillPower: 0.3, env: 0.95, exposure: 0.98,
+  hemiSky: 0xc0a8d0, hemiGround: 0x443848, hemi: 1.8, sun: 0xffa070, fill: 0x8a94c0, fillPower: 0.32, env: 0.55, exposure: 0.88,
 };
 
 const KEYS: Array<[number, Look]> = [

@@ -232,7 +232,7 @@ export function makeStars(count = 400) {
   return points;
 }
 
-type PaintSpot = { id: string; x: number; z: number; rx: number; rz: number; tx: number; tz: number };
+type PaintSpot = { id: string; x: number; z: number; rx: number; rz: number; tx: number; tz: number; color?: number };
 
 /** Dashed parking boxes on the asphalt. All of them cost two draw calls. */
 export function buildBayPaint(bays: PaintSpot[], half: { long: number; wide: number }) {
@@ -269,7 +269,7 @@ export function buildBayPaint(bays: PaintSpot[], half: { long: number; wide: num
     for (const [mesh, y] of [[border, 0.105], [fill, 0.095]] as const) {
       matrix.setPosition(bay.x, y, bay.z);
       mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, idle);
+      mesh.setColorAt(i, bay.color === undefined ? idle : color.setHex(bay.color));
     }
   });
   for (const mesh of [border, fill]) {
@@ -287,7 +287,7 @@ export function buildBayPaint(bays: PaintSpot[], half: { long: number; wide: num
       bays.forEach((bay, i) => {
         if (bay.id !== id && bay.id !== lit) return;
         const on = bay.id === id;
-        color.copy(on ? busy : idle).multiplyScalar(on ? pulse : 1);
+        (on ? color.copy(busy) : bay.color === undefined ? color.copy(idle) : color.setHex(bay.color)).multiplyScalar(on ? pulse : 1);
         border.setColorAt(i, color);
         fill.setColorAt(i, color);
       });

@@ -112,7 +112,7 @@ export function InstallOffer() {
       {open ? (
         <div className="install-card" role="dialog" aria-label="تثبيت اللعبة">
           <p className="kicker">على الموبايل والكمبيوتر</p>
-          <h2>ثبّت سباق الحارة</h2>
+          <h2>ثبّت كريزي توك</h2>
           <p>حطّها على جهازك وتفتح زي البرنامج، من غير ما تدور عليها في المتصفح.</p>
           {prompt ? null : (
             <ol>
