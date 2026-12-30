@@ -1,13 +1,17 @@
 import * as THREE from "three";
 
-export type FoodKind = "foul" | "liver";
+export type FoodKind = "foul" | "liver" | "koshary";
+export const isFood = (kind: string): kind is FoodKind => kind === "foul" || kind === "liver" || kind === "koshary";
+/** How high the steam starts over each cart. */
+export const STEAM_FROM: Record<FoodKind, number> = { foul: 1.62, liver: 1.25, koshary: 1.72 };
 type Paint = (color: number, rough?: number, metal?: number) => THREE.Material;
 
 const COPPER = 0xc8763a;
 const STEEL = 0xb9bec4;
 
 /** A street food cart. `bulbMat` glows at night and is shared by every cart. */
-export function buildFoodCart(kind: FoodKind, paint: Paint, bulbMat: THREE.Material) {
+export function buildFoodCart(kind: FoodKind, paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
+  if (kind === "koshary") return kosharyCart(paint, bulbMat, sign);
   const group = new THREE.Group();
   const foul = kind === "foul";
   const body = foul ? 0x2f6b3a : 0x9c2f2a;
@@ -82,6 +86,122 @@ export function buildFoodCart(kind: FoodKind, paint: Paint, bulbMat: THREE.Mater
   return group;
 }
 
+/** The koshary cart: a glass front, a shining dome, steel pots of rice, pasta and lentils, and a wall of bowls. */
+function kosharyCart(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
+  const group = new THREE.Group();
+  /** Metal and bulbs keep their own look. Everything else can be baked into one mesh. */
+  const shiny: THREE.Object3D[] = [];
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, turn?: [number, number, number]) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    if (turn) mesh.rotation.set(...turn);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    if (material === bulbMat || (material as THREE.MeshStandardMaterial).metalness > 0.3) shiny.push(mesh);
+    return mesh;
+  };
+  const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rough = 0.6, metal = 0.05) =>
+    add(new THREE.BoxGeometry(w, h, d), paint(color, rough, metal), x, y, z);
+  const round = (top: number, bottom: number, h: number, color: number, x: number, y: number, z: number, sides = 12, rough = 0.6, metal = 0.05) =>
+    add(new THREE.CylinderGeometry(top, bottom, h, sides), paint(color, rough, metal), x, y, z);
+  const BLUE = 0x1565a8;
+  const RED = 0xd4302a;
+  const GOLD = 0xe8b23a;
+
+  // Body in blue with gold trim and painted diamonds.
+  box(1.04, 0.64, 2.0, BLUE, 0, 0.62, 0, 0.4, 0.1);
+  for (const y of [0.32, 0.92]) box(1.09, 0.06, 2.05, GOLD, 0, y, 0, 0.32, 0.55);
+  for (const x of [-0.525, 0.525]) for (let k = 0; k < 5; k++) box(0.02, 0.15, 0.15, k % 2 ? 0xf7f1e6 : RED, x, 0.42, -0.8 + k * 0.4, 0.5).rotation.x = Math.PI / 4;
+  if (sign) for (const side of [-1, 1]) {
+    const board = add(new THREE.PlaneGeometry(1.5, 0.34), sign, side * 0.533, 0.7, 0, [0, (side * Math.PI) / 2, 0]);
+    board.castShadow = false;
+  }
+  box(1.2, 0.05, 2.12, STEEL, 0, 0.97, 0, 0.22, 0.8);
+  // Four spoked wheels.
+  for (const x of [-0.57, 0.57]) for (const z of [-0.62, 0.62]) {
+    add(new THREE.TorusGeometry(0.24, 0.042, 5, 14), paint(0x1c1c1e, 0.8), x, 0.28, z, [0, Math.PI / 2, 0]);
+    add(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 6), paint(GOLD, 0.32, 0.55), x, 0.28, z, [0, 0, Math.PI / 2]);
+    for (let spoke = 0; spoke < 3; spoke++) box(0.024, 0.44, 0.03, RED, x, 0.28, z).rotation.x = (spoke * Math.PI) / 3;
+  }
+  for (const x of [-0.42, 0.42]) add(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 5), paint(STEEL, 0.22, 0.8), x, 0.88, -1.18, [Math.PI / 2, 0, 0]);
+
+  // The big pot under a polished dome, half open so the koshary shows.
+  round(0.43, 0.38, 0.26, STEEL, 0, 1.12, 0.52, 18, 0.22, 0.8);
+  round(0.45, 0.45, 0.035, GOLD, 0, 1.25, 0.52, 18, 0.32, 0.55);
+  add(new THREE.SphereGeometry(0.4, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), paint(0xb9793f, 0.9), 0, 1.24, 0.52).scale.y = 0.62;
+  const bits = [0xf0d9a0, 0x5b3a22, 0xe9c77a, 0xd8402c, 0xf4e6c0, 0x3b2416];
+  for (let k = 0; k < 26; k++) {
+    const turn = k * 2.4;
+    const far = 0.05 + (k / 26) * 0.31;
+    const y = 1.25 + 0.248 * Math.sqrt(Math.max(0, 1 - (far / 0.4) ** 2));
+    const bit = box(0.1, 0.03, 0.035, bits[k % bits.length]!, Math.cos(turn) * far, y, 0.52 + Math.sin(turn) * far, 0.7);
+    bit.rotation.set(0.2, turn, 0.3);
+  }
+  // The open lid leans at the back of the pot.
+  const lid = add(new THREE.SphereGeometry(0.42, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2), paint(STEEL, 0.22, 0.8), 0, 1.36, 0.12, [-1.15, 0, 0]);
+  lid.scale.y = 0.75;
+  add(new THREE.SphereGeometry(0.05, 8, 6), paint(GOLD, 0.32, 0.55), 0, 1.5, -0.17);
+
+  // Trays: rice, pasta, lentils, chickpeas and fried onion.
+  const trays = [0xf6efdd, 0xe8b95e, 0x6b4226, 0xe6c98a, 0x4a2814];
+  trays.forEach((color, i) => {
+    const z = -0.28 - (i % 3) * 0.25;
+    const x = i < 3 ? -0.33 : 0.33;
+    box(0.36, 0.1, 0.22, STEEL, x, 1.04, z, 0.22, 0.8);
+    box(0.31, 0.06, 0.17, color, x, 1.085, z, 0.9);
+  });
+  // Bowls in two leaning towers, and bottles of sauce, garlic vinegar and chili.
+  for (let k = 0; k < 9; k++) for (const x of [0.24, 0.42]) round(0.085, 0.055, 0.035, STEEL, x, 1.02 + k * 0.036, -0.86, 9, 0.22, 0.8);
+  [0xc8261c, 0xf0d060, 0xe0501c].forEach((color, i) => {
+    round(0.045, 0.05, 0.2, color, -0.42 + i * 0.13, 1.1, -0.9, 7, 0.3);
+    round(0.015, 0.03, 0.07, 0xf7f1e6, -0.42 + i * 0.13, 1.23, -0.9, 6, 0.4);
+  });
+
+  // Roof on four gold posts, red and white, with a fringe and a dome on top.
+  for (const x of [-0.53, 0.53]) for (const z of [-0.98, 0.98]) add(new THREE.CylinderGeometry(0.026, 0.026, 1.12, 6), paint(GOLD, 0.32, 0.55), x, 1.52, z);
+  box(1.3, 0.05, 2.26, 0xf7f1e6, 0, 2.1, 0, 0.6);
+  for (const x of [-0.66, 0.66]) for (let k = 0; k < 9; k++) box(0.03, 0.17, 0.225, k % 2 ? 0xf7f1e6 : RED, x, 2.01, -1.0 + k * 0.25, 0.7);
+  for (const z of [-1.14, 1.14]) for (let k = 0; k < 5; k++) box(0.235, 0.17, 0.03, k % 2 ? 0xf7f1e6 : BLUE, -0.5 + k * 0.25, 2.01, z, 0.7);
+  if (sign) for (const side of [-1, 1]) {
+    box(0.05, 0.36, 1.66, GOLD, side * 0.6, 2.3, 0, 0.32, 0.55);
+    const board = add(new THREE.PlaneGeometry(1.58, 0.31), sign, side * 0.63, 2.3, 0, [0, (side * Math.PI) / 2, 0]);
+    board.castShadow = false;
+  }
+  add(new THREE.SphereGeometry(0.075, 7, 6), bulbMat, 0, 1.98, 0.5);
+  add(new THREE.SphereGeometry(0.06, 7, 6), bulbMat, 0, 1.98, -0.55);
+  group.userData.shiny = shiny;
+  return group;
+}
+
+/** The painted name board of the koshary cart. */
+export function kosharySign() {
+  const board = document.createElement("canvas");
+  board.width = 512;
+  board.height = 112;
+  const g = board.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#c9201c";
+  g.fillRect(0, 0, 512, 112);
+  g.strokeStyle = "#ffd75a";
+  g.lineWidth = 8;
+  g.strokeRect(6, 6, 500, 100);
+  g.direction = "rtl";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.font = "800 66px Cairo, Noto Naskh Arabic, sans-serif";
+  g.lineWidth = 10;
+  g.lineJoin = "round";
+  g.strokeStyle = "#5a0b08";
+  g.strokeText("كشري الأسطى", 256, 60);
+  g.fillStyle = "#fff2a8";
+  g.fillText("كشري الأسطى", 256, 60);
+  const tex = new THREE.CanvasTexture(board);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 /** A round marker with a drawing on it, small enough to leave the road clear. */
 export function iconTexture(kind: FoodKind | "fork" | "pin") {
   const board = document.createElement("canvas");
@@ -90,7 +210,7 @@ export function iconTexture(kind: FoodKind | "fork" | "pin") {
   const g = board.getContext("2d");
   if (!g) return null;
   g.lineCap = "round";
-  g.fillStyle = kind === "foul" ? "#2f6b3a" : kind === "liver" ? "#9c2f2a" : kind === "fork" ? "#f2c14e" : "#ffffff";
+  g.fillStyle = kind === "foul" ? "#2f6b3a" : kind === "liver" ? "#9c2f2a" : kind === "koshary" ? "#1565a8" : kind === "fork" ? "#f2c14e" : "#ffffff";
   g.beginPath();
   g.arc(64, 64, 56, 0, Math.PI * 2);
   g.fill();
@@ -117,6 +237,26 @@ export function iconTexture(kind: FoodKind | "fork" | "pin") {
       g.arc(x, y, 6, 0, Math.PI * 2);
       g.fill();
     }
+  } else if (kind === "koshary") {
+    // A full bowl with a red spoon of sauce on top.
+    g.fillStyle = "#c98a48";
+    g.beginPath();
+    g.ellipse(64, 64, 32, 26, 0, Math.PI, 0);
+    g.fill();
+    g.fillStyle = "#4a2814";
+    for (const [x, y] of [[48, 54], [62, 46], [78, 54], [56, 60], [72, 60]] as const) g.fillRect(x, y, 11, 4);
+    g.fillStyle = "#d8301c";
+    g.beginPath();
+    g.ellipse(64, 43, 14, 6, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#eef2f5";
+    g.beginPath();
+    g.moveTo(26, 64);
+    g.lineTo(102, 64);
+    g.lineTo(86, 98);
+    g.lineTo(42, 98);
+    g.closePath();
+    g.fill();
   } else if (kind === "fork") {
     g.strokeStyle = "#12100e";
     g.lineWidth = 6;

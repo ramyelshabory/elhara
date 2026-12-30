@@ -1,8 +1,9 @@
+import type { FoodKind } from "./street-life.ts";
 import { fuelCost, repairCost } from "./service.ts";
 import { OIL_DUE, OIL_HOT, oilPrice, tyrePrice, type Parts } from "./workshop.ts";
 
 export type BayKind = "gas" | "market" | "fix" | "food";
-export type Bay = { id: string; kind: BayKind; x: number; z: number; rx: number; rz: number; tx: number; tz: number; s: number };
+export type Bay = { id: string; kind: BayKind; x: number; z: number; rx: number; rz: number; tx: number; tz: number; s: number; cart?: FoodKind };
 
 /** Half size of the painted rectangle, in meters. */
 export const BAY_HALF = { long: 1.8, wide: 1.2 } as const;
@@ -51,7 +52,7 @@ export const FRESH_TRIPS = 3;
 export const ERRAND_PAYS = 40;
 
 /** What this bay sells right now. An empty list means there is nothing to buy. */
-export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts): Deal[] {
+export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts, cart?: FoodKind): Deal[] {
   if (kind === "gas") {
     if (kit.fuel >= 98) return [];
     const full = fuelCost(kit.fuel);
@@ -89,6 +90,13 @@ export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts): Deal[] {
   if (kind === "food") {
     if (kit.food >= 95) return [];
     const meal = (id: string, icon: string, name: string, price: number, fills: number): Deal => ({ id, icon, name, note: `شبع +${arabic(fills)}٪`, price, gain: { food: pct(kit.food + fills) } });
+    if (cart === "koshary") {
+      const deals = [meal("small", "🥣", "علبة صغيرة", 10, 50), meal("large", "🍲", "علبة كبيرة", 18, 80)];
+      // The chili wakes the driver up.
+      const hot = meal("hot", "🌶️", "كبيرة بالشطة", 32, 80);
+      deals.push({ ...hot, note: `${hot.note} ونيترو كامل`, gain: { ...hot.gain, nitro: 1 } });
+      return deals;
+    }
     return [meal("foul", "🥣", "سندوتش فول", 7, 40), meal("liver", "🥖", "سندوتش كبدة", 15, 65), meal("mix", "🍽️", "وجبة مشكّلة", 25, 100)];
   }
   const shelf: Deal[] = [{ id: "water", icon: "💧", name: "زجاجة مياه", note: "شبع +١٥٪", price: 5, gain: { food: pct(kit.food + 15) } }];
