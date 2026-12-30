@@ -26,7 +26,7 @@ import { BUS_SIZE, DOOR, buildBusModel, makePeople, seatSpot } from "./bus-model
 import { BAY_HALF, ERRAND_PAYS, FOOD_BAY_BACK, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
 import { COMMENT_GAP, COMMENT_HOLD, MOOD_START, moodFace, newSense, riderType, senseRide, shiftMood, tipFor, type RideEvent } from "./rider-mood";
 import { FIXED_HOUR, START_HOUR, advanceHour, skyAt, type Sky, type TimeChoice } from "./day-night";
-import { buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeSteam, type SteamSource } from "./street-life";
+import { STEAM_FROM, isFood, kosharySign, type FoodKind, buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeSteam, type SteamSource } from "./street-life";
 import { shiftStars, starText } from "./stars";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import type { StreetBox } from "./street-kit";
@@ -2047,7 +2047,7 @@ export function mountRace(host: HTMLElement) {
         .filter((entry) => entry.gap < 46)
         .sort((a, b) => a.gap - b.gap)
         .map((entry) => entry.item);
-    const carts = near(hazards.filter((hazard) => hazard.kind === "foul" || hazard.kind === "liver"));
+    const carts = near(hazards.filter((hazard) => isFood(hazard.kind)));
     cartLights.forEach((light, i) => {
       const cart = carts[i];
       light.intensity = cart ? night * 9 : 0;
@@ -2064,7 +2064,7 @@ export function mountRace(host: HTMLElement) {
       const turn = cart.mesh.rotation.y;
       const at = sampleAt(cart.s);
       const lean = -Math.sign(cart.side);
-      return { dx: at.rx * lean, dz: at.rz * lean, x: cart.x + Math.sin(turn) * 0.42, y: cart.kind === "foul" ? 1.62 : 1.25, z: cart.z + Math.cos(turn) * 0.42, smoky: cart.kind === "liver" };
+      return { dx: at.rx * lean, dz: at.rz * lean, x: cart.x + Math.sin(turn) * 0.42, y: STEAM_FROM[cart.kind as FoodKind], z: cart.z + Math.cos(turn) * 0.42, smoky: cart.kind === "liver" };
     });
     // A cooked engine trails white smoke.
     if (playMode === "taxi" && player && phase !== "menu" && oilState(workshop.oil) === "hot") sources.unshift({ x: x - fx * 1.25, y: 0.3, z: z - fz * 1.25, dx: -fx, dz: -fz, smoky: false });
@@ -2124,6 +2124,7 @@ export function mountRace(host: HTMLElement) {
   const palmShape = palmTree();
   const ficusShape = ficusTree();
   const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  const bakedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.12 });
   const trainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.3 });
   const wireMat = new THREE.LineBasicMaterial({ color: 0x17181b });
   disposables.push(curtainMat, palmShape, ficusShape, leafMat, wireMat, trainMat);
@@ -2219,7 +2220,7 @@ export function mountRace(host: HTMLElement) {
 
   let cityOwned: Array<{ dispose: () => void }> = [];
   type Hazard = {
-    kind: "bump" | "foul" | "liver" | "cat";
+    kind: "bump" | FoodKind | "cat";
     x: number;
     z: number;
     yaw: number;
@@ -2946,15 +2947,20 @@ export function mountRace(host: HTMLElement) {
       });
     }
 
-    const cartIcons = { foul: spriteMat(iconTexture("foul")), liver: spriteMat(iconTexture("liver")) };
-    const placeFood = (kind: "foul" | "liver", cartS: number, sideSign: number) => {
+    const cartIcons = { foul: spriteMat(iconTexture("foul")), liver: spriteMat(iconTexture("liver")), koshary: spriteMat(iconTexture("koshary")) };
+    const nameBoard = kosharySign();
+    const nameMat = new THREE.MeshStandardMaterial({ map: nameBoard, roughness: 0.5, emissive: new THREE.Color(0xffffff), emissiveMap: nameBoard, emissiveIntensity: 0.22 });
+    disposables.push(nameMat);
+    if (nameBoard) disposables.push(nameBoard);
+    const placeFood = (kind: FoodKind, cartS: number, sideSign: number) => {
       // The cart and the parking box behind it both stay clear of the service bays.
       if (onServiceBay(cartS, COURSE.length) || onServiceBay(cartS - FOOD_BAY_BACK, COURSE.length)) return;
       const point = sampleAt(cartS);
       const side = sideSign * (ROAD_HALF - 1.2);
-      const group = buildFoodCart(kind, mat, cartBulbMat);
+      const group = buildFoodCart(kind, mat, cartBulbMat, nameMat);
+      if (group.userData.shiny) bakeColors(group, bakedMat, group.userData.shiny as THREE.Object3D[]);
       const sign = new THREE.Sprite(cartIcons[kind]);
-      sign.position.set(0, 2.62, 0);
+      sign.position.set(0, kind === "koshary" ? 2.86 : 2.62, 0);
       sign.scale.setScalar(0.62);
       group.add(sign);
       const x = point.x + point.rx * side;
@@ -2967,7 +2973,7 @@ export function mountRace(host: HTMLElement) {
         x,
         z,
         yaw: point.yaw,
-        radius: 0.95,
+        radius: kind === "koshary" ? 1.05 : 0.95,
         side,
         s: point.s,
         mesh: group,
@@ -2979,8 +2985,11 @@ export function mountRace(host: HTMLElement) {
       placeFood("foul", s, -1);
       placeFood("liver", s + (plan.cartGap > 60 ? 56 : 24), 1);
     }
+    // Koshary stands between them, on the left, in the longest free stretch after every second foul cart.
+    const kosharyGap = plan.cartGap > 60 ? plan.cartGap : plan.cartGap * 2;
+    for (let s = 30 + plan.cartGap * 0.62; s < COURSE.length - 18; s += kosharyGap) placeFood("koshary", s, -1);
 
-    mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => hazard.kind !== "foul" && hazard.kind !== "liver").map((hazard) => hazard.mesh)]);
+    mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
 
     cityOwned = disposables.splice(cityMark);
     applyAtmosphere();
@@ -3154,7 +3163,6 @@ export function mountRace(host: HTMLElement) {
   };
   const traffic: TrafficCar[] = [];
   // Shared by all street traffic. Its colors are on the vertices.
-  const bakedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.12 });
   disposables.push(bakedMat);
   let poacher: Actor | null = null;
   let poachIndex = 0;
@@ -4471,10 +4479,10 @@ export function mountRace(host: HTMLElement) {
     }
     mergeStatic(pitRoot);
     for (const cart of hazards) {
-      if (cart.kind !== "foul" && cart.kind !== "liver") continue;
+      if (!isFood(cart.kind)) continue;
       const at = sampleAt(cart.s - FOOD_BAY_BACK);
       const out = Math.sign(cart.side) * (ROAD_HALF - 1.45);
-      bays.push({ id: `food@${Math.round(cart.s)}`, kind: "food", x: at.x + at.rx * out, z: at.z + at.rz * out, rx: at.rx, rz: at.rz, tx: at.tx, tz: at.tz, s: cart.s - FOOD_BAY_BACK });
+      bays.push({ id: `food@${Math.round(cart.s)}`, kind: "food", x: at.x + at.rx * out, z: at.z + at.rz * out, rx: at.rx, rz: at.rz, tx: at.tx, tz: at.tz, s: cart.s - FOOD_BAY_BACK, cart: cart.kind });
     }
     bayPaint = buildBayPaint(bays, BAY_HALF);
     scene.add(bayPaint.group);
@@ -4492,7 +4500,8 @@ export function mountRace(host: HTMLElement) {
   const BAY_NAME: Record<BayKind, string> = { gas: "البنزينة", market: "السوبر ماركت", fix: "مركز الصيانة", food: "فول وكبدة" };
 
   function openService(bay: Bay) {
-    const deals = dealsFor(bay.kind, kitNow(), workshop.parts);
+    const deals = dealsFor(bay.kind, kitNow(), workshop.parts, bay.cart);
+    const title = bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
     usedBay = bay.id;
     if (!deals.length) {
       shout(bay.kind === "gas" ? "التانك مليان" : bay.kind === "fix" ? "المكنة سليمة يا معلم" : "شبعان والحمد لله", 0.9);
@@ -4500,14 +4509,15 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     openBay = bay;
+    if (bay.cart === "koshary") speak("اتفضل يا أسطى، أحلى كشري في مصر", "man", "glad");
     if (player) player.speed = 0;
     dropKeys();
     stopHint.classList.add("is-hidden");
     const first = deals.find((deal) => deal.price <= wallet);
     let chosen = first?.id ?? "";
     serviceSheet.innerHTML =
-      `<div class="service-card"><header><b>${BAY_NAME[bay.kind]}</b><span>رصيدك <strong>${arabic(wallet)} ج</strong></span></header>` +
-      `<div class="service-list" role="radiogroup" aria-label="${BAY_NAME[bay.kind]}">` +
+      `<div class="service-card"><header><b>${title}</b><span>رصيدك <strong>${arabic(wallet)} ج</strong></span></header>` +
+      `<div class="service-list" role="radiogroup" aria-label="${title}">` +
       deals
         .map(
           (deal) =>
@@ -5782,7 +5792,7 @@ export function mountRace(host: HTMLElement) {
     if (!hungry && food < FOOD_LOW) {
       hungry = true;
       hungerNag = 14;
-      shout("أنا جعان، وقف عند الفول أو الكبدة", 1.6);
+      shout("أنا جعان، وقف عند أي عربية أكل", 1.6);
     }
     hungerSign.visible = hungry;
     if (hungry && player) hungerSign.position.set(player.x, (job === "bus" ? 3.1 : 2.25) + Math.sin(raceTime * 4) * 0.05, player.z);
@@ -6494,7 +6504,7 @@ export function mountRace(host: HTMLElement) {
           if (actor === player) {
             scratch(7);
             shake = Math.max(shake, 0.45);
-            say(hazard.kind === "liver" ? "خد بالك من عربية الكبدة!" : "خد بالك من عربية الفول!");
+            say(hazard.kind === "koshary" ? "خد بالك من عربية الكشري!" : hazard.kind === "liver" ? "خد بالك من عربية الكبدة!" : "خد بالك من عربية الفول!");
           }
         }
       }

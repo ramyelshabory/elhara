@@ -66,3 +66,15 @@ test("worn tyres and old oil show up at the workshop", () => {
   assert.equal(dealsFor("fix", { ...worn, tyres: 100, oil: 2 }, parts).length, 0);
   assert.equal(dealsFor("fix", { ...worn, oil: 20 }, parts)[1]!.name, "عمرة مكنة");
 });
+
+test("the koshary cart sells its own meals, and the chili fills the nitro", () => {
+  const deals = dealsFor("food", kit, undefined, "koshary");
+  assert.deepEqual(deals.map((deal) => deal.id), ["small", "large", "hot"]);
+  assert.equal(buyDeal(kit, deals[0]!)!.food, 70);
+  const hot = buyDeal(kit, deals[2]!)!;
+  assert.equal(hot.food, 100);
+  assert.equal(hot.nitro, 1);
+  assert.equal(hot.wallet, 168);
+  assert.equal(dealsFor("food", { ...kit, food: 96 }, undefined, "koshary").length, 0);
+  assert.equal(dealsFor("food", kit)[0]!.id, "foul");
+});
