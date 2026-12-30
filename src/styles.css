@@ -1230,3 +1230,229 @@
     top: 25%;
   }
 }
+
+/* The garage: the tuk turns in the free part of the screen, the shop list sits in the rest. */
+.garage-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0.6rem 0.6rem calc(0.6rem + env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.garage-sheet.is-hidden {
+  display: none;
+}
+
+.garage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: min(30rem, 100%);
+  max-height: 60%;
+  box-sizing: border-box;
+  padding: 0.8rem;
+  border-radius: 1.1rem;
+  background: rgba(22, 19, 16, 0.93);
+  color: #f7f1e6;
+  pointer-events: auto;
+}
+
+.garage-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.garage-card header b {
+  display: block;
+  font-size: 1.05rem;
+}
+
+.garage-card .stars,
+.garage-card header strong {
+  color: #f2c14e;
+}
+
+.garage-card header strong {
+  font-size: 1.2rem;
+}
+
+.garage-card button {
+  font-family: inherit;
+  color: inherit;
+  border: 0;
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.12);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.garage-card button:focus-visible {
+  outline: 2px solid #f7f1e6;
+  outline-offset: -3px;
+}
+
+.garage-card nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.garage-card nav button {
+  min-height: 2.75rem;
+  font-size: 0.95rem;
+}
+
+.garage-card nav button[aria-selected="true"] {
+  background: #f2c14e;
+  color: #1b1611;
+}
+
+.garage-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.garage-body ul {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.garage-body li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 0.8rem;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.garage-body li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.garage-body li b,
+.garage-body li small {
+  display: block;
+}
+
+.garage-body small {
+  font-size: 0.78rem;
+  opacity: 0.85;
+}
+
+.garage-body .icon {
+  font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  font-size: 1.35rem;
+}
+
+.garage-body .dots {
+  display: flex;
+  gap: 0.2rem;
+  margin-top: 0.25rem;
+}
+
+.garage-body .dots i {
+  width: 1.3rem;
+  height: 0.28rem;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.garage-body .dots i.on {
+  background: #f2c14e;
+}
+
+.garage-body li button {
+  min-width: 5.2rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  background: #237a3c;
+}
+
+.garage-body li em {
+  min-width: 5.2rem;
+  text-align: center;
+  font-style: normal;
+  font-weight: 800;
+  color: #f2c14e;
+}
+
+.garage-body button:disabled {
+  background: rgba(255, 255, 255, 0.1);
+  opacity: 0.75;
+  cursor: default;
+}
+
+.garage-body .label {
+  margin: 0.7rem 0 0.35rem;
+  color: #f2c14e;
+  font-size: 0.85rem;
+}
+
+.garage-body .looks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.garage-body .look {
+  position: relative;
+  min-height: 3rem;
+  padding: 0.35rem 0.6rem;
+  border: 1.5px solid transparent;
+  text-align: start;
+}
+
+.garage-body .look b,
+.garage-body .look small {
+  display: block;
+}
+
+.garage-body .look i {
+  position: absolute;
+  inset-inline-end: 0.6rem;
+  top: 50%;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+
+.garage-body .look[aria-pressed="true"] {
+  border-color: #f2c14e;
+}
+
+.garage-body .care {
+  margin: 0.6rem 0 0;
+  font-size: 0.85rem;
+}
+
+.garage-card .close {
+  min-height: 2.9rem;
+  background: #e07a32;
+  color: #1b1611;
+  font-size: 0.98rem;
+}
+
+@media (orientation: landscape) and (max-height: 620px) {
+  .garage-sheet {
+    align-items: stretch;
+    justify-content: flex-start;
+  }
+
+  .garage-card {
+    width: min(25rem, 52%);
+    max-height: 100%;
+  }
+}

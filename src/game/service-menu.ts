@@ -1,4 +1,5 @@
 import { fuelCost, repairCost } from "./service.ts";
+import { OIL_DUE, OIL_HOT, oilPrice, tyrePrice, type Parts } from "./workshop.ts";
 
 export type BayKind = "gas" | "market" | "fix" | "food";
 export type Bay = { id: string; kind: BayKind; x: number; z: number; rx: number; rz: number; tx: number; tz: number; s: number };
@@ -34,6 +35,10 @@ export type Kit = {
   fresh: number;
   /** Groceries on board for a rider. */
   errand: boolean;
+  /** 100 is new, 0 is flat. */
+  tyres: number;
+  /** Trips since the last oil change. */
+  oil: number;
 };
 
 export type Deal = { id: string; icon: string; name: string; note: string; price: number; gain: Partial<Kit> };
@@ -46,7 +51,7 @@ export const FRESH_TRIPS = 3;
 export const ERRAND_PAYS = 40;
 
 /** What this bay sells right now. An empty list means there is nothing to buy. */
-export function dealsFor(kind: BayKind, kit: Kit): Deal[] {
+export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts): Deal[] {
   if (kind === "gas") {
     if (kit.fuel >= 98) return [];
     const full = fuelCost(kit.fuel);
@@ -61,7 +66,13 @@ export function dealsFor(kind: BayKind, kit: Kit): Deal[] {
     return deals;
   }
   if (kind === "fix") {
-    if (kit.condition >= 98) return [];
+    const care: Deal[] = [];
+    if (kit.tyres < 70 && parts) care.push({ id: "tyres", icon: "🛞", name: "كاوتش جديد", note: `الحالي ${arabic(Math.round(kit.tyres))}٪`, price: tyrePrice(parts), gain: { tyres: 100 } });
+    if (kit.oil >= OIL_DUE - 3) {
+      const hot = kit.oil >= OIL_HOT;
+      care.push({ id: "oil", icon: hot ? "🔥" : "🛢️", name: hot ? "عمرة مكنة" : "تغيير زيت", note: hot ? "المكنة سخنت" : `بقاله ${arabic(kit.oil)} مشاوير`, price: oilPrice(kit.oil), gain: { oil: 0 } });
+    }
+    if (kit.condition >= 98) return care;
     const full = repairCost(kit.condition);
     const missing = 100 - kit.condition;
     const deals: Deal[] = [
@@ -72,7 +83,8 @@ export function dealsFor(kind: BayKind, kit: Kit): Deal[] {
       const condition = pct(Math.round(kit.condition + (missing * kit.wallet) / full));
       deals.push({ id: "rest", icon: "🪛", name: "باللي معاك", note: `توصل لـ ${arabic(condition)}٪`, price: kit.wallet, gain: { condition } });
     }
-    return deals;
+    // What is most urgent comes first, so it is the one already picked.
+    return kit.condition < 60 ? [...deals, ...care] : [...care, ...deals];
   }
   if (kind === "food") {
     if (kit.food >= 95) return [];

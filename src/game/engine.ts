@@ -6,9 +6,13 @@ import { crossedStage, stageFor, TUK_LADDER } from "./garage";
 import { driveFactor, fuelCost, jobPace, fuelUse, repairCost, stageReward, wearUse } from "./service";
 import { bumpCombo, breakCombo } from "./combo";
 import { baseFare, canSteal, cargoFare, closePassPay, dealCargo, dealOffers, farthestIndex, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
-import { applyLinePack, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
+import { linesFor, applyLinePack, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
+import { chooseVoice, masri } from "./masri";
+import { CLIPS, clipName } from "./voice-clips";
+import { drawGarage, type GarageTab } from "./garage-panel";
+import { OIL_DUE, PAINTS, STICKERS, bumpKeep, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
 import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
 import { bakeColors, mergeStatic } from "./merge-static";
 import { BAY_HALF, ERRAND_PAYS, FOOD_BAY_BACK, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
@@ -499,6 +503,7 @@ export function mountRace(host: HTMLElement) {
     "<div id='garage' class='is-hidden'>" +
     "<p class='label'>تحديث التوكتوك · بعد التارجت جائزة وبعدين الورشة والبنزينة</p>" +
     "<div class='choices variants' id='garage-list'></div>" +
+    "<button type='button' class='download' data-act='garage'>ادخل الجراج · طوّر التوك</button>" +
     "</div>" +
     "<div class='gender'>" +
     "<button type='button' class='choice selected' data-rider='boy'><b>ولد</b><small>السائق</small></button>" +
@@ -520,6 +525,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='choices' id='finish-garage'></div>" +
     "<div class='row'>" +
     "<button type='button' data-act='retry'>مرة تانية</button>" +
+    "<button type='button' class='ghost is-hidden' data-act='garage'>الجراج</button>" +
     "<button type='button' class='ghost' data-act='menu'>القائمة</button>" +
     "</div></div>";
 
@@ -546,7 +552,11 @@ export function mountRace(host: HTMLElement) {
   bubble.className = "ride-bubble is-hidden";
   const face = document.createElement("div");
   face.className = "ride-face is-hidden";
-  host.append(bubble, face, stopHint, serviceSheet);
+  const garageSheet = document.createElement("div");
+  garageSheet.className = "garage-sheet is-hidden";
+  garageSheet.setAttribute("role", "dialog");
+  garageSheet.setAttribute("aria-label", "الجراج");
+  host.append(bubble, face, stopHint, serviceSheet, garageSheet);
   const perf = document.createElement("div");
   perf.className = "perf is-hidden";
   host.append(perf);
@@ -620,6 +630,11 @@ export function mountRace(host: HTMLElement) {
   let shiftLeft = SHIFT_SECONDS;
   let shiftElapsed = 0;
   let lastCall = false;
+  let workshop: Workshop = readWorkshop(null);
+  let garageOpen = false;
+  let garageTab: GarageTab = "power";
+  let garageTurn = 0.6;
+  let garageRide: { root: THREE.Group; wheels: Wheel[] } | null = null;
   let food = FOOD_START;
   let hungry = false;
   let fresh = 0;
@@ -649,6 +664,7 @@ export function mountRace(host: HTMLElement) {
   try {
     wallet = Number(localStorage.getItem("hara-wallet")) || 0;
     earned = Number(localStorage.getItem("hara-earned")) || wallet;
+    workshop = readWorkshop(localStorage.getItem("hara-workshop"));
     const savedFuel = localStorage.getItem("hara-fuel");
     const savedBody = localStorage.getItem("hara-body");
     if (savedFuel != null) fuel = Math.max(0, Math.min(100, Number(savedFuel)));
@@ -1827,6 +1843,22 @@ export function mountRace(host: HTMLElement) {
     scene.add(light);
     return light;
   });
+  const glowBoard = document.createElement("canvas");
+  glowBoard.width = 64;
+  glowBoard.height = 64;
+  const glowPen = glowBoard.getContext("2d");
+  if (glowPen) {
+    const fade = glowPen.createRadialGradient(32, 32, 4, 32, 32, 32);
+    fade.addColorStop(0, "#ffffff");
+    fade.addColorStop(0.55, "#8a8a8a");
+    fade.addColorStop(1, "#000000");
+    glowPen.fillStyle = fade;
+    glowPen.fillRect(0, 0, 64, 64);
+  }
+  const glowMap = new THREE.CanvasTexture(glowBoard);
+  disposables.push(glowMap);
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x35d6ff, map: glowMap, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending });
+  disposables.push(glowMat);
   const headlight = new THREE.SpotLight(0xffe9c0, 0, 34, 0.46, 0.55, 0.9);
   scene.add(headlight, headlight.target);
 
@@ -1861,7 +1893,8 @@ export function mountRace(host: HTMLElement) {
     (stars.material as THREE.PointsMaterial).opacity = Math.max(0, (night - 0.4) * 1.6);
     stars.visible = night > 0.42;
     for (const light of streetLights) light.intensity = night * 8;
-    headlight.intensity = night * 95;
+    headlight.intensity = night * (playMode === "taxi" && job === "tuk" && workshop.parts.lights > 0 ? 150 : 95);
+    glowMat.opacity = 0.3 + night * 0.65;
   }
 
   const lampSpots: Array<{ x: number; z: number }> = [];
@@ -1917,6 +1950,8 @@ export function mountRace(host: HTMLElement) {
       const lean = -Math.sign(cart.side);
       return { dx: at.rx * lean, dz: at.rz * lean, x: cart.x + Math.sin(turn) * 0.42, y: cart.kind === "foul" ? 1.62 : 1.25, z: cart.z + Math.cos(turn) * 0.42, smoky: cart.kind === "liver" };
     });
+    // A cooked engine trails white smoke.
+    if (playMode === "taxi" && player && phase !== "menu" && oilState(workshop.oil) === "hot") sources.unshift({ x: x - fx * 1.25, y: 0.3, z: z - fz * 1.25, dx: -fx, dz: -fz, smoky: false });
     sparks.update(dt);
     steam.update(performance.now() * 0.001, sources, 1 - night * 0.45);
   }
@@ -2761,12 +2796,15 @@ export function mountRace(host: HTMLElement) {
   }
 
   function parkShowcase() {
-    const kit = variantById(variantId);
-    if (!showcase || showcase.kind !== kit.family || showcase.who !== rider || showcase.variant !== kit.id) {
+    const working = playMode === "taxi" && job === "tuk";
+    const kit = playMode === "taxi" ? taxiKit() : variantById(variantId);
+    const look = working ? `${kit.id}/${workshop.paint}/${workshop.sticker}/${workshop.parts.speaker}/${workshop.parts.lights}` : kit.id;
+    if (!showcase || showcase.kind !== kit.family || showcase.who !== rider || showcase.variant !== look) {
       dropShowcase();
       const built = buildVehicle(kit.family, rider, kit);
+      if (working) dressTuk(built);
       scene.add(built.root);
-      showcase = { root: built.root, wheels: built.wheels, kind: kit.family, who: rider, variant: kit.id };
+      showcase = { root: built.root, wheels: built.wheels, kind: kit.family, who: rider, variant: look };
     }
     const ahead = new THREE.Vector3();
     camera.getWorldDirection(ahead);
@@ -2863,17 +2901,36 @@ export function mountRace(host: HTMLElement) {
     if (sayCd > 0) return;
     sayCd = 1.7;
     shout(text, hold);
+    speak(text, "man", "talk");
+  }
+
+  /** A recorded line when there is one. Otherwise the phone reads it, spelled the way Cairo says it. */
+  function speak(text: string, voice: RiderVoice, mood: "talk" | "mad" | "glad" | "rush") {
+    if (voice === "crate") return;
+    const clip = clipName(voice, text);
     try {
+      if (CLIPS.has(clip)) {
+        clipPlayer?.pause();
+        clipPlayer = new Audio(modelUrl(`${clip}.mp3`).replace("/models/", "/voices/"));
+        void clipPlayer.play().catch(() => undefined);
+        return;
+      }
       if (typeof speechSynthesis === "undefined") return;
-      const voice = new SpeechSynthesisUtterance(text);
-      voice.lang = "ar-EG";
-      voice.rate = 1.05;
+      const woman = voice === "woman";
+      const picked = chooseVoice(speechSynthesis.getVoices(), woman);
+      if (!picked) return;
+      const uttered = new SpeechSynthesisUtterance(masri(text));
+      uttered.voice = picked;
+      uttered.lang = picked.lang;
+      uttered.pitch = (woman ? 1.16 : 0.9) + (mood === "mad" ? 0.06 : 0);
+      uttered.rate = mood === "rush" || mood === "mad" ? 1.15 : 1.04;
       speechSynthesis.cancel();
-      speechSynthesis.speak(voice);
+      speechSynthesis.speak(uttered);
     } catch {
       /* no voice on this device */
     }
   }
+  let clipPlayer: HTMLAudioElement | null = null;
 
   function shout(text?: string, hold = 1.35) {
     phrase.classList.remove("count");
@@ -2923,7 +2980,9 @@ export function mountRace(host: HTMLElement) {
   function feelRide(event: RideEvent) {
     if (!active || !passenger || passenger.phase !== "sit") return;
     const type = riderType(active.name, active.perk);
-    mood = shiftMood(mood, type, event);
+    const jolt = event === "brake" || event === "hit" || event === "bump";
+    const after = shiftMood(mood, type, event);
+    mood += (after - mood) * (jolt && job === "tuk" ? joltShare(workshop.parts) : 1);
     if (event === "slow" || event === "wait" || event === "bump" || commentCd > 0) return;
     if (event === "smooth" && mood < 62) return;
     const line = rideLine(passenger.voice, event, type === "hurry", Math.floor(Math.random() * 60));
@@ -2941,25 +3000,7 @@ export function mountRace(host: HTMLElement) {
       tone(mood === "mad" ? 140 : 220, 0.12, "square", 0.04);
       return;
     }
-    try {
-      if (typeof speechSynthesis === "undefined") return;
-      const uttered = new SpeechSynthesisUtterance(text);
-      uttered.lang = "ar-EG";
-      const woman = voice === "woman";
-      uttered.pitch = woman ? (mood === "mad" ? 1.7 : 1.48) : mood === "mad" ? 0.62 : 0.76;
-      uttered.rate = mood === "rush" || mood === "mad" ? 1.14 : woman ? 1.05 : 0.98;
-      const voices = speechSynthesis.getVoices();
-      const arabic = voices.filter((item) => /ar/i.test(item.lang));
-      const pool = arabic.length ? arabic : voices;
-      const picked = woman
-        ? pool.find((item) => /female|woman|sara|salma|laila|zeina|hoda|amirah/i.test(item.name))
-        : pool.find((item) => /male|man|tarik|maged|hamed|shakir/i.test(`${item.name} ${item.voiceURI}`));
-      if (picked) uttered.voice = picked;
-      speechSynthesis.cancel();
-      speechSynthesis.speak(uttered);
-    } catch {
-      /* no voice on this device */
-    }
+    speak(text, voice, mood);
   }
 
   let audioCtx: AudioContext | null = null;
@@ -3545,6 +3586,7 @@ export function mountRace(host: HTMLElement) {
       localStorage.setItem("hara-body", String(Math.round(condition)));
       localStorage.setItem("hara-wallet", String(wallet));
       localStorage.setItem("hara-earned", String(earned));
+      localStorage.setItem("hara-workshop", JSON.stringify(workshop));
     } catch {
       /* ignore quota */
     }
@@ -3641,7 +3683,9 @@ export function mountRace(host: HTMLElement) {
     passenger = { phase: "board", t: 0, voice, nag: 2.8, nagN: 0 };
     mood = MOOD_START;
     sense = newSense();
-    speakPassenger(boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late ? "mad" : "glad");
+    const loud = Math.random() < 0.6 && job === "tuk" && workshop.parts.speaker > 0 && voice !== "crate" && riderType(offer.name, offer.perk) === "calm";
+    if (loud) mood -= 14;
+    speakPassenger(loud ? linesFor(`loud-${voice}`)[0]! : boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late || loud ? "mad" : "glad");
   }
 
   function payAndLeave(forcedLate: boolean) {
@@ -3654,10 +3698,13 @@ export function mountRace(host: HTMLElement) {
     else if (late || tripHits > 0) combo = breakCombo();
     bestCombo = Math.max(bestCombo, combo);
     // A rider who gave up before the destination pays nothing.
-    const pay = forcedLate ? 0 : settleFare(offer, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
+    const base = forcedLate ? 0 : settleFare(offer, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
+    const pay = job === "tuk" ? fareWith(base, workshop, night) : base;
     const before = earned;
     const person = voice !== "crate";
-    const tip = person ? tipFor(pay, mood, fresh > 0) : 0;
+    const cash = person ? tipFor(pay, mood, fresh > 0) : 0;
+    const tip = job === "tuk" ? tipWith(cash, workshop, riderType(offer.name, offer.perk)) : cash;
+    workshop.oil += 1;
     const goods = errand && person && !forcedLate ? ERRAND_PAYS : 0;
     if (person && fresh > 0) fresh -= 1;
     if (goods) errand = false;
@@ -3678,7 +3725,7 @@ export function mountRace(host: HTMLElement) {
     }
     alightNext = shiftLeft <= 0 ? "done" : extra ? "shop" : "offers";
     fareWho.textContent = offer.name;
-    fareWhere.textContent = forcedLate ? "نزل قبل ما يوصل · من غير أجرة" : `+${pay} ج${tip ? ` · بقشيش ${tip}` : ""}${goods ? ` · طلبات ${goods}` : ""}${extra}`;
+    fareWhere.textContent = forcedLate ? "نزل قبل ما يوصل · من غير أجرة" : `+${pay} ج${tip ? ` · بقشيش ${tip}` : ""}${goods ? ` · طلبات ${goods}` : ""}${extra}${oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.6;
     speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
@@ -3858,7 +3905,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function kitNow(): Kit {
-    return { wallet, fuel, condition, food, nitro, patience, fresh, errand };
+    return { wallet, fuel, condition, food, nitro, patience, fresh, errand, tyres: workshop.tyres, oil: workshop.oil };
   }
 
   function bayHere() {
@@ -3869,7 +3916,7 @@ export function mountRace(host: HTMLElement) {
   const BAY_NAME: Record<BayKind, string> = { gas: "البنزينة", market: "السوبر ماركت", fix: "مركز الصيانة", food: "فول وكبدة" };
 
   function openService(bay: Bay) {
-    const deals = dealsFor(bay.kind, kitNow());
+    const deals = dealsFor(bay.kind, kitNow(), workshop.parts);
     usedBay = bay.id;
     if (!deals.length) {
       shout(bay.kind === "gas" ? "التانك مليان" : bay.kind === "fix" ? "العربية سليمة يا معلم" : "شبعان والحمد لله", 0.9);
@@ -3913,6 +3960,8 @@ export function mountRace(host: HTMLElement) {
       const next = deal && buyDeal(kitNow(), deal);
       if (!deal || !next) return;
       ({ wallet, fuel, condition, food, nitro, patience, fresh, errand } = next);
+      workshop.tyres = next.tyres;
+      workshop.oil = next.oil;
       if (taxiStep === "drop" && patience > 0) {
         taxiClock += patience;
         patience = 0;
@@ -3922,7 +3971,9 @@ export function mountRace(host: HTMLElement) {
       if (bay.kind === "fix" && player) sparks.burst(player.x, 0.7, player.z);
       shout(`${deal.name} · ${arabic(deal.price)} ج`, 1.2);
       closeService();
-      leaveService();
+      // The workshop can do more than one job in a single stop.
+      if (bay.kind === "fix" && dealsFor("fix", kitNow(), workshop.parts).some((item) => item.price <= wallet)) openService(bay);
+      else leaveService();
     });
     cancel.addEventListener("click", () => {
       closeService();
@@ -4043,11 +4094,174 @@ export function mountRace(host: HTMLElement) {
   }
 
   function taxiKit() {
-    if (job === "car") return variantById("car-taxi");
-    if (job === "cargo") return variantById("moto-heavy");
+    return taxiKitFor(job);
+  }
+
+  function taxiKitFor(work: typeof job) {
+    if (work === "car") return variantById("car-taxi");
+    if (work === "cargo") return variantById("moto-heavy");
     const current = variantById(variantId);
     const id = current.family === "tuktuk" && ownedTuks().includes(current.id) ? current.id : "tuk-balad";
-    return variantById(id);
+    const kit = variantById(id);
+    const paint = PAINTS.find((item) => item.id === workshop.paint && item.id);
+    return { ...kit, paint: paint ? paint.color : kit.paint, stats: tuneStats(kit.stats, workshop.parts) };
+  }
+
+  const stickerMats = new Map<string, THREE.MeshStandardMaterial>();
+
+  /** Bolts the bought extras onto the tuk: the line on its back, big speakers, and the light under it. */
+  function dressTuk(built: { root: THREE.Group; visual: THREE.Group }) {
+    const size = new THREE.Box3();
+    built.root.updateWorldMatrix(true, true);
+    built.root.traverse((node) => {
+      if (node instanceof THREE.Mesh && node.castShadow) size.expandByObject(node);
+    });
+    const extras = new THREE.Group();
+    extras.scale.set(1 / built.visual.scale.x, 1 / built.visual.scale.y, 1 / built.visual.scale.z);
+    const tall = size.max.y - size.min.y;
+    const sticker = STICKERS.find((item) => item.id === workshop.sticker && item.id);
+    if (sticker) {
+      let material = stickerMats.get(sticker.id);
+      if (!material) {
+        material = new THREE.MeshStandardMaterial({ map: makeStripTexture(sticker.text), roughness: 0.5 });
+        stickerMats.set(sticker.id, material);
+        disposables.push(material);
+      }
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.155), material);
+      plate.position.set(0, size.min.y + tall * 0.27, size.max.z + 0.012);
+      extras.add(plate);
+    }
+    if (workshop.parts.speaker > 0) {
+      const boxes = new THREE.Group();
+      for (const x of [-0.17, 0.17]) {
+        const cab = solidBox(0.29, 0.2, 0.2, 0x17181b, 0.6);
+        cab.position.set(x, size.max.y + 0.08, size.max.z - 0.42);
+        const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.02, 14), mat(0x8d9298, 0.35, 0.6));
+        cone.rotation.x = Math.PI / 2;
+        cone.position.set(x, size.max.y + 0.08, size.max.z - 0.315);
+        boxes.add(cab, cone);
+      }
+      mergeStatic(boxes);
+      extras.add(boxes);
+    }
+    if (workshop.parts.lights > 1) {
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(size.max.x - size.min.x + 1.7, size.max.z - size.min.z + 1.5), glowMat);
+      glow.rotation.x = -Math.PI / 2;
+      glow.position.y = 0.13;
+      extras.add(glow);
+    }
+    built.visual.add(extras);
+  }
+
+  function makeStripTexture(text: string) {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 128;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.fillStyle = "#12100e";
+    g.fillRect(0, 0, 512, 128);
+    g.strokeStyle = "#f2c14e";
+    g.lineWidth = 8;
+    g.strokeRect(8, 8, 496, 112);
+    g.fillStyle = "#fff4d6";
+    g.font = "800 62px Cairo, 'Noto Naskh Arabic', sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.direction = "rtl";
+    g.fillText(text, 256, 68, 460);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    disposables.push(tex);
+    return tex;
+  }
+
+  function dropGarageRide() {
+    if (!garageRide) return;
+    releaseRoot(garageRide.root);
+    garageRide = null;
+  }
+
+  function parkGarageRide() {
+    dropGarageRide();
+    const kit = taxiKitFor("tuk");
+    const built = buildVehicle(kit.family, rider, kit);
+    dressTuk(built);
+    const spot = sampleAt(phase === "done" && player ? player.along : 12);
+    built.root.position.set(spot.x, 0, spot.z);
+    built.root.rotation.y = spot.yaw;
+    scene.add(built.root);
+    garageRide = { root: built.root, wheels: built.wheels };
+  }
+
+  function openGarage() {
+    garageOpen = true;
+    dropShowcase();
+    if (player) player.root.visible = false;
+    menu.classList.add("is-hidden");
+    sheet.classList.add("is-hidden");
+    document.body.classList.add("is-driving");
+    garageSheet.classList.remove("is-hidden");
+    hud.classList.add("is-hidden");
+    phrase.classList.remove("show");
+    parkGarageRide();
+    paintGaragePanel();
+  }
+
+  function closeGarage() {
+    garageOpen = false;
+    dropGarageRide();
+    camera.clearViewOffset();
+    garageSheet.classList.add("is-hidden");
+    garageSheet.innerHTML = "";
+    if (player) player.root.visible = true;
+    if (phase === "done") {
+      sheet.classList.remove("is-hidden");
+      hud.classList.remove("is-hidden");
+    } else {
+      menu.classList.remove("is-hidden");
+      document.body.classList.remove("is-driving");
+    }
+    paintGarage();
+  }
+
+  function paintGaragePanel() {
+    drawGarage(garageSheet, garageTab, workshop, wallet, (event) => {
+      if ("close" in event) {
+        closeGarage();
+        return;
+      }
+      if ("tab" in event) garageTab = event.tab;
+      else {
+        const done =
+          "part" in event ? buyPart(workshop, event.part, wallet) : "paint" in event ? wearLook(workshop, "paint", event.paint, wallet) : wearLook(workshop, "sticker", event.sticker, wallet);
+        if (!done) return;
+        workshop = done.shop;
+        wallet = done.wallet;
+        saveRig();
+        serviceSound("part" in event ? "fix" : "market");
+        parkGarageRide();
+        if (garageRide && "part" in event) sparks.burst(garageRide.root.position.x, 0.7, garageRide.root.position.z);
+      }
+      paintGaragePanel();
+    });
+  }
+
+  /** Walks the camera around the tuk, in the part of the screen the panel leaves free. */
+  function garageView(dt: number) {
+    if (!garageRide) return;
+    garageTurn += dt * 0.45;
+    const spot = garageRide.root.position;
+    const upright = viewH > viewW;
+    const far = upright ? 5.4 : 4.6;
+    camera.up.set(0, 1, 0);
+    camera.position.set(spot.x + Math.sin(garageTurn) * far, 1.9, spot.z + Math.cos(garageTurn) * far);
+    camera.lookAt(spot.x, 0.8, spot.z);
+    if (upright) camera.setViewOffset(viewW, viewH, 0, viewH * 0.29, viewW, viewH);
+    else camera.setViewOffset(viewW, viewH, viewW * 0.22, 0, viewW, viewH);
+    updateSky(dt, spot.x, spot.z, garageRide.root.rotation.y, true);
+    headlight.intensity = 0;
+    layoutPeople();
   }
 
   function paintGarage() {
@@ -4115,6 +4329,7 @@ export function mountRace(host: HTMLElement) {
     finishTime.textContent = `مكسب الوردية ${taxiMoney} جنيه. الرصيد التراكمي ${wallet} جنيه. ${bestNote}الزباين ${taxiDrops}. أعلى كومبو x${bestCombo}.`;
     const retry = sheet.querySelector<HTMLButtonElement>("[data-act='retry']");
     if (retry) retry.textContent = "وردية تانية";
+    sheet.querySelector("[data-act='garage']")?.classList.remove("is-hidden");
     sheet.classList.remove("is-hidden");
     touch.classList.add("is-hidden");
     gearBox.classList.add("is-hidden");
@@ -4125,11 +4340,26 @@ export function mountRace(host: HTMLElement) {
     finishCheer();
   }
 
+  /** Swaps in the tuk as the garage left it, at the same place on the road. */
+  function refitPlayer() {
+    const old = player;
+    if (!old) return;
+    const next = spawnActor(taxiKit(), rider, old.x, old.z, 0, true);
+    if (job === "tuk") dressTuk(next);
+    next.yaw = old.yaw;
+    next.along = old.along;
+    next.baseX = old.baseX;
+    if (boostFlame) next.root.add(boostFlame);
+    releaseRoot(old.root);
+    player = next;
+  }
+
   function continueShift() {
     if (playMode !== "taxi" || !player) {
       begin();
       return;
     }
+    refitPlayer();
     finishedOnce = false;
     phase = "race";
     taxiDrops = 0;
@@ -4317,7 +4547,7 @@ export function mountRace(host: HTMLElement) {
     const along = player.along - 14;
     const side = Math.min(ROAD_HALF - 1.1, 1.5);
     const point = sampleAt(along);
-    const pace = Math.max(6.4, taxiKit().stats.max * 0.9);
+    const pace = Math.max(6.4, variantById(taxiKit().id).stats.max * 0.9);
     poacher = spawnActor(kit, "boy", point.x + point.rx * side, point.z + point.rz * side, pace);
     poacher.along = along;
     poacher.yaw = point.yaw;
@@ -4368,7 +4598,7 @@ export function mountRace(host: HTMLElement) {
     let delta = goal - local;
     if (delta > len * 0.5) delta -= len;
     if (delta < -len * 0.5) delta += len;
-    poacher.speed = Math.max(6.4, taxiKit().stats.max * 0.9);
+    poacher.speed = Math.max(6.4, variantById(taxiKit().id).stats.max * 0.9);
     // Swing around the player instead of driving through.
     const gapToMe = loopGap(poacher.along, me.along, len) * Math.sign(delta || 1);
     const mySide = nearestCourse(me.x, me.z, me.along).side;
@@ -4468,7 +4698,7 @@ export function mountRace(host: HTMLElement) {
       }
       updatePassenger(dt);
     }
-    fuel = Math.max(0, fuel - fuelUse(player.speed, dt));
+    fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * (job === "tuk" ? fuelSaving(workshop.parts) : 1));
     condition = Math.max(0, condition - wearUse(player.speed, dt));
     if (fuel <= 0 && !fuelWarned) {
       fuelWarned = true;
@@ -4574,6 +4804,7 @@ export function mountRace(host: HTMLElement) {
     hour = START_HOUR;
     applyAtmosphere();
     player = spawnActor(kit, rider, start.x + start.rx * playerLane, start.z + start.rz * playerLane, 0, true);
+    if (playMode === "taxi" && job === "tuk") dressTuk(player);
     player.yaw = start.yaw;
     player.along = startS;
     player.baseX = playerLane;
@@ -4692,6 +4923,7 @@ export function mountRace(host: HTMLElement) {
     finishTime.textContent = `${raceTime.toFixed(2)} ثانية. ${bestLine}`;
     const retry = sheet.querySelector<HTMLButtonElement>("[data-act='retry']");
     if (retry) retry.textContent = "مرة تانية";
+    sheet.querySelector("[data-act='garage']")?.classList.add("is-hidden");
     sheet.classList.remove("is-hidden");
     touch.classList.add("is-hidden");
     gearBox.classList.add("is-hidden");
@@ -4780,6 +5012,10 @@ export function mountRace(host: HTMLElement) {
     if (phraseTimer <= 0) phrase.classList.remove("show");
 
     if (phase === "menu" || !player) {
+      if (garageOpen) {
+        garageView(dt);
+        return;
+      }
       previewT += dt;
       const point = sampleAt(previewT * (trackId === "alleys" ? 9 : 14));
       let flank = trackId === "alleys" ? 3.4 : 6;
@@ -4804,7 +5040,8 @@ export function mountRace(host: HTMLElement) {
     }
 
     if (phase === "done") {
-      layoutPeople();
+      if (garageOpen) garageView(dt);
+      else layoutPeople();
       return;
     }
 
@@ -4907,7 +5144,14 @@ export function mountRace(host: HTMLElement) {
     const drifting = brake > 0 && Math.abs(steer) > 0.35 && player.speed > 6;
     if (playMode === "taxi" && taxiStep === "drop" && drifting && !driftHeld) tripDrifts += 1;
     driftHeld = drifting;
-    if (drifting) nitro = Math.min(1, nitro + dt * 0.22);
+    const mine = playMode === "taxi" && job === "tuk";
+    if (drifting) nitro = Math.min(1, nitro + dt * 0.22 * (mine ? nitroCharge(workshop.parts) : 1));
+    if (playMode === "taxi") {
+      const before = workshop.tyres;
+      workshop.tyres = Math.max(0, before - tyreWear(workshop.parts, player.speed, drifting, brake > 0, dt));
+      if (before > 0 && workshop.tyres <= 0) shout("الكاوتش فرقع · غيّره من الصيانة", 1.8);
+      else if (before >= 20 && workshop.tyres < 20) shout("الكاوتش قرّب يخلص", 1.3);
+    }
     const wantBoost = (touchState.nitro || pressed("ShiftLeft") || pressed("ShiftRight")) && nitro > 0.04 && player.speed > 1;
     if (wantBoost) {
       if (!boosting) {
@@ -4937,7 +5181,7 @@ export function mountRace(host: HTMLElement) {
     player.speed = clamp(player.speed, -4.2, nitroTop(stats.max, boosting));
     if (playMode === "taxi") {
       // However bad things get, the tuk can still reach the next station.
-      const pace = Math.max(0.4, driveFactor(fuel, condition) * jobPace(job, taxiStep === "drop") * (hungry ? 0.78 : 1));
+      const pace = Math.max(0.4, driveFactor(fuel, condition) * jobPace(job, taxiStep === "drop") * (hungry ? 0.78 : 1) * wearPace(workshop.tyres, workshop.oil));
       player.speed = clamp(player.speed, -4.2 * pace, nitroTop(stats.max, boosting) * pace);
     }
 
@@ -5180,7 +5424,7 @@ export function mountRace(host: HTMLElement) {
       bodyFill.style.background = condition >= 55 ? "#3d9a4a" : condition >= 30 ? "#e07a32" : "#c8402f";
       foodFill.style.width = `${Math.round(food)}%`;
       foodFill.style.background = food >= FOOD_LOW ? "#e0a432" : "#c8402f";
-      const bag = [fresh > 0 ? `🌲 ×${arabic(fresh)}` : "", errand ? "🛍️ طلبات" : "", patience > 0 ? "☕" : ""].filter(Boolean).join(" · ");
+      const bag = [workshop.tyres < 20 ? "🛞 كاوتش" : "", oilState(workshop.oil) === "ok" ? "" : oilState(workshop.oil) === "due" ? "🛢️ زيت" : "🔥 المكنة سخنت", fresh > 0 ? `🌲 ×${arabic(fresh)}` : "", errand ? "🛍️ طلبات" : "", patience > 0 ? "☕" : ""].filter(Boolean).join(" · ");
       if (bagEl.textContent !== bag) bagEl.textContent = bag;
       shiftEl.textContent = `${taxiDrops} زبون${hungry ? " · جعان" : ""}`;
       comboEl.textContent = `x${combo}`;
@@ -5574,6 +5818,7 @@ export function mountRace(host: HTMLElement) {
     else begin();
   });
   sheet.querySelector("[data-act='menu']")?.addEventListener("click", () => returnToMenu());
+  for (const box of [menu, sheet]) box.querySelector("[data-act='garage']")?.addEventListener("click", openGarage);
 
   window.__controlsTest = {
     getYaw: () => player?.yaw ?? 0,

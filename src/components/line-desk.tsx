@@ -14,6 +14,7 @@ const GROUPS = [
   { title: "السواق ضرب نيترو", test: (id: string) => id.startsWith("nitro-") },
   { title: "فرملة جامدة", test: (id: string) => id.startsWith("brake-") },
   { title: "خبطة", test: (id: string) => id.startsWith("hit-") },
+  { title: "السماعات عالية", test: (id: string) => id.startsWith("loud-") },
   { title: "سواقة هادية", test: (id: string) => id.startsWith("calm-") },
   { title: "السواق بيعمل انجراف", test: (id: string) => id.startsWith("drift-") },
   { title: "السواق بيغيّر الاتجاه بسرعة", test: (id: string) => id.startsWith("swerve-") },

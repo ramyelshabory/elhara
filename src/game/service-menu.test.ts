@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { STOP_HOLD, buyDeal, dealsFor, holdStop, insideBay, type Bay, type Kit } from "./service-menu.ts";
 
-const kit: Kit = { wallet: 200, fuel: 40, condition: 50, food: 20, nitro: 0.1, patience: 0, fresh: 0, errand: false };
+const kit: Kit = { wallet: 200, fuel: 40, condition: 50, food: 20, nitro: 0.1, patience: 0, fresh: 0, errand: false, tyres: 100, oil: 0 };
 const bay: Bay = { id: "gas@0", kind: "gas", x: 10, z: 0, rx: 1, rz: 0, tx: 0, tz: -1, s: 0 };
 
 test("only a vehicle whose middle is on the paint is in the bay", () => {
@@ -57,4 +57,12 @@ test("nothing is sold for more than the wallet holds", () => {
 test("the shelf hides what is already on board", () => {
   assert.equal(dealsFor("market", kit).length, 5);
   assert.equal(dealsFor("market", { ...kit, errand: true, fresh: 3 }).length, 3);
+});
+
+test("worn tyres and old oil show up at the workshop", () => {
+  const parts = { engine: 0, tyres: 0, brakes: 0, tank: 0, seat: 0, lights: 0, speaker: 0 };
+  const worn = { ...kit, condition: 100, tyres: 10, oil: 11 };
+  assert.deepEqual(dealsFor("fix", worn, parts).map((deal) => deal.id), ["tyres", "oil"]);
+  assert.equal(dealsFor("fix", { ...worn, tyres: 100, oil: 2 }, parts).length, 0);
+  assert.equal(dealsFor("fix", { ...worn, oil: 20 }, parts)[1]!.name, "عمرة مكنة");
 });
