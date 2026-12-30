@@ -124,7 +124,7 @@ export type Stage = { step: number; title: string; goal: string };
 /** Where the player is on the road from driver to garage owner. */
 export function journey(fleet: Fleet, stars: number): Stage {
   if (fleet.garage > 0) {
-    return { step: 3, title: "صاحب جراج", goal: slotsLeft(fleet) > 0 ? "املا الجراج بتوكاتك شغالة" : nextGarage(fleet) ? "وسّع الجراج" : "الحتة كلها شغالة عندك" };
+    return { step: 3, title: "صاحب جراج", goal: slotsLeft(fleet) > 0 ? "املا الجراج بتوكاتك، وتاجر في قطع الغيار" : nextGarage(fleet) ? "وسّع الجراج" : "الحتة كلها شغالة عندك" };
   }
   if (fleet.tuks.length > 0) return { step: 2, title: "بداية الأسطول", goal: "جمّع ٢٥ ألف وافتح جراج المعلم" };
   return { step: 1, title: "سواق حر", goal: stars < FLEET_STARS ? "طوّر التوك لحد ٣ نجوم عشان تشتري التاني" : "اشتري توك تاني وعيّن عليه سواق" };

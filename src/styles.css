@@ -1298,7 +1298,7 @@
 
 .garage-card nav {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 0.4rem;
 }
 
@@ -1436,6 +1436,50 @@
 .garage-body .care {
   margin: 0.6rem 0 0;
   font-size: 0.85rem;
+}
+
+.garage-card nav button {
+  position: relative;
+  padding: 0 0.2rem;
+  font-size: 0.88rem;
+}
+
+.garage-card nav .count {
+  position: absolute;
+  top: -0.35rem;
+  inset-inline-end: -0.2rem;
+  min-width: 1.15rem;
+  border-radius: 99px;
+  background: #e0503c;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-style: normal;
+  line-height: 1.15rem;
+}
+
+.garage-body li.ask {
+  display: block;
+}
+
+.garage-body .offers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+
+.garage-body li .offers button {
+  min-width: 0;
+  padding: 0.3rem 0.2rem;
+}
+
+.garage-body .none {
+  margin-top: 0.25rem;
+  color: #f2c14e;
+}
+
+.garage-body li.hot {
+  box-shadow: inset 0 0 0 1.5px #f2c14e;
 }
 
 .garage-body .stage {

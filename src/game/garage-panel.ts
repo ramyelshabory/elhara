@@ -1,12 +1,13 @@
 import { arabic } from "./service-menu.ts";
 import { BROKEN, DRIVERS, FLEET_STARS, GARAGES, driverOf, fixPrice, inSafe, journey, nextGarage, slotsLeft, tukPrice, type DriverId, type Fleet } from "./fleet.ts";
+import { GOODS, PRICES, askPrice, askText, buyPrice, goodOf, partFor, spaceFor, stockCount, type GoodId, type PriceId, type Store } from "./store.ts";
 import { PAINTS, PARTS, STICKERS, nextStep, oilState, tukRating, type PartId, type Workshop } from "./workshop.ts";
 
-export type GarageTab = "power" | "style" | "fleet";
-export type GarageAct = { tab: GarageTab } | { part: PartId } | { paint: string } | { sticker: string } | { hire: DriverId } | { fix: number } | { grow: true } | { collect: true } | { close: true };
+export type GarageTab = "power" | "style" | "fleet" | "store";
+export type GarageAct = { tab: GarageTab } | { part: PartId } | { paint: string } | { sticker: string } | { hire: DriverId } | { fix: number } | { part4: number } | { buy: GoodId } | { sell: number; price: PriceId } | { grow: true } | { collect: true } | { close: true };
 
 /** The garage screen. It draws from the save each time and reports taps back. */
-export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fleet: Fleet, wallet: number, act: (event: GarageAct) => void) {
+export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fleet: Fleet, store: Store, wallet: number, act: (event: GarageAct) => void) {
   const rating = tukRating(shop);
   const dots = (have: number, all: number) => `<span class="dots" aria-hidden="true">${Array.from({ length: all }, (_, i) => `<i class="${i < have ? "on" : ""}"></i>`).join("")}</span>`;
   const parts = PARTS.filter((card) => card.group === tab)
@@ -48,7 +49,11 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
           `<li><span class="icon" aria-hidden="true">${down ? "🔧" : driver.icon}</span><div><b>${tuk.name} · ${driver.title}</b>` +
           `<small>${down ? "التوك عطلان ومستني تصليح" : `يومية ${arabic(driver.pay)} ج · في الخزنة ${arabic(tuk.safe)}`}</small>` +
           `<span class="bar${down ? " low" : ""}" role="img" aria-label="حالة التوك ${arabic(Math.round(tuk.health))}٪"><i style="width:${Math.round(tuk.health)}%"></i></span></div>` +
-          (tuk.health >= 90 ? `<em>سليم</em>` : `<button type="button" data-fix="${index}"${price > wallet ? " disabled" : ""}>صلّح ${arabic(price)} ج</button>`) +
+          (tuk.health >= 90
+            ? `<em>سليم</em>`
+            : store.stock[partFor(tuk.health)] > 0
+              ? `<button type="button" data-part4="${index}">ركّب ${goodOf(partFor(tuk.health)).one}</button>`
+              : `<button type="button" data-fix="${index}"${price > wallet ? " disabled" : ""}>صلّح ${arabic(price)} ج</button>`) +
           `</li>`
         );
       })
@@ -79,15 +84,47 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
     );
   };
 
+  const shelf = () => {
+    if (!fleet.tuks.length) return `<p class="care">🔒 المخزن بيفتح مع أول توك تشتريه وتعيّن عليه سواق.</p>`;
+    const room = spaceFor(fleet.garage) - stockCount(store);
+    const asks = store.asks
+      .map((ask) => {
+        const good = goodOf(ask.good);
+        const have = store.stock[ask.good] > 0;
+        return (
+          `<li class="ask"><div><b>${ask.who}: ${ask.job === "fix" ? `ركّب لي ${good.one}` : `عايز ${good.one}`}</b><small>${askText(ask)}</small></div>` +
+          (have
+            ? `<div class="offers">${PRICES.map((price) => `<button type="button" data-sell="${ask.key}" data-price="${price.id}"><b>${arabic(askPrice(ask, price.id))} ج</b><small>${price.name}</small></button>`).join("")}</div>`
+            : `<small class="none">مش عندك. اشتريها من السوق تحت، هو مستني ${ask.days > 1 ? `${arabic(ask.days)} أيام` : "النهارده بس"}.</small>`) +
+          `</li>`
+        );
+      })
+      .join("");
+    const market = GOODS.map((good) => {
+      const price = buyPrice(store, good.id);
+      const cheap = store.deal === good.id;
+      const note = cheap ? "لقطة النهارده!" : price > good.base * 1.08 ? "غالي النهارده" : price < good.base * 0.92 ? "رخيص النهارده" : "سعره عادي";
+      const stop = price > wallet ? `ناقص ${arabic(price - wallet)}` : room <= 0 ? "مليان" : "";
+      return (
+        `<li class="${cheap ? "hot" : ""}"><span class="icon" aria-hidden="true">${good.icon}</span><div><b>${good.name} · عندك ${arabic(store.stock[good.id])}</b><small>${note}</small></div>` +
+        `<button type="button" data-buy="${good.id}"${stop ? " disabled" : ""}>${stop || `${arabic(price)} ج`}</button></li>`
+      );
+    }).join("");
+    return (
+      `<p class="label">زباين مستنيين</p>${asks ? `<ul>${asks}</ul>` : `<p class="care">مفيش حد دلوقتي. بييجوا كل يوم شغل.</p>`}` +
+      `<p class="label">تاجر الجملة · فاضي في المخزن ${arabic(Math.max(0, room))}</p><ul>${market}</ul>`
+    );
+  };
+
   const at = host.querySelector(".garage-body")?.scrollTop ?? 0;
   host.innerHTML =
     `<div class="garage-card"><header><div><b>${rating.title}</b><span class="stars" aria-label="${arabic(rating.stars)} من ٥">${"★".repeat(rating.stars)}${"☆".repeat(5 - rating.stars)}</span></div><strong>${arabic(wallet)} ج</strong></header>` +
-    `<nav role="tablist"><button type="button" role="tab" data-tab="power" aria-selected="${tab === "power"}">الأداء</button><button type="button" role="tab" data-tab="style" aria-selected="${tab === "style"}">الشياكة</button><button type="button" role="tab" data-tab="fleet" aria-selected="${tab === "fleet"}">السواقين</button></nav>` +
-    `<div class="garage-body">${tab === "fleet" ? crew() : `<ul>${parts}</ul>${looks}`}</div>` +
+    `<nav role="tablist"><button type="button" role="tab" data-tab="power" aria-selected="${tab === "power"}">الأداء</button><button type="button" role="tab" data-tab="style" aria-selected="${tab === "style"}">الشياكة</button><button type="button" role="tab" data-tab="fleet" aria-selected="${tab === "fleet"}">السواقين</button><button type="button" role="tab" data-tab="store" aria-selected="${tab === "store"}">المخزن${store.asks.length ? ` <i class="count">${arabic(store.asks.length)}</i>` : ""}</button></nav>` +
+    `<div class="garage-body">${tab === "store" ? shelf() : tab === "fleet" ? crew() : `<ul>${parts}</ul>${looks}`}</div>` +
     `<button type="button" class="close" data-close>تمام، ارجع</button></div>`;
   const body = host.querySelector<HTMLElement>(".garage-body");
-  if (body && host.dataset.tab === tab) body.scrollTop = at;
-  host.dataset.tab = tab;
+  if (body && host.dataset.shown === tab) body.scrollTop = at;
+  host.dataset.shown = tab;
   const on = (selector: string, make: (el: HTMLElement) => GarageAct) =>
     host.querySelectorAll<HTMLElement>(selector).forEach((el) => el.addEventListener("click", () => act(make(el))));
   on("[data-tab]", (el) => ({ tab: el.dataset.tab as GarageTab }));
@@ -96,6 +133,9 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
   on("[data-sticker]", (el) => ({ sticker: el.dataset.sticker ?? "" }));
   on("[data-hire]", (el) => ({ hire: el.dataset.hire as DriverId }));
   on("[data-fix]", (el) => ({ fix: Number(el.dataset.fix) }));
+  on("[data-part4]", (el) => ({ part4: Number(el.dataset.part4) }));
+  on("[data-buy]", (el) => ({ buy: el.dataset.buy as GoodId }));
+  on("[data-sell]", (el) => ({ sell: Number(el.dataset.sell), price: el.dataset.price as PriceId }));
   on("[data-grow]", () => ({ grow: true }));
   on("[data-collect]", () => ({ collect: true }));
   on("[data-close]", () => ({ close: true }));

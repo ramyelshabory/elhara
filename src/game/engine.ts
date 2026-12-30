@@ -12,6 +12,7 @@ import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
 import { CLIPS, clipName, voicePitch } from "./voice-clips";
 import { collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn, type Fleet } from "./fleet";
+import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type Store } from "./store";
 import { drawGarage, type GarageTab } from "./garage-panel";
 import { OIL_DUE, tukRating, PAINTS, STICKERS, bumpKeep, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
 import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
@@ -504,7 +505,7 @@ export function mountRace(host: HTMLElement) {
     "<div id='garage' class='is-hidden'>" +
     "<p class='label'>تحديث التوكتوك · بعد التارجت جائزة وبعدين الورشة والبنزينة</p>" +
     "<div class='choices variants' id='garage-list'></div>" +
-    "<button type='button' class='download' data-act='garage'>ادخل الجراج · التوك والسواقين</button>" +
+    "<button type='button' class='download' data-act='garage'>ادخل الجراج · التوك والسواقين والمخزن</button>" +
     "</div>" +
     "<div class='gender'>" +
     "<button type='button' class='choice selected' data-rider='boy'><b>ولد</b><small>السائق</small></button>" +
@@ -633,6 +634,7 @@ export function mountRace(host: HTMLElement) {
   let lastCall = false;
   let workshop: Workshop = readWorkshop(null);
   let fleet: Fleet = newFleet();
+  let store: Store = newStore();
   /** What the drivers made during this shift. */
   let crewMoney = 0;
   let garageOpen = false;
@@ -670,6 +672,7 @@ export function mountRace(host: HTMLElement) {
     earned = Number(localStorage.getItem("hara-earned")) || wallet;
     workshop = readWorkshop(localStorage.getItem("hara-workshop"));
     fleet = readFleet(localStorage.getItem("hara-fleet"));
+    store = readStore(localStorage.getItem("hara-store"));
     const savedFuel = localStorage.getItem("hara-fuel");
     const savedBody = localStorage.getItem("hara-body");
     if (savedFuel != null) fuel = Math.max(0, Math.min(100, Number(savedFuel)));
@@ -3632,6 +3635,7 @@ export function mountRace(host: HTMLElement) {
       localStorage.setItem("hara-earned", String(earned));
       localStorage.setItem("hara-workshop", JSON.stringify(workshop));
       localStorage.setItem("hara-fleet", JSON.stringify(fleet));
+      localStorage.setItem("hara-store", JSON.stringify(store));
     } catch {
       /* ignore quota */
     }
@@ -4288,13 +4292,37 @@ export function mountRace(host: HTMLElement) {
   }
 
   function paintGaragePanel() {
-    drawGarage(garageSheet, garageTab, workshop, fleet, wallet, (event) => {
+    drawGarage(garageSheet, garageTab, workshop, fleet, store, wallet, (event) => {
       if ("close" in event) {
         closeGarage();
         return;
       }
       if ("tab" in event) garageTab = event.tab;
-      else if ("hire" in event || "fix" in event || "grow" in event || "collect" in event) {
+      else if ("buy" in event) {
+        const done = buyGood(store, event.buy, wallet, fleet.garage);
+        if (!done) return;
+        store = done.store;
+        wallet = done.wallet;
+        saveRig();
+        serviceSound("market");
+      } else if ("sell" in event) {
+        const done = answerAsk(store, event.sell, event.price, wallet);
+        if (!done) return;
+        store = done.store;
+        wallet = done.wallet;
+        saveRig();
+        if (done.sold) serviceSound("market");
+        shout(done.sold ? "اتباعت · الزبون مبسوط" : "الزبون شافه غالي ومشي", 1.3);
+        speak(done.sold ? "تسلم إيدك يا معلم" : "غالي أوي يا معلم!", "man", done.sold ? "glad" : "mad");
+      } else if ("part4" in event) {
+        const tuk = fleet.tuks[event.part4];
+        const left = tuk && usePart(store, tuk.health);
+        if (!tuk || !left) return;
+        store = left;
+        fleet = { ...fleet, tuks: fleet.tuks.map((item) => (item === tuk ? { ...item, health: 100 } : item)) };
+        saveRig();
+        serviceSound("fix");
+      } else if ("hire" in event || "fix" in event || "grow" in event || "collect" in event) {
         const stars = tukRating(workshop).stars;
         const done =
           "hire" in event ? hire(fleet, event.hire, wallet, stars) : "fix" in event ? fixTuk(fleet, event.fix, wallet) : "grow" in event ? growGarage(fleet, wallet) : collect(fleet, wallet);
@@ -4303,6 +4331,9 @@ export function mountRace(host: HTMLElement) {
         wallet = done.wallet;
         saveRig();
         serviceSound("fix" in event ? "fix" : "market");
+        // The store opens with the first hired driver, and its first customers are already there.
+        if ("hire" in event && store.day === 0) store = openDay(store, fleet.garage).store;
+        saveRig();
         if ("hire" in event) speak("تحت أمرك يا معلم!", "man", "glad");
         if ("grow" in event) speak("مبروك الجراج يا معلم!", "man", "glad");
       } else {
@@ -4728,12 +4759,20 @@ export function mountRace(host: HTMLElement) {
     fleet = day.fleet;
     if (day.news) {
       crewMoney += day.news.earned;
+      const market = openDay(store, fleet.garage);
+      store = market.store;
+      const [guest] = market.came;
       saveRig();
       const [broken] = day.news.broke;
       if (broken) {
         shout(`توك ${broken} عطل · صلّحه من الجراج`, 1.8);
         if (bubbleLeft <= 0) speak("التوك عطلان يا معلم!", "man", "mad");
-      } else if (day.news.earned > 0) shout(`اليومية +${arabic(day.news.earned)} ج في الخزنة`, 1.4);
+      } else {
+        const money = day.news.earned > 0 ? `اليومية +${arabic(day.news.earned)} ج` : "";
+        const wants = guest ? `${guest.who} عايز ${goodOf(guest.good).one}` : "";
+        if (money || wants) shout([money, wants].filter(Boolean).join(" · "), 1.8);
+        if (guest && bubbleLeft <= 0) speak(`معاك ${goodOf(guest.good).one} يا معلم؟`, "man", "talk");
+      }
     }
     shiftLeft = Math.max(0, shiftLeft - dt);
     // Time is up: whoever is on board still gets home, then the shift closes.
