@@ -38,12 +38,22 @@ export const LINE_BOOK: LineCard[] = [
   { id: "drop-horn-woman", situation: "بنت نزلت وأنت كنت بتزمّر", voice: "woman", lines: ["متشكرين يا حبوب، بس الزمارة دي ليه"] },
   { id: "drop-drift-man", situation: "راجل نزل بعد لفات كتير", voice: "man", lines: ["متشكرين، بس اللفة دي مجنونة"] },
   { id: "drop-drift-woman", situation: "بنت نزلت بعد لفات كتير", voice: "woman", lines: ["متشكرين يا حبوب، لفاتك طلّعت روحي"] },
-  { id: "drift-man", situation: "راجل معاك وأنت بتعمل انجراف", voice: "man", lines: ["يا نهار أسود، اللفة دي طلّعت روحي", "يا معلم التوكتوك بيطير", "بطني اتشقلبت من الانجراف"] },
-  { id: "drift-woman", situation: "بنت معاكي وأنت بتعملي انجراف", voice: "woman", lines: ["يا حبوب اللفة دي مجنونة", "يا نهار أسود، أنا هقع", "انجراف إيه يا سواق، بطني اتلغبطت"] },
+  { id: "drift-man", situation: "راجل معاك وأنت بتعمل انجراف", voice: "man", lines: ["يا نهار أسود، اللفة دي طلّعت روحي", "يا معلم التوكتوك بيطير", "بطني اتشقلبت من الانجراف", "يا لهوي! هنقلب يا أسطى!", "إنت بتعمل غرز بيا يا عم؟!", "امسك نفسك يا كابتن قلبي وقع في رجلي!"] },
+  { id: "drift-woman", situation: "بنت معاكي وأنت بتعملي انجراف", voice: "woman", lines: ["يا حبوب اللفة دي مجنونة", "يا نهار أسود، أنا هقع", "انجراف إيه يا سواق، بطني اتلغبطت", "يا لهوي! هنقلب يا أسطى!", "إنت بتعمل غرز بيا يا عم؟!", "امسك نفسك يا كابتن قلبي وقع في رجلي!"] },
   { id: "drift-crate", situation: "البضاعة بتتزحلق في الانجراف", voice: "crate", lines: ["الكراتين بتطير يا معلم", "هدّي اللّف، البضاعة هتقع", "انجراف إيه ده على الطلب"] },
   { id: "swerve-man", situation: "راجل معاك وأنت بتغيّر الاتجاه بسرعة", voice: "man", lines: ["يا عم بتعرّج ليه", "يمين وشمال كده ليه يا معلم", "ثبّت التوكتوك يا ياسطي"] },
   { id: "swerve-woman", situation: "بنت معاكي وأنت بتغيّري الاتجاه بسرعة", voice: "woman", lines: ["بتلف يمين وشمال ليه يا حبوب", "يا نهار أسود، هدّي اللّف", "أنا دوخت، ثبّت العربية"] },
   { id: "swerve-crate", situation: "البضاعة بتترج في اللف السريع", voice: "crate", lines: ["يا عم بترج البضاعة ليه", "ثبّت العربية، الكراتين بتتنط", "اللف ده هيوقّع الطلب"] },
+  { id: "nitro-man", situation: "راجل معاك وأنت ضربت نيترو", voice: "man", lines: ["يا أسطى براحة هنطير!", "إيه يا عم إنت سايق صاروخ؟!", "على مهلك الله يباركلك أنا عندي عيال!", "يا ساتر! التوكتوك هيفك مننا!"] },
+  { id: "nitro-hurry-man", situation: "راجل مستعجل وعاجبه النيترو", voice: "man", lines: ["أيوة كده يا أسطى، دوس!", "هو ده الكلام يا معلم، كمان!"] },
+  { id: "brake-man", situation: "راجل معاك وأنت فرملت جامد", voice: "man", lines: ["يا نهار أبيض! سناني كانت هتطير!", "حاسب يا كابتن مش كده!", "إيه يا أسطى بتوقفنا على الكبوت؟"] },
+  { id: "hit-man", situation: "راجل معاك وأنت خبطت", voice: "man", lines: ["آه يا ضهري!", "خدنا الرصيف معانا يا أسطى!", "مفيش نظر يا كابتن؟!"] },
+  { id: "calm-man", situation: "راجل مبسوط من سواقتك الهادية", voice: "man", lines: ["الله ينور عليك يا أسطى، سواقة معلمين.", "تسلم إيدك، والله لأديك بقشيش حلو."] },
+  { id: "nitro-woman", situation: "ست معاك وأنت ضربت نيترو", voice: "woman", lines: ["يا أسطى براحة هنطير!", "إيه يا عم إنت سايق صاروخ؟!", "على مهلك الله يباركلك أنا عندي عيال!", "يا ساتر! التوكتوك هيفك مننا!"] },
+  { id: "nitro-hurry-woman", situation: "ست مستعجل وعاجبه النيترو", voice: "woman", lines: ["أيوة كده يا أسطى، دوس!", "هو ده الكلام يا معلم، كمان!"] },
+  { id: "brake-woman", situation: "ست معاك وأنت فرملت جامد", voice: "woman", lines: ["يا نهار أبيض! سناني كانت هتطير!", "حاسب يا كابتن مش كده!", "إيه يا أسطى بتوقفنا على الكبوت؟"] },
+  { id: "hit-woman", situation: "ست معاك وأنت خبطت", voice: "woman", lines: ["آه يا ضهري!", "خدنا الرصيف معانا يا أسطى!", "مفيش نظر يا كابتن؟!"] },
+  { id: "calm-woman", situation: "ست مبسوط من سواقتك الهادية", voice: "woman", lines: ["الله ينور عليك يا أسطى، سواقة معلمين.", "تسلم إيدك، والله لأديك بقشيش حلو."] },
 ];
 
 const BOOK = new Map(LINE_BOOK.map((card) => [card.id, card]));
@@ -116,6 +126,14 @@ export function driftLine(voice: RiderVoice, salt: number) {
 
 export function swerveLine(voice: RiderVoice, salt: number) {
   return pick(`swerve-${voice}`, salt);
+}
+
+/** What a rider says about the driving. Goods stay silent here. */
+export function rideLine(voice: RiderVoice, event: "nitro" | "brake" | "turn" | "hit" | "smooth", likesSpeed: boolean, salt: number) {
+  if (voice === "crate") return event === "turn" ? driftLine(voice, salt) : null;
+  if (event === "nitro") return pick(`nitro-${likesSpeed ? "hurry-" : ""}${voice}`, salt);
+  if (event === "turn") return likesSpeed ? null : driftLine(voice, salt);
+  return pick(`${event === "smooth" ? "calm" : event}-${voice}`, salt);
 }
 
 export type DropMood = {

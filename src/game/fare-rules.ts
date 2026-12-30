@@ -35,11 +35,19 @@ export type Offer = Rider & {
   haul?: boolean;
 };
 
-export const SHIFT_START = 120;
-export const SHIFT_MAX = 300;
-export const SHIFT_FARES = 10;
-export const HUNGER_AFTER = 70;
-export const FAST_BONUS = 8;
+/** A shift lasts ten minutes. The player can add another one when it ends. */
+export const SHIFT_SECONDS = 600;
+
+const clockDigits = new Intl.NumberFormat("ar-EG", { minimumIntegerDigits: 2 });
+
+export function shiftClock(left: number) {
+  const seconds = Math.max(0, Math.ceil(left));
+  return `${clockDigits.format(Math.floor(seconds / 60))}:${clockDigits.format(seconds % 60)}`;
+}
+/** The driver starts a shift this full, loses this much a second, and slows down under the last number. */
+export const FOOD_START = 90;
+export const FOOD_USE = 0.6;
+export const FOOD_LOW = 25;
 
 export function shuffle<T>(list: readonly T[], seed: number) {
   const out = list.slice();
@@ -126,17 +134,6 @@ export function settleFare(
   return Math.round(pay * combo);
 }
 
-export function isFastDrop(seconds: number, clock: number) {
-  return seconds < clock * 0.65;
-}
-
-/** Bonus time cannot push the whole shift, already played plus what is left, past five minutes. */
-export function grantShift(left: number, elapsed: number, fast: boolean) {
-  if (!fast) return left;
-  const room = Math.max(0, SHIFT_MAX - elapsed - left);
-  return left + Math.min(FAST_BONUS, room);
-}
-
 export function trafficForStage(level: number) {
   const step = Math.max(1, Math.min(4, Math.round(level)));
   return 4 + step;
@@ -164,10 +161,6 @@ export function farthestIndex(distances: number[]) {
     }
   });
   return index;
-}
-
-export function mealPrice(kind: "foul" | "liver") {
-  return kind === "liver" ? 10 : 6;
 }
 
 export function perkMark(perk: Perk) {

@@ -11,6 +11,10 @@ const GROUPS = [
   { title: "وهو بيركب", test: (id: string) => id.startsWith("board-") },
   { title: "مستعجل في السكة", test: (id: string) => id.startsWith("hurry-") },
   { title: "وهو بينزل", test: (id: string) => id.startsWith("drop-") },
+  { title: "السواق ضرب نيترو", test: (id: string) => id.startsWith("nitro-") },
+  { title: "فرملة جامدة", test: (id: string) => id.startsWith("brake-") },
+  { title: "خبطة", test: (id: string) => id.startsWith("hit-") },
+  { title: "سواقة هادية", test: (id: string) => id.startsWith("calm-") },
   { title: "السواق بيعمل انجراف", test: (id: string) => id.startsWith("drift-") },
   { title: "السواق بيغيّر الاتجاه بسرعة", test: (id: string) => id.startsWith("swerve-") },
 ];
@@ -66,7 +70,7 @@ export function LineDesk({ onPack }: { onPack: (pack: Record<string, string[]>) 
 
   return (
     <>
-      <div className="pointer-events-none fixed top-2 left-[5.6rem] z-30 flex max-w-[14rem] flex-col items-start gap-1">
+      <div className="line-desk pointer-events-none fixed top-2 left-[5.6rem] z-30 flex max-w-[14rem] flex-col items-start gap-1">
         <button
           type="button"
           className="pointer-events-auto rounded-full bg-[#12100e]/85 px-3 py-1 text-sm font-extrabold text-[#f2c14e]"

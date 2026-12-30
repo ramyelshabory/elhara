@@ -12,11 +12,11 @@ export function wearUse(speed: number, dt: number) {
 }
 
 export function repairCost(condition: number) {
-  return Math.max(8, Math.round((100 - clampPct(condition)) * 0.4));
+  return Math.max(4, Math.round((100 - clampPct(condition)) * 0.6));
 }
 
 export function fuelCost(fuel: number) {
-  return Math.max(6, Math.round((100 - clampPct(fuel)) * 0.25));
+  return Math.max(3, Math.round((100 - clampPct(fuel)) * 0.6));
 }
 
 export function stageReward(level: number) {

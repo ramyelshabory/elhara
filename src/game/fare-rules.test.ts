@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHIFT_FARES, SHIFT_MAX, SHIFT_START, baseFare, cargoFare, canSteal, closePassPay, dealCargo, dealOffers, farthestIndex, grantShift, isFastDrop, mealPrice, perkMark, settleFare, trafficForStage } from "./fare-rules.ts";
+import { SHIFT_SECONDS, baseFare, cargoFare, canSteal, closePassPay, dealCargo, dealOffers, farthestIndex, perkMark, settleFare, shiftClock, trafficForStage } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -17,10 +17,11 @@ test("every deal shows near, mid, and far in a shuffled order", () => {
   assert.ok(baseFare(120) < baseFare(220));
 });
 
-test("a shift is ten customers, and a meal has a price", () => {
-  assert.equal(SHIFT_FARES, 10);
-  assert.equal(mealPrice("foul"), 6);
-  assert.equal(mealPrice("liver"), 10);
+test("a shift is ten minutes and the clock counts it down", () => {
+  assert.equal(SHIFT_SECONDS, 600);
+  assert.equal(shiftClock(600), "١٠:٠٠");
+  assert.equal(shiftClock(61.2), "٠١:٠٢");
+  assert.equal(shiftClock(-3), "٠٠:٠٠");
 });
 
 test("riders pay for the promise they made", () => {
@@ -41,16 +42,6 @@ test("riders pay for the promise they made", () => {
   const honked = settleFare({ meters: 60, clock: 26, perk: "quiet" }, { ...quiet, horned: true }, 1);
   assert.equal(silent, Math.round(baseFare(60) * 1.5));
   assert.equal(honked, baseFare(60));
-});
-
-test("a fast drop adds eight seconds and the whole shift stays inside five minutes", () => {
-  assert.equal(isFastDrop(10, 26), true);
-  assert.equal(isFastDrop(20, 26), false);
-  assert.equal(grantShift(SHIFT_START, 0, true), SHIFT_START + 8);
-  assert.equal(grantShift(40, 0, false), 40);
-  assert.equal(grantShift(20, 275, true), 25);
-  assert.ok(275 + grantShift(20, 275, true) <= SHIFT_MAX);
-  assert.equal(grantShift(20, 290, true), 20);
 });
 
 test("a cargo run pays more than a passenger fare of the same length", () => {

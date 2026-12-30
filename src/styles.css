@@ -229,6 +229,33 @@
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
 }
 
+.hud.is-taxi .speedo {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+  direction: ltr;
+}
+
+.shift-clock {
+  display: none;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.6rem;
+  background: rgba(18, 16, 14, 0.78);
+  color: #f7f1e6;
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+
+.hud.is-taxi .shift-clock {
+  display: block;
+}
+
+.shift-clock.is-low {
+  background: #a62c20;
+}
+
 .speedo strong {
   display: block;
   font-size: 3.1rem;
@@ -353,14 +380,6 @@
 .phrase.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
-}
-
-.phrase.talk {
-  white-space: normal;
-  text-align: center;
-  max-width: min(18rem, calc(100% - 1.4rem));
-  line-height: 1.35;
-  border-radius: 1rem;
 }
 
 .phrase.count {
@@ -877,40 +896,214 @@
   display: none;
 }
 
-.pit-card {
+.service-sheet {
   position: absolute;
-  left: 50%;
-  bottom: 7.4rem;
-  z-index: 6;
-  display: flex;
-  gap: 0.35rem;
-  transform: translateX(-50%);
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: 0.75rem;
+  background: rgba(12, 10, 8, 0.38);
   pointer-events: auto;
 }
 
-.pit-card.is-hidden {
+.service-sheet.is-hidden,
+.stop-hint.is-hidden,
+.ride-bubble.is-hidden,
+.ride-face.is-hidden {
   display: none;
 }
 
-.pit-card button {
-  width: auto;
-  min-width: 4.6rem;
-  height: auto;
-  padding: 0.35rem 0.5rem;
-  border: 0;
-  border-radius: 0.7rem;
-  background: color-mix(in srgb, #1d4e89 88%, black);
-  color: var(--color-paper);
-  font-family: inherit;
+.service-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: min(23rem, 100%);
+  max-height: calc(100svh - 1.5rem);
+  box-sizing: border-box;
+  padding: 0.85rem;
+  border: 1px solid rgba(242, 193, 78, 0.45);
+  border-radius: 1.1rem;
+  background: rgba(24, 20, 16, 0.84);
+  color: #f7f1e6;
+  backdrop-filter: blur(10px);
 }
 
-.pit-card button b,
-.pit-card button small {
+.service-card header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.85rem;
+}
+
+.service-card header > b {
+  font-size: 1.1rem;
+}
+
+.service-card strong {
+  color: #f2c14e;
+  font-size: 1rem;
+}
+
+.service-list {
+  display: grid;
+  gap: 0.35rem;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.service-sheet button {
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.service-sheet button:focus-visible {
+  outline: 2px solid #f7f1e6;
+  outline-offset: -3px;
+}
+
+.service-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3rem;
+  padding: 0.35rem 0.7rem;
+  border: 1.5px solid transparent;
+  border-radius: 0.8rem;
+  background: rgba(255, 255, 255, 0.08);
+  text-align: start;
+}
+
+.service-list button[aria-checked="true"] {
+  border-color: #f2c14e;
+  background: rgba(242, 193, 78, 0.18);
+}
+
+.service-list button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.service-list i {
+  font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  font-size: 1.35rem;
+  font-style: normal;
+}
+
+.service-list span {
+  flex: 1;
+}
+
+.service-list span b,
+.service-list small {
   display: block;
 }
 
-.pit-card button.fill {
-  background: color-mix(in srgb, #2f6b3a 90%, black);
+.service-list em {
+  font-style: normal;
+  font-weight: 800;
+  color: #f2c14e;
+}
+
+.service-card footer {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.service-card footer button {
+  flex: 1;
+  min-height: 2.9rem;
+  border: 0;
+  border-radius: 0.8rem;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.service-card footer .pay {
+  flex: 2;
+  background: #237a3c;
+}
+
+.service-card footer .pay:disabled {
+  background: rgba(255, 255, 255, 0.1);
+  opacity: 0.7;
+}
+
+.stop-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 9.4rem;
+  z-index: 5;
+  transform: translateX(-50%);
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(18, 16, 14, 0.82);
+  color: #f2c14e;
+  font-weight: 800;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ride-bubble,
+.ride-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.ride-bubble {
+  width: max-content;
+  max-width: 14rem;
+  box-sizing: border-box;
+  padding: 0.4rem 0.8rem;
+  border-radius: 1rem;
+  background: #fffaf0;
+  color: #1b1611;
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.ride-bubble::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 0.4rem);
+  bottom: -0.38rem;
+  border: 0.4rem solid transparent;
+  border-top-color: #fffaf0;
+  border-bottom: 0;
+}
+
+.ride-face {
+  font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.taxi-bars i b {
+  transition: width 700ms ease-out;
+}
+
+.taxi-bars [data-k="food"] {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.taxi-bars small {
+  display: block;
+  margin-top: 0.2rem;
+}
+
+.taxi-bars small:empty {
+  display: none;
 }
 
 @media (max-width: 430px) {
@@ -973,16 +1166,6 @@
     width: 4.4rem;
   }
 
-  .pit-card {
-    bottom: 8.2rem;
-    max-width: 96vw;
-  }
-
-  .pit-card button {
-    min-width: 0;
-    padding: 0.28rem 0.4rem;
-  }
-
   .gears {
     bottom: 4.7rem;
     right: 0.4rem;
@@ -1033,5 +1216,17 @@
     top: 0.45rem;
     right: 12.4rem;
     max-width: 13rem;
+  }
+}
+
+/* The rider-lines button belongs to the menu, not on top of the taxi panel. */
+.is-driving .line-desk {
+  display: none;
+}
+
+/* The taxi panel is taller now, so short messages sit under it on a phone. */
+@media (max-width: 430px) {
+  .hud.is-taxi ~ .phrase {
+    top: 25%;
   }
 }
