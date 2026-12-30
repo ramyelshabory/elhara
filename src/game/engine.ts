@@ -15,6 +15,10 @@ import { collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn,
 import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type Store } from "./store";
 import { drawGarage, type GarageTab } from "./garage-panel";
 import { OIL_DUE, tukRating, PAINTS, STICKERS, bumpKeep, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
+import { loadAssets, type Assets, type PersonKind } from "./assets";
+import { Cast, newPerson, type Want } from "./cast";
+import type { CharacterAnimator, Clip } from "./character-animator";
+import { benchPlace, bindTuk, bodyPitch, type TukRig } from "./tuk-rig";
 import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
 import { bakeColors, mergeStatic } from "./merge-static";
 import { SEATS, STEP_TIME, STOP_HALF, busyStop, layStops, leavingAt, newLine, nextStop, passTime, throughDoor, type BusLine } from "./bus";
@@ -41,7 +45,8 @@ type TouchState = {
   nitro: boolean;
 };
 
-type Wheel = { pivot: THREE.Group; radius: number };
+/** `roll` is set on wheels that know their own size and which way is forward. */
+type Wheel = { pivot: THREE.Object3D; radius: number; roll?: 1 | -1 };
 
 type RiderRig = {
   root: THREE.Group;
@@ -51,6 +56,8 @@ type RiderRig = {
   legL: THREE.Object3D;
   legR: THREE.Object3D;
   baseY: number;
+  /** The animated driver, when the character files are there. */
+  live?: CharacterAnimator;
 };
 
 type Actor = {
@@ -77,6 +84,7 @@ type Actor = {
   hop: number;
   name: string;
   persona: Persona;
+  lastSpeed?: number;
 };
 
 type Person = {
@@ -521,7 +529,7 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<button type='button' class='go' data-act='start'>يلا بينا</button>" +
     "<p class='hint'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
-    "<p class='hint'>موديلات: Vinish.dev · CC BY 4.0 · الأصوات مُصنّعة: tiny-voca · Apache 2.0</p>" +
+    "<p class='hint'>موديلات: Vinish.dev · CC BY 4.0 · شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca · Apache 2.0</p>" +
     "<p class='best' data-k='best'></p>" +
     "</div>";
 
@@ -552,6 +560,13 @@ export function mountRace(host: HTMLElement) {
     "</div></div>";
 
   host.append(canvas, grade, streak, hud, phrase, touch, menu, sheet, pauseSheet);
+  const loading = document.createElement("div");
+  loading.className = "loading";
+  loading.setAttribute("role", "status");
+  loading.innerHTML = "<div class='logo'><h1><span>كريزي</span> <em>توك</em></h1></div><i><b></b></i><p>بنجهّز التوك توك والناس · <span></span></p>";
+  const loadingFill = loading.querySelector<HTMLElement>("i b")!;
+  const loadingText = loading.querySelector<HTMLElement>("p span")!;
+  host.append(loading);
   const serviceSheet = document.createElement("div");
   serviceSheet.className = "service-sheet is-hidden";
   serviceSheet.setAttribute("role", "dialog");
@@ -649,7 +664,7 @@ export function mountRace(host: HTMLElement) {
   let garageOpen = false;
   let garageTab: GarageTab = "power";
   let garageTurn = 0.6;
-  let garageRide: { root: THREE.Group; wheels: Wheel[] } | null = null;
+  let garageRide: { root: THREE.Group; wheels: Wheel[]; live?: CharacterAnimator } | null = null;
   let food = FOOD_START;
   let hungry = false;
   let fresh = 0;
@@ -843,7 +858,7 @@ export function mountRace(host: HTMLElement) {
       scarf.position.set(0, 0.68, 0.02);
       g.add(scarf);
     }
-    return { root: g, head, armL, armR, legL, legR, baseY: 0 };
+    return { root: g, head, armL, armR, legL, legR, baseY: 0 } as RiderRig;
   }
 
   function makeSignTexture(text: string, bg: string, fg: string) {
@@ -996,12 +1011,14 @@ export function mountRace(host: HTMLElement) {
     "scoot-classic": "moped.glb",
     "scoot-night": "seated-scooter.glb",
     "scoot-light": "rental-scooter.glb",
-    "tuk-balad": "tuk.glb",
-    "tuk-race": "tuk.glb",
-    "tuk-night": "tuk.glb",
-    "tuk-load": "tuk.glb",
-    "tuk-gold": "tuk.glb",
   };
+  let assets: Assets | null = null;
+  /** The pool of animated people. Empty until their files arrive, and simple figures stand in until then. */
+  let cast: Cast | null = null;
+  /** People get on and off only when the wheels have stopped, this close to them. */
+  const RIDER_REACH = 3.6;
+  const STILL = 0.5;
+  let riderHint = false;
   const modelTemplates = new Map<string, THREE.Group>();
   const gltfLoader = new GLTFLoader();
 
@@ -1238,7 +1255,94 @@ export function mountRace(host: HTMLElement) {
     return { root, visual, wheels, rider: person };
   }
 
-  function buildVehicle(kind: VehicleId, who: RiderId, kit: Variant) {
+  const tukPaints = new Map<string, THREE.Material>();
+  const lampMat = new THREE.MeshStandardMaterial({ name: "Lamp_Front", color: 0xfff4d6, roughness: 0.12, metalness: 0.1, emissive: new THREE.Color(0xffe2a0), emissiveIntensity: 0.05 });
+  disposables.push(lampMat);
+  const TUK_LONG = 2.12;
+
+  /** The tuk from public/assets. `close` is the full one with an animated driver, for the player and the menu. */
+  function buildTuk(kit: Variant, who: RiderId, close: boolean) {
+    const file = close ? assets?.tuk : (assets?.far ?? assets?.tuk);
+    if (!file) return null;
+    const model = file.clone(true);
+    const { rig, missing } = bindTuk(model);
+    if (!rig) {
+      console.error(`[assets] tuktuk_main.glb has no part named ${missing.join(", ")}, using the simple tuk instead.`);
+      if (assets) assets.tuk = assets.far = null;
+      return null;
+    }
+    const own = (name: string, make: () => THREE.Material) => {
+      const key = `${name}/${name === "Paint" ? kit.paint : kit.accent}`;
+      let material = tukPaints.get(key);
+      if (!material) {
+        material = make();
+        tukPaints.set(key, material);
+        disposables.push(material);
+      }
+      return material;
+    };
+    model.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const look = node.material as THREE.MeshStandardMaterial;
+      node.receiveShadow = true;
+      node.castShadow = !/Glass|Lamp|Amber|Plate|Bead/.test(look.name);
+      if (look.name === "Paint") {
+        node.material = own("Paint", () => new THREE.MeshPhysicalMaterial({ name: "Paint", color: kit.paint, roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08, side: look.side }));
+      } else if (look.name === "Stripe") {
+        node.material = own("Stripe", () => {
+          const stripe = look.clone();
+          stripe.color.setHex(kit.accent);
+          return stripe;
+        });
+      } else if (look.name === "Lamp_Rear") node.material = close ? tailMat : rearGlowMat;
+      else if (look.name === "Lamp_Front") node.material = lampMat;
+    });
+    const size = new THREE.Box3().setFromObject(rig.body).getSize(new THREE.Vector3());
+    const fit = TUK_LONG / Math.max(0.5, size.z);
+    const root = new THREE.Group();
+    const visual = new THREE.Group();
+    root.add(visual);
+    const turn = new THREE.Group();
+    turn.scale.set(fit * (1 + (kit.sx - 1) * 0.3), fit * (1 + (kit.sy - 1) * 0.2), fit * (1 + (kit.sz - 1) * 0.3));
+    if (rig.facesPlusZ) turn.rotation.y = Math.PI;
+    turn.add(model);
+    visual.add(turn);
+    const wheels: Wheel[] = rig.wheels.map((pivot) => ({ pivot, radius: rig.wheelRadius * fit, roll: rig.facesPlusZ ? 1 : -1 }));
+    const person = makeRider(who);
+    const file2 = close ? (assets?.people.get(who === "girl" ? "woman1" : "driver") ?? assets?.people.get("driver")) : undefined;
+    if (file2) {
+      const { actor, shirt } = newPerson(file2);
+      shirt?.color.setHex(who === "girl" ? 0xf2c14e : 0x2457a6);
+      actor.play(actor.has("sit_drive") ? "sit_drive" : "sit", 0);
+      actor.update(0);
+      rig.driverSeat.add(actor.mesh);
+      person.live = actor;
+      person.root.visible = false;
+    } else {
+      const seat = new THREE.Vector3();
+      visual.updateMatrixWorld(true);
+      visual.worldToLocal(rig.driverSeat.getWorldPosition(seat));
+      person.root.position.set(seat.x, seat.y + 0.2, seat.z + 0.17);
+      person.root.scale.setScalar(0.72);
+      person.baseY = person.root.position.y;
+      poseRider(person, "tuktuk");
+      visual.add(person.root);
+    }
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(1.05, 16), contactMat);
+    blob.rotation.x = -Math.PI / 2;
+    blob.scale.set(0.72, 1.12, 1);
+    blob.position.y = 0.03;
+    root.add(blob);
+    root.userData.rig = rig;
+    root.userData.fit = fit;
+    return { root, visual, wheels, rider: person };
+  }
+
+  function buildVehicle(kind: VehicleId, who: RiderId, kit: Variant, close = false) {
+    if (kind === "tuktuk") {
+      const real = buildTuk(kit, who, close);
+      if (real) return real;
+    }
     if (kind === "bus") return buildBus(kit, who);
     if (kind === "moto") return buildTrike(kit, who);
     const file = MODEL_FILES[kit.id];
@@ -1647,13 +1751,13 @@ export function mountRace(host: HTMLElement) {
   const sun = new THREE.DirectionalLight(0xffc27a, 2.35);
   sun.position.set(-14, 16, 10);
   sun.castShadow = quality !== "low";
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.setScalar(quality === "high" ? 2048 : 1024);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 70;
-  sun.shadow.camera.left = -26;
-  sun.shadow.camera.right = 26;
-  sun.shadow.camera.top = 26;
-  sun.shadow.camera.bottom = -26;
+  sun.shadow.camera.left = -25;
+  sun.shadow.camera.right = 25;
+  sun.shadow.camera.top = 25;
+  sun.shadow.camera.bottom = -25;
   sun.shadow.bias = -0.00035;
   scene.add(sun, sun.target);
   const fill = new THREE.DirectionalLight(0x8fb4d8, 0.4);
@@ -1934,7 +2038,9 @@ export function mountRace(host: HTMLElement) {
   const glowMat = new THREE.MeshBasicMaterial({ color: 0x35d6ff, map: glowMap, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending });
   disposables.push(glowMat);
   const headlight = new THREE.SpotLight(0xffe9c0, 0, 34, 0.46, 0.55, 0.9);
-  scene.add(headlight, headlight.target);
+  const headlight2 = headlight.clone();
+  scene.add(headlight, headlight.target, headlight2, headlight2.target);
+  const lampSpot = new THREE.Vector3();
 
   const flatSky = new THREE.Color();
   scene.background = flatSky;
@@ -1969,7 +2075,8 @@ export function mountRace(host: HTMLElement) {
     (stars.material as THREE.PointsMaterial).opacity = Math.max(0, (night - 0.4) * 1.6);
     stars.visible = night > 0.42;
     for (const light of streetLights) light.intensity = night * 8;
-    headlight.intensity = night * (playMode === "taxi" && workshop.parts.lights > 0 ? 150 : 95);
+    headlight.intensity = headlight2.intensity = night * (playMode === "taxi" && workshop.parts.lights > 0 ? 120 : 76);
+    lampMat.emissiveIntensity = 0.05 + night * 4;
     glowMat.opacity = 0.3 + night * 0.65;
   }
 
@@ -1997,9 +2104,14 @@ export function mountRace(host: HTMLElement) {
 
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
-    headlight.position.set(x + fx * 0.9, 1.05, z + fz * 0.9);
-    headlight.target.position.set(x + fx * 11, 0, z + fz * 11);
-    headlight.target.updateMatrixWorld();
+    const lit = player?.root.userData.rig as TukRig | undefined;
+    [headlight, headlight2].forEach((light, i) => {
+      const out = i ? 0.2 : -0.2;
+      if (lit) light.position.copy(lit.lamps[i]!.getWorldPosition(lampSpot));
+      else light.position.set(x + fx * 0.9 - fz * out, 1.05, z + fz * 0.9 + fx * out);
+      light.target.position.set(x + fx * 11 - fz * out * 5, 0, z + fz * 11 + fx * out * 5);
+      light.target.updateMatrixWorld();
+    });
 
     const near = <T extends { x: number; z: number }>(list: T[]) =>
       list
@@ -2708,6 +2820,7 @@ export function mountRace(host: HTMLElement) {
     lastWalk = t;
     for (let i = 0; i < persons.length; i++) {
       const p = persons[i]!;
+      const away = cast?.shown.has(`street${i}`) ? 0.0001 : 1;
       let stride = 0;
       if (p.walk) {
         const far = crowdFocus.active && Math.hypot(p.x - crowdFocus.x, p.z - crowdFocus.z) > 90;
@@ -2771,7 +2884,7 @@ export function mountRace(host: HTMLElement) {
             liftL = -1.15 - push;
             liftR = 1.15 + push;
             rig.position.set(p.x + (dx / (near || 1)) * push * 0.9, p.y + bob, p.z + (dz / (near || 1)) * push * 0.35);
-            rig.scale.set(p.scale, p.scale, p.scale);
+            rig.scale.setScalar(p.scale * away);
             rig.rotation.set(0, p.yaw, sway);
             pose.rotation.x = lean;
             bodyP.position.set(0, 0, 0);
@@ -2795,7 +2908,7 @@ export function mountRace(host: HTMLElement) {
       }
       pantsP.rotation.x = stride * 0.42;
       rig.position.set(p.x, p.y + bob, p.z);
-      rig.scale.set(p.scale, p.scale, p.scale);
+      rig.scale.setScalar(p.scale * away);
       rig.rotation.set(0, p.yaw, sway);
       pose.rotation.x = lean;
       bodyP.position.set(0, 0, 0);
@@ -2852,7 +2965,7 @@ export function mountRace(host: HTMLElement) {
   let poachCd = 0;
   let poacherHitCd = 0;
   const TRAFFIC_IDS = ["car-city", "car-taxi", "moto-work"];
-  let showcase: { root: THREE.Group; wheels: Wheel[]; kind: VehicleId; who: RiderId; variant: string } | null = null;
+  let showcase: { root: THREE.Group; wheels: Wheel[]; live?: CharacterAnimator; kind: VehicleId; who: RiderId; variant: string } | null = null;
 
   function dropShowcase() {
     if (!showcase) return;
@@ -2860,6 +2973,7 @@ export function mountRace(host: HTMLElement) {
     showcase.root.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
+      if (child instanceof THREE.SkinnedMesh) child.skeleton.dispose();
       if (!mesh.userData.keepGeometry) mesh.geometry?.dispose();
       const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const material of list) {
@@ -2879,10 +2993,10 @@ export function mountRace(host: HTMLElement) {
     const look = working ? `${kit.id}/${workshop.paint}/${workshop.sticker}/${workshop.parts.speaker}/${workshop.parts.lights}` : kit.id;
     if (!showcase || showcase.kind !== kit.family || showcase.who !== rider || showcase.variant !== look) {
       dropShowcase();
-      const built = buildVehicle(kit.family, rider, kit);
+      const built = buildVehicle(kit.family, rider, kit, true);
       if (working) dressTuk(built);
       scene.add(built.root);
-      showcase = { root: built.root, wheels: built.wheels, kind: kit.family, who: rider, variant: look };
+      showcase = { root: built.root, wheels: built.wheels, live: built.rider.live, kind: kit.family, who: rider, variant: look };
     }
     const ahead = new THREE.Vector3();
     camera.getWorldDirection(ahead);
@@ -2894,13 +3008,13 @@ export function mountRace(host: HTMLElement) {
     showcase.root.position.y = 0;
     const face = Math.atan2(ahead.x, ahead.z);
     showcase.root.rotation.set(0, face + 0.85 + Math.sin(previewT * 0.35) * 0.5, 0);
-    for (const wheel of showcase.wheels) wheel.pivot.rotation.x = previewT * 2.4;
+    for (const wheel of showcase.wheels) wheel.pivot.rotation.x = previewT * 1.2 * (wheel.roll ?? 1);
   }
 
   function spawnActor(variant: Variant, who: RiderId, x: number, z: number, cruise: number, isPlayer = false): Actor {
-    const built = buildVehicle(variant.family, who, variant);
+    const built = buildVehicle(variant.family, who, variant, isPlayer);
     for (const wheel of built.wheels) mergeStatic(wheel.pivot, [], true);
-    if (variant.family === "tuktuk" || variant.family === "moto" || variant.family === "bus") built.visual.add(addTailLights(built.root, isPlayer ? tailMat : rearGlowMat));
+    if ((variant.family === "tuktuk" && !built.root.userData.rig) || variant.family === "moto" || variant.family === "bus") built.visual.add(addTailLights(built.root, isPlayer ? tailMat : rearGlowMat));
     scene.add(built.root);
     return {
       kind: variant.family,
@@ -2933,9 +3047,20 @@ export function mountRace(host: HTMLElement) {
     actor.root.position.set(actor.x, actor.hop, actor.z);
     actor.hop = Math.max(0, actor.hop - dt * 1.6);
     actor.root.rotation.set(0, actor.yaw, 0);
-    actor.visual.rotation.z = THREE.MathUtils.damp(actor.visual.rotation.z, -steerVisual * 0.22, 5, dt);
+    const rigged = actor.root.userData.rig as TukRig | undefined;
+    // On the real tuk only the body leans, so the wheels stay on the road.
+    actor.visual.rotation.z = THREE.MathUtils.damp(actor.visual.rotation.z, rigged ? 0 : -steerVisual * 0.22, 5, dt);
     actor.spin -= (actor.speed / 0.36) * dt;
-    for (const w of actor.wheels) w.pivot.rotation.x = actor.spin;
+    for (const w of actor.wheels) w.pivot.rotation.x = w.roll ? -actor.spin * (0.36 / w.radius) * w.roll : actor.spin;
+    if (rigged) {
+      const side = rigged.facesPlusZ ? 1 : -1;
+      const pace = Math.min(1, Math.abs(actor.speed) / 6);
+      for (const part of rigged.steer) part.rotation.y = THREE.MathUtils.damp(part.rotation.y, steerVisual * 0.5, 9, dt);
+      const accel = clamp((actor.speed - (actor.lastSpeed ?? actor.speed)) / Math.max(dt, 0.001), -22, 22);
+      actor.lastSpeed = actor.speed;
+      rigged.body.rotation.x = THREE.MathUtils.damp(rigged.body.rotation.x, bodyPitch(accel) * side, 6, dt);
+      rigged.body.rotation.z = THREE.MathUtils.damp(rigged.body.rotation.z, steerVisual * 0.09 * pace * side, 5, dt);
+    }
     const ride = actor.rider;
     const moving = Math.min(1, Math.abs(actor.speed) / 4);
     const pedal = actor.spin;
@@ -3087,6 +3212,16 @@ export function mountRace(host: HTMLElement) {
     }
   }
 
+  /** A hard brake or a bump: everyone grabs on once, then sits back. */
+  function startle(crash = false) {
+    const rider = skin?.actor;
+    if (rider?.playing === "sit") rider.play("react", 0.25, true, () => rider.play("sit"));
+    // The driver keeps the handlebar unless it was a real crash.
+    const driver = player?.rider.live;
+    if (crash && driver?.playing === "sit_drive") driver.play("react", 0.25, true, () => driver.play("sit_drive"));
+    castJolt = 0.9;
+  }
+
   /** Mood always reacts. Words wait for the last comment to settle. */
   function feelRide(event: RideEvent) {
     const onLine = taxiStep === "line" && line && line.riders.length > 0 ? line : null;
@@ -3094,6 +3229,7 @@ export function mountRace(host: HTMLElement) {
     const type = onLine || !active ? "normal" : riderType(active.name, active.perk);
     const voice = onLine ? (onLine.riders[Math.floor(Math.random() * onLine.riders.length)]!.woman ? "woman" : "man") : (passenger?.voice ?? "man");
     const jolt = event === "brake" || event === "hit" || event === "bump";
+    if (jolt || event === "turn") startle(event === "hit");
     const after = shiftMood(mood, type, event);
     mood += (after - mood) * (jolt ? joltShare(workshop.parts) : 1);
     if (event === "slow" || event === "wait" || event === "bump" || commentCd > 0) return;
@@ -3410,6 +3546,7 @@ export function mountRace(host: HTMLElement) {
     root.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
+      if (child instanceof THREE.SkinnedMesh) child.skeleton.dispose();
       if (!mesh.userData.keepGeometry) mesh.geometry?.dispose();
       const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const material of list) {
@@ -3423,6 +3560,7 @@ export function mountRace(host: HTMLElement) {
   function clearActors() {
     crowdIn.group.removeFromParent();
     parkPassenger();
+    if (player) cast?.leave(player.root);
     if (player) releaseRoot(player.root);
     for (const rival of rivals) releaseRoot(rival.root);
     rivals.length = 0;
@@ -3549,6 +3687,46 @@ export function mountRace(host: HTMLElement) {
   scene.add(customer);
   type PassengerRide = { phase: "board" | "sit" | "exit"; t: number; voice: RiderVoice; nag: number; nagN: number };
   let passenger: PassengerRide | null = null;
+  /** The animated person playing the rider on board, one for each kind, made when first needed. */
+  const skins = new Map<PersonKind, ReturnType<typeof newPerson>>();
+  let skin: ReturnType<typeof newPerson> | null = null;
+  const seatSpotNow = new THREE.Vector3();
+
+  function kindFor(name: string, woman: boolean): PersonKind {
+    if (woman) return "woman1";
+    return /الحاج|عبده|كريم/.test(name) ? "man2" : "man1";
+  }
+
+  function rigNow() {
+    return player?.root.userData.rig as TukRig | undefined;
+  }
+
+  /** Takes the animated rider off whatever carries them, back under the walking group. */
+  function standUp() {
+    if (!skin) return;
+    if (skin.actor.mesh.parent !== customer) customer.add(skin.actor.mesh);
+    skin.actor.mesh.position.set(0, 0, 0);
+    skin.actor.mesh.rotation.set(0, 0, 0);
+    skin.actor.mesh.scale.setScalar(0.94);
+  }
+
+  /** Puts them in the seat: on the bench point of the tuk, or in the car's back seat. */
+  function sitDown() {
+    if (!skin) return;
+    const { mesh } = skin.actor;
+    const rig = rigNow();
+    if (rig) {
+      rig.seat.add(mesh);
+      mesh.position.set(benchPlace(0, 1 + (company?.extra ?? 0)), 0, 0);
+      mesh.rotation.set(0, 0, 0);
+      mesh.scale.setScalar(1);
+    } else {
+      customer.add(mesh);
+      mesh.position.set(0, -0.12, -0.2);
+      mesh.rotation.set(0, Math.PI, 0);
+      mesh.scale.setScalar(0.94);
+    }
+  }
   let rideSpeed = 0;
   let steerNow = 0;
   let hitRest = 0;
@@ -3561,6 +3739,11 @@ export function mountRace(host: HTMLElement) {
 
   function parkPassenger() {
     company = null;
+    if (skin) {
+      standUp();
+      skin.actor.mesh.visible = false;
+      skin = null;
+    }
     if (customer.parent && customer.parent !== scene) scene.attach(customer);
     customer.visible = false;
     customer.scale.setScalar(1);
@@ -3570,7 +3753,10 @@ export function mountRace(host: HTMLElement) {
   function seatLocal(out: THREE.Vector3) {
     const kind = player?.kind;
     if (passenger?.voice === "crate") out.set(0, kind === "moto" ? BED_TOP - 0.1 : 0.78, kind === "moto" ? BED_MIDDLE : 0.55);
-    else if (kind === "car") out.set(0.42, 0.72, 0.22);
+    else if (rigNow() && player) {
+      player.visual.updateWorldMatrix(true, true);
+      player.visual.worldToLocal(rigNow()!.seat.getWorldPosition(out));
+    } else if (kind === "car") out.set(0.42, 0.72, 0.22);
     else if (kind === "bicycle" || kind === "scooter") out.set(0.22, 0.78, 0.36);
     else out.set(0.46, 1.05, 0.42);
     return out;
@@ -3586,6 +3772,22 @@ export function mountRace(host: HTMLElement) {
     customerHair.visible = person;
     customerSkirt.visible = woman;
     customerCrate.visible = !person;
+    if (skin) {
+      standUp();
+      skin.actor.mesh.visible = false;
+      skin = null;
+    }
+    const kind = kindFor(offer.name, woman);
+    const file = person ? (assets?.people.get(kind) ?? null) : null;
+    if (file) {
+      skin = skins.get(kind) ?? newPerson(file);
+      skins.set(kind, skin);
+      skin.shirt?.color.setHex(offer.color);
+      skin.actor.mesh.visible = true;
+      standUp();
+      skin.actor.play("wave", 0);
+      for (const part of [customerBody, customerHead, customerArm, customerHair, customerSkirt]) part.visible = false;
+    }
     if (person) {
       customerBody.material.color.setHex(offer.color);
       customerHair.scale.set(1, woman ? 0.9 : 0.42, woman ? 1.05 : 0.8);
@@ -3604,10 +3806,34 @@ export function mountRace(host: HTMLElement) {
       const u = Math.min(1, passenger.t);
       seatLocal(passengerDoor);
       player.visual.localToWorld(passengerDoor);
-      customer.position.lerpVectors(passengerFrom, passengerDoor, u);
-      customer.position.y += Math.sin(u * Math.PI) * 0.55;
-      customer.rotation.set(0, player.yaw + Math.sin(u * 8) * 0.25, 0);
-      customer.scale.setScalar(1.08 + (0.8 - 1.08) * u);
+      if (skin) {
+        // On foot to the open side, then one step up onto the seat while the walk fades into sitting.
+        const rig = rigNow();
+        const near = Math.sign((passengerFrom.x - player.x) * Math.cos(player.yaw) - (passengerFrom.z - player.z) * Math.sin(player.yaw)) || 1;
+        const door = seatSpotNow.set(player.x + Math.cos(player.yaw) * near * 0.95, 0, player.z - Math.sin(player.yaw) * near * 0.95);
+        const walk = 0.62;
+        if (u < walk) {
+          customer.position.lerpVectors(passengerFrom, door, u / walk);
+          customer.rotation.set(0, Math.atan2(door.x - passengerFrom.x, door.z - passengerFrom.z), 0);
+          skin.actor.play("walk");
+          skin.actor.pace(1.3);
+        } else {
+          const step = (u - walk) / (1 - walk);
+          const ease = step * step * (3 - 2 * step);
+          customer.position.lerpVectors(door, passengerDoor, ease);
+          const inward = Math.atan2(player.x - door.x, player.z - door.z);
+          const ahead = player.yaw + Math.PI;
+          customer.rotation.set(0, inward + Math.atan2(Math.sin(ahead - inward), Math.cos(ahead - inward)) * ease, 0);
+          skin.actor.play("sit", 0.35);
+        }
+        customer.scale.setScalar(1.08 + ((rig ? 0.75 : 0.8) - 1.08) * u);
+        if (u < 1) return;
+      } else {
+        customer.position.lerpVectors(passengerFrom, passengerDoor, u);
+        customer.position.y += Math.sin(u * Math.PI) * 0.55;
+        customer.rotation.set(0, player.yaw + Math.sin(u * 8) * 0.25, 0);
+        customer.scale.setScalar(1.08 + (0.8 - 1.08) * u);
+      }
       customerArm.rotation.z = Math.sin(raceTime * 14) * 0.95;
       customerArm.rotation.x = -0.4;
       if (u < 1) return;
@@ -3615,6 +3841,7 @@ export function mountRace(host: HTMLElement) {
       customer.position.copy(seatLocal(passengerDoor));
       customer.rotation.set(0, 0, 0);
       customer.scale.setScalar(0.8);
+      sitDown();
       passenger.phase = "sit";
       passenger.t = 0;
       return;
@@ -3645,7 +3872,11 @@ export function mountRace(host: HTMLElement) {
     const side = curb.side >= 0 ? 2.35 : -2.35;
     passengerDoor.set(curb.x + curb.rx * side, 0, curb.z + curb.rz * side);
     customer.position.lerpVectors(passengerFrom, passengerDoor, u);
-    customer.position.y += Math.sin(u * Math.PI) * 0.28;
+    if (skin) {
+      standUp();
+      skin.actor.play("walk", 0.35);
+      skin.actor.pace(1.4);
+    } else customer.position.y += Math.sin(u * Math.PI) * 0.28;
     customer.rotation.set(0, Math.atan2(passengerDoor.x - passengerFrom.x, passengerDoor.z - passengerFrom.z), 0);
     customer.scale.setScalar(0.8 + 0.28 * u);
     customerArm.rotation.z = passenger.voice === "woman" ? Math.sin(u * 10) * 0.4 : Math.sin(raceTime * 16) * 0.8;
@@ -3692,6 +3923,7 @@ export function mountRace(host: HTMLElement) {
   const gasAim = new THREE.Vector3();
 
   function hideTaxi() {
+    riderHint = false;
     taxiArrow.visible = false;
     hungerSign.visible = false;
     pickPad.visible = false;
@@ -4143,9 +4375,10 @@ export function mountRace(host: HTMLElement) {
     bayPaint?.update(ready?.id ?? "", raceTime);
     stopHeld = holdStop(stopHeld, !!ready, player.speed, dt);
     const atStop = !ready && !!line && stopHere() >= 0 && busyStop(line, stopHere());
-    const hint = atStop ? "فرمل تماماً عند المحطة" : "فرمل تماماً للخدمة";
+    const atRider = !ready && !atStop && riderHint;
+    const hint = atStop ? "فرمل تماماً عند المحطة" : atRider ? (taxiStep === "drop" ? "اقف تماماً عشان ينزل" : "اقف تماماً عشان يركب") : "فرمل تماماً للخدمة";
     if (stopHint.textContent !== hint) stopHint.textContent = hint;
-    stopHint.classList.toggle("is-hidden", (!ready && !atStop) || Math.abs(player.speed) * 3.6 < STOP_KMH);
+    stopHint.classList.toggle("is-hidden", (!ready && !atStop && !atRider) || Math.abs(player.speed) * 3.6 < STOP_KMH);
     if (ready && stopHeld >= STOP_HOLD) openService(ready);
   }
 
@@ -4275,7 +4508,12 @@ export function mountRace(host: HTMLElement) {
         disposables.push(material);
       }
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.155), material);
-      plate.position.set(0, size.min.y + tall * 0.27, size.max.z + 0.012);
+      const fit = built.root.userData.fit as number | undefined;
+      // On the real tuk the words go on the canopy above the back window.
+      if (fit) {
+        plate.position.set(0, 1.625 * fit, 1.222 * fit);
+        plate.scale.set(1.25, 0.72, 1);
+      } else plate.position.set(0, size.min.y + tall * 0.27, size.max.z + 0.012);
       extras.add(plate);
     }
     if (workshop.parts.speaker > 0) {
@@ -4349,13 +4587,13 @@ export function mountRace(host: HTMLElement) {
   function parkGarageRide() {
     dropGarageRide();
     const kit = taxiKitFor("tuk");
-    const built = buildVehicle(kit.family, rider, kit);
+    const built = buildVehicle(kit.family, rider, kit, true);
     dressTuk(built);
     const spot = sampleAt(phase === "done" && player ? player.along : 12);
     built.root.position.set(spot.x, 0, spot.z);
     built.root.rotation.y = spot.yaw;
     scene.add(built.root);
-    garageRide = { root: built.root, wheels: built.wheels };
+    garageRide = { root: built.root, wheels: built.wheels, live: built.rider.live };
   }
 
   function openGarage() {
@@ -4462,7 +4700,7 @@ export function mountRace(host: HTMLElement) {
     if (upright) camera.setViewOffset(viewW, viewH, 0, viewH * 0.29, viewW, viewH);
     else camera.setViewOffset(viewW, viewH, viewW * 0.22, 0, viewW, viewH);
     updateSky(dt, spot.x, spot.z, garageRide.root.rotation.y, true);
-    headlight.intensity = 0;
+    headlight.intensity = headlight2.intensity = 0;
     layoutPeople();
   }
 
@@ -4553,6 +4791,7 @@ export function mountRace(host: HTMLElement) {
     next.baseX = old.baseX;
     if (boostFlame) next.root.add(boostFlame);
     crowdIn.group.removeFromParent();
+    cast?.leave(old.root);
     releaseRoot(old.root);
     player = next;
   }
@@ -4864,12 +5103,13 @@ export function mountRace(host: HTMLElement) {
   const seatDots = busSeats.querySelector("i")!;
   seatDots.innerHTML = "<u></u>".repeat(SEATS);
   type LineStop = { id: string; s: number; x: number; z: number; rx: number; rz: number; tx: number; tz: number; yaw: number; color: number };
-  type Walker = { id: number; from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; color: number; yaw: number };
+  type Walker = { no: number; woman: boolean; id: number; from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; color: number; yaw: number };
   let line: BusLine | null = null;
   let lineStops: LineStop[] = [];
   let lineRoot: THREE.Group | null = null;
   let linePaint: ReturnType<typeof buildBayPaint> | null = null;
   let walkers: Walker[] = [];
+  let walkerNo = 1;
   let doorOpen = 0;
   let doorWait = 0;
   let stopTime = 0;
@@ -5041,10 +5281,10 @@ export function mountRace(host: HTMLElement) {
       farePop = 2.4;
       tone(880, 0.08, "square", 0.045);
       tone(1174, 0.14, "triangle", 0.04);
-      walkers.push({ id: -1, from: doorSpot.clone(), to: curb, t: 0, time: 1.5, color, yaw: stop.yaw - Math.PI / 2 });
+      walkers.push({ no: walkerNo++, woman: move.person.woman, id: -1, from: doorSpot.clone(), to: curb, t: 0, time: 1.5, color, yaw: stop.yaw - Math.PI / 2 });
     } else {
       const from = waitSpot(stop, line.stops[at]!.waiting.length);
-      walkers.push({ id: move.person.id, from, to: doorSpot.clone(), t: 0, time: 0.75, color, yaw: stop.yaw + Math.PI / 2 });
+      walkers.push({ no: walkerNo++, woman: move.person.woman, id: move.person.id, from, to: doorSpot.clone(), t: 0, time: 0.75, color, yaw: stop.yaw + Math.PI / 2 });
       // New faces take the edge off a rough ride.
       mood += (MOOD_START - mood) * 0.1;
       tone(520, 0.05, "sine", 0.03);
@@ -5087,6 +5327,7 @@ export function mountRace(host: HTMLElement) {
       const gap = Math.hypot(spot.x - me.x, spot.z - me.z);
       if (gap > 75) return;
       stop.waiting.forEach((person, place) => {
+        if (cast?.shown.has(`bus${person.id}`)) return;
         const where = waitSpot(spot, place);
         const hail = gap < 32 && place === 0 ? Math.abs(Math.sin(raceTime * 8 + i)) * 0.16 : 0;
         people.push({ x: where.x, y: hail, z: where.z, yaw: spot.yaw + Math.PI / 2, tiltX: 0, tiltZ: Math.sin(raceTime * 2.2 + person.id) * 0.05, color: line!.stops[person.to]!.color });
@@ -5097,6 +5338,7 @@ export function mountRace(host: HTMLElement) {
       walker.t += dt / walker.time;
       if (walker.t >= 1) return false;
       if (walker.id > 0) boarding.add(walker.id);
+      if (cast?.shown.has(`go${walker.no}`)) return true;
       const pos = walker.from.clone().lerp(walker.to, walker.t);
       people.push({ x: pos.x, y: Math.max(0, pos.y) + Math.abs(Math.sin(walker.t * 12)) * 0.05, z: pos.z, yaw: walker.yaw, tiltX: 0, tiltZ: Math.sin(walker.t * 12) * 0.07, color: walker.color });
       return true;
@@ -5106,7 +5348,7 @@ export function mountRace(host: HTMLElement) {
     const lean = clamp(-steerNow * Math.abs(me.speed) * 0.02, -0.2, 0.2);
     crowdIn.draw(
       line.riders
-        .filter((person) => !boarding.has(person.id))
+        .filter((person) => !boarding.has(person.id) && !cast?.shown.has(`bus${person.id}`))
         .map((person) => {
           const [x, y, z] = seatSpot(person.seat ?? 0);
           return { x, y: y - 0.02 + Math.sin(raceTime * 9 + person.id) * 0.008 * Math.min(1, Math.abs(me.speed) / 5), z, yaw: 0, tiltX: 0, tiltZ: lean, color: line!.stops[person.to]!.color };
@@ -5153,6 +5395,7 @@ export function mountRace(host: HTMLElement) {
         const stand = stands[i];
         const extra = offer.haul ? 0 : (offer.party ?? 1) - 1;
         if (!extra || !stand?.group.visible) return;
+        if (cast?.shown.has(`stand${i}+1`)) return;
         const { x, y, z } = stand.group.position;
         const yaw = stand.group.rotation.y;
         for (let k = 0; k < extra; k++) {
@@ -5162,6 +5405,7 @@ export function mountRace(host: HTMLElement) {
       });
     } else if (company && company.extra > 0 && passenger) {
       for (let k = 0; k < company.extra; k++) {
+        if (cast?.shown.has(`with${k}`)) continue;
         if (passenger.phase === "sit") {
           const at = me.kind === "car" ? [k ? 0 : -0.42, 0.5, k ? 0.6 : 0.22] : [k ? 0 : -0.44, 0.72, k ? 0.55 : 0.44];
           inside.push({ x: at[0]!, y: at[1]!, z: at[2]!, yaw: 0, tiltX: customer.rotation.x * 0.8, tiltZ: customer.rotation.z * 0.8, color: company.color });
@@ -5177,6 +5421,118 @@ export function mountRace(host: HTMLElement) {
     crowdIn.group.visible = inside.length > 0;
     crowdOut.draw(out);
     crowdIn.draw(inside);
+  }
+
+  /** Seconds left of the last jolt. Everyone seated reacts while it runs. */
+  let castJolt = 0;
+  const roomFor = () => (quality === "low" ? 8 : quality === "medium" ? 12 : 14);
+  let castRoom = roomFor();
+  let slowFor = 0;
+
+  /** Gathers everyone near the player and gives the closest ones a real body. Runs once for each drawn frame. */
+  function animatePeople(dt: number) {
+    showcase?.live?.update(dt);
+    garageRide?.live?.update(dt);
+    player?.rider.live?.update(dt);
+    if (phase === "paused") return;
+    skin?.actor.update(dt);
+    castJolt = Math.max(0, castJolt - dt);
+    if (!cast) return;
+    // A phone that struggles gets fewer full people, never fewer than eight.
+    if (phase === "race" && castRoom > 8) {
+      slowFor = fps < 45 ? slowFor + dt : Math.max(0, slowFor - dt);
+      if (slowFor > 3) {
+        castRoom -= 2;
+        slowFor = 0;
+      }
+    }
+    const me = player;
+    const eye = me ?? camera.position;
+    const far = (x: number, z: number) => Math.hypot(x - eye.x, z - eye.z);
+    const wants: Want[] = [];
+    const kindOf = (id: number): PersonKind => (id % 3 === 0 ? "man1" : id % 3 === 1 ? "woman1" : "man2");
+    const facing = (x: number, z: number) => Math.atan2(eye.x - x, eye.z - z);
+
+    if (me && playMode === "taxi" && taxiStep === "choose") {
+      lives.forEach((offer, i) => {
+        const stand = stands[i];
+        if (!stand?.group.visible || offer.haul) return;
+        const { x, z } = stand.group.position;
+        const gap = far(x, z);
+        if (gap > 48) return;
+        const woman = riderVoice(offer.name) === "woman";
+        const yaw = facing(x, z);
+        wants.push({ key: `stand${i}`, kind: kindFor(offer.name, woman), x, y: 0, z, yaw, clip: gap < 34 ? "wave" : "idle", color: offer.color, size: 1, rank: gap - 12 });
+        for (let k = 1; k < (offer.party ?? 1); k++) {
+          const side = k === 1 ? 0.62 : -0.62;
+          wants.push({ key: `stand${i}+${k}`, kind: kindOf(i + k), x: x + Math.cos(yaw) * side, y: 0, z: z - Math.sin(yaw) * side, yaw, clip: "idle", color: offer.color, size: 0.95, rank: gap - 8 + k * 0.1 });
+        }
+      });
+    }
+    const seated = (): Clip => (castJolt > 0 ? "react" : "sit");
+    if (me && company?.extra && passenger) {
+      const rig = rigNow();
+      for (let k = 0; k < company.extra; k++) {
+        const base = { key: `with${k}`, kind: kindOf(offerSeed + k), color: company.color, rank: -50 };
+        if (passenger.phase === "sit" || (passenger.phase === "board" && passenger.t > 0.8)) {
+          if (rig) wants.push({ ...base, seat: rig.seat, x: benchPlace(k + 1, company.extra + 1), y: 0, z: 0, yaw: 0, clip: seated(), size: 0.95 });
+          else wants.push({ ...base, seat: me.visual, x: k ? 0 : -0.42, y: 0.62, z: 0.02, yaw: Math.PI, clip: seated(), size: 0.75 });
+        } else {
+          const back = (k + 1) * 0.6;
+          const yaw = customer.rotation.y;
+          wants.push({ ...base, x: customer.position.x - Math.sin(yaw) * back, y: 0, z: customer.position.z - Math.cos(yaw) * back, yaw, clip: "walk", size: 0.95, pace: 1.3 });
+        }
+      }
+    }
+    if (me && line && taxiStep === "line") {
+      const current = line;
+      const onFoot = new Set(walkers.map((walker) => walker.id));
+      for (const person of current.riders) {
+        if (onFoot.has(person.id)) continue;
+        const [x, y, z] = seatSpot(person.seat ?? 0);
+        wants.push({ key: `bus${person.id}`, kind: person.woman ? "woman1" : kindOf(person.id * 3 + (person.id % 2 ? 2 : 0)), seat: me.visual, x, y: y - 0.3, z: z - 0.17, yaw: Math.PI, clip: seated(), color: current.stops[person.to]!.color, size: 0.84, rank: -20 - z });
+      }
+      for (const walker of walkers) {
+        const t = Math.min(1, walker.t);
+        const x = walker.from.x + (walker.to.x - walker.from.x) * t;
+        const z = walker.from.z + (walker.to.z - walker.from.z) * t;
+        wants.push({ key: `go${walker.no}`, kind: walker.woman ? "woman1" : "man1", x, y: Math.max(0, walker.from.y + (walker.to.y - walker.from.y) * t), z, yaw: Math.atan2(walker.to.x - walker.from.x, walker.to.z - walker.from.z), clip: "walk", color: walker.color, size: 0.98, rank: -40, pace: 1.3 });
+      }
+      current.stops.forEach((stop, i) => {
+        const spot = lineStops[i]!;
+        const gap = far(spot.x, spot.z);
+        if (gap > 42) return;
+        stop.waiting.forEach((person, place) => {
+          const at = waitSpot(spot, place);
+          wants.push({ key: `bus${person.id}`, kind: person.woman ? "woman1" : kindOf(person.id * 3 + (person.id % 2 ? 2 : 0)), x: at.x, y: 0, z: at.z, yaw: facing(at.x, at.z), clip: place === 0 && gap > 5 ? "wave" : "idle", color: current.stops[person.to]!.color, size: 1, rank: gap - 25 + place * 0.1 });
+        });
+      });
+    }
+    const colors = [0x3d7a4a, 0x8c5a3c, 0x2f5d8a, 0xb7a27e, 0x7c4f9b, 0xa33a3a];
+    persons.forEach((person, i) => {
+      if (person.spot === "balcony") return;
+      const gap = far(person.x, person.z);
+      if (gap > 40) return;
+      wants.push({
+        key: `street${i}`,
+        kind: kindOf(i),
+        x: person.x,
+        y: 0.06,
+        z: person.z,
+        yaw: person.walk ? person.yaw : person.yaw + Math.PI,
+        clip: person.walk ? "walk" : cheer > 0 ? "wave" : "idle",
+        color: colors[i % colors.length]!,
+        size: 0.94 + (i % 5) * 0.025,
+        rank: gap,
+        pace: person.walk ? Math.abs(person.walk.speed) / 1.15 : 1,
+      });
+    });
+    cast.update(wants, castRoom, dt);
+    stands.forEach((stand, i) => {
+      if (!stand.group.visible || !lives[i] || lives[i]!.haul) return;
+      const real = cast!.shown.has(`stand${i}`);
+      stand.body.visible = stand.head.visible = stand.arm.visible = !real;
+    });
   }
 
   function updateTaxi(dt: number) {
@@ -5276,7 +5632,7 @@ export function mountRace(host: HTMLElement) {
       updateLine(dt);
       return;
     }
-    const slow = Math.abs(player.speed) < 6;
+    riderHint = false;
     if (taxiStep === "choose") {
       const me = player;
       stands.forEach((stand) => {
@@ -5332,7 +5688,8 @@ export function mountRace(host: HTMLElement) {
       } else if (nearestOffer && nearestAt) pointArrow(nearestAt, nearestOffer.color);
       updatePoacher(dt);
       if (taxiStep !== "choose") return;
-      if (nearestOffer && nearestGap < 2.8 && Math.abs(me.speed) < 7) board(nearestOffer);
+      riderHint = !!nearestOffer && nearestGap < RIDER_REACH + 3;
+      if (nearestOffer && nearestGap < RIDER_REACH && Math.abs(me.speed) < STILL) board(nearestOffer);
       return;
     }
     if ((taxiStep === "shop" || taxiStep === "gas") && loopGap(player.along, serviceS, COURSE.length) < -14) showService(taxiStep);
@@ -5349,7 +5706,8 @@ export function mountRace(host: HTMLElement) {
       if (cart && Math.hypot(player.x - cart.x, player.z - cart.z) < 30) pointArrow(gasAim.set(cart.x, 0, cart.z), 0x9c2f2a);
     }
     const gap = Math.hypot(player.x - target.x, player.z - target.z);
-    if (taxiStep === "drop" && active && gap < 3.1 && slow && passenger?.phase !== "board") {
+    riderHint = taxiStep === "drop" && !!active && gap < RIDER_REACH + 3;
+    if (taxiStep === "drop" && active && gap < RIDER_REACH && Math.abs(player.speed) < STILL && passenger?.phase !== "board") {
       payAndLeave(false);
     }
   }
@@ -5632,7 +5990,7 @@ export function mountRace(host: HTMLElement) {
       streak.style.opacity = "0";
       parkShowcase();
       updateSky(dt, point.x, point.z, point.yaw, true);
-      headlight.intensity = 0;
+      headlight.intensity = headlight2.intensity = 0;
       layoutPeople();
       return;
     }
@@ -5771,7 +6129,7 @@ export function mountRace(host: HTMLElement) {
     // On a bay the brake stops the vehicle and holds it, instead of rolling into reverse.
     if (playMode === "taxi" && brake > 0 && player.speed < 0) {
       const bay = bayHere();
-      if ((bay && bay.id !== usedBay) || stopHere() >= 0) player.speed = 0;
+      if ((bay && bay.id !== usedBay) || stopHere() >= 0 || riderHint) player.speed = 0;
     }
     if (carBox && gearbox === "manual" && player.speed > 0) {
       player.speed = Math.min(player.speed, gearCap(gear, stats.max));
@@ -6123,6 +6481,28 @@ export function mountRace(host: HTMLElement) {
     layoutPeople();
   }
 
+  const assetPrefix = typeof window === "undefined" ? "" : (previewPathPrefix(window.location.hostname, window.location.pathname) ?? "");
+  void loadAssets(assetPrefix, (share) => {
+    loadingFill.style.width = `${Math.round(share * 100)}%`;
+    loadingText.textContent = `${arabic(Math.round(share * 100))}٪`;
+  }).then((ready) => {
+    if (!running) return;
+    assets = ready;
+    if (ready.people.size) cast = new Cast(scene, ready.people);
+    if (ready.sky) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const reflections = pmrem.fromEquirectangular(ready.sky).texture;
+      pmrem.dispose();
+      ready.sky.dispose();
+      const old = envMaps.day;
+      envMaps.day = reflections;
+      disposables.push(reflections);
+      if (scene.environment === old) scene.environment = reflections;
+    }
+    dropShowcase();
+    loading.classList.add("is-hidden");
+  });
+
   for (const file of new Set(Object.values(MODEL_FILES))) {
     const url = modelUrl(file);
     void fetch(url)
@@ -6167,6 +6547,7 @@ export function mountRace(host: HTMLElement) {
       acc -= STEP;
       steps++;
     }
+    animatePeople(delta);
     renderer.render(scene, camera);
     if (showPerf) {
       const info = renderer.info.render;
@@ -6390,6 +6771,7 @@ export function mountRace(host: HTMLElement) {
       const next = button.dataset.gfx;
       if (next !== "low" && next !== "medium" && next !== "high") return;
       quality = next;
+      castRoom = roomFor();
       menu.querySelectorAll("[data-gfx]").forEach((el) => el.classList.remove("selected"));
       button.classList.add("selected");
       const ratio = quality === "low" ? 1 : quality === "medium" ? 1.25 : 1.5;
@@ -6582,6 +6964,7 @@ export function mountRace(host: HTMLElement) {
     dispose() {
       running = false;
       renderer.setAnimationLoop(null);
+      cast?.dispose();
       ro.disconnect();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);

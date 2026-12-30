@@ -1748,3 +1748,42 @@
     right: 0.75rem;
   }
 }
+
+.loading {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1.1rem;
+  padding: 1.5rem;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.loading i {
+  width: min(18rem, 76vw);
+  height: 0.8rem;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--color-ink) 14%, transparent);
+  overflow: hidden;
+}
+
+.loading i b {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-clay);
+  transition: width 200ms ease-out;
+}
+
+.loading > p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.loading.is-hidden {
+  display: none;
+}

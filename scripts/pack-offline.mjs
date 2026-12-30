@@ -34,6 +34,13 @@ for (const name of readdirSync(modelsDir)) {
   models[name] = readFileSync(join(modelsDir, name)).toString("base64");
 }
 
+// The tuk, the people, the reflections and the decoder that opens them.
+for (const dir of [join(root, "public", "assets"), join(root, "public", "draco")]) {
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) models[entry.name] = readFileSync(join(entry.parentPath, entry.name)).toString("base64");
+  }
+}
+
 const voicesDir = join(root, "public", "voices");
 for (const name of readdirSync(voicesDir)) {
   if (name.endsWith(".mp3")) models[name] = readFileSync(join(voicesDir, name)).toString("base64");
