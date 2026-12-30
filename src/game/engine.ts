@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { previewPathPrefix } from "../lib/preview-path-prefix";
 import { bestStorageKey, nitroTop, personaAt, racePlace, chaseBoost, rivalCruise, type Persona } from "./race-rules";
 import { crossedStage, stageFor, TUK_LADDER } from "./garage";
@@ -15,10 +15,10 @@ import { collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn,
 import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type Store } from "./store";
 import { drawGarage, type GarageTab } from "./garage-panel";
 import { OIL_DUE, tukRating, PAINTS, STICKERS, bumpKeep, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
-import { loadAssets, type Assets, type PersonKind } from "./assets";
+import { loadAssets, type Assets, type PersonKind, type RideFile } from "./assets";
 import { Cast, newPerson, type Want } from "./cast";
 import type { CharacterAnimator, Clip } from "./character-animator";
-import { benchPlace, bindTuk, bodyPitch, type TukRig } from "./tuk-rig";
+import { PARTS, benchPlace, bindTuk, bodyPitch, type TukRig } from "./tuk-rig";
 import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
 import { bakeColors, mergeStatic } from "./merge-static";
 import { SEATS, STEP_TIME, STOP_HALF, busyStop, layStops, leavingAt, newLine, nextStop, passTime, throughDoor, type BusLine } from "./bus";
@@ -58,6 +58,7 @@ type RiderRig = {
   baseY: number;
   /** The animated driver, when the character files are there. */
   live?: CharacterAnimator;
+  pose?: Clip;
 };
 
 type Actor = {
@@ -529,7 +530,7 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<button type='button' class='go' data-act='start'>يلا بينا</button>" +
     "<p class='hint'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
-    "<p class='hint'>موديلات: Vinish.dev · CC BY 4.0 · شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca · Apache 2.0</p>" +
+    "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca · Apache 2.0</p>" +
     "<p class='best' data-k='best'></p>" +
     "</div>";
 
@@ -995,23 +996,7 @@ export function mountRace(host: HTMLElement) {
     wheels.push({ pivot, radius: r });
   }
 
-  const MODEL_FILES: Record<string, string> = {
-    "car-city": "sedan.glb",
-    "car-race": "race.glb",
-    "car-muscle": "sports.glb",
-    "car-taxi": "taxi.glb",
-    "car-super": "hatch.glb",
-    "bike-hara": "city-bike.glb",
-    "bike-road": "road-bike.glb",
-    "bike-hill": "mountain-bike.glb",
-    "bike-race": "bmx-bike.glb",
-    "bike-drop": "cruiser-bike.glb",
-    "scoot-pink": "scooter.glb",
-    "scoot-sport": "offroad-scooter.glb",
-    "scoot-classic": "moped.glb",
-    "scoot-night": "seated-scooter.glb",
-    "scoot-light": "rental-scooter.glb",
-  };
+  const assetPrefix = typeof window === "undefined" ? "" : (previewPathPrefix(window.location.hostname, window.location.pathname) ?? "");
   let assets: Assets | null = null;
   /** The pool of animated people. Empty until their files arrive, and simple figures stand in until then. */
   let cast: Cast | null = null;
@@ -1019,151 +1004,6 @@ export function mountRace(host: HTMLElement) {
   const RIDER_REACH = 3.6;
   const STILL = 0.5;
   let riderHint = false;
-  const modelTemplates = new Map<string, THREE.Group>();
-  const gltfLoader = new GLTFLoader();
-
-  function modelUrl(file: string) {
-    const prefix =
-      typeof window === "undefined" ? "" : (previewPathPrefix(window.location.hostname, window.location.pathname) ?? "");
-    return `${prefix}/models/${file}`;
-  }
-
-  function tintImported(model: THREE.Object3D, kit: Variant) {
-    model.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData.keepGeometry = true;
-      const source = mesh.material as THREE.MeshStandardMaterial;
-      if (!source || Array.isArray(source)) return;
-      if (source.name === "Paint" || source.name === "Mat") {
-        mesh.material = new THREE.MeshPhysicalMaterial({
-          color: kit.paint,
-          roughness: 0.3,
-          metalness: 0.62,
-          clearcoat: 0.78,
-          clearcoatRoughness: 0.16,
-          envMapIntensity: 1.2,
-        });
-      } else if (source.name === "Stripe") {
-        const stripe = source.clone();
-        stripe.color.setHex(kit.accent);
-        stripe.roughness = 0.4;
-        mesh.material = stripe;
-      } else if (source.name === "Glass") {
-        const glass = source.clone();
-        glass.color.set(0xb7e4f5);
-        glass.transparent = true;
-        glass.opacity = 0.42;
-        glass.roughness = 0.04;
-        glass.metalness = 0.7;
-        glass.envMapIntensity = 1.4;
-        mesh.material = glass;
-      }
-    });
-  }
-
-  function buildImportedCar(kit: Variant, who: RiderId, template: THREE.Group) {
-    const root = new THREE.Group();
-    const visual = new THREE.Group();
-    root.add(visual);
-    const fit = 0.8;
-    visual.scale.set((0.94 + (kit.sx - 1) * 0.4) * fit, (0.96 + (kit.sy - 1) * 0.28) * fit, (0.94 + (kit.sz - 1) * 0.4) * fit);
-    const model = template.clone(true);
-    tintImported(model, kit);
-    const turn = new THREE.Group();
-    turn.rotation.y = Math.PI;
-    turn.add(model);
-    visual.add(turn);
-    const wheels: Wheel[] = [];
-    for (const wheelName of ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]) {
-      const pivot = model.getObjectByName(wheelName);
-      if (pivot) wheels.push({ pivot: pivot as THREE.Group, radius: 0.32 });
-    }
-    const person = makeRider(who);
-    person.root.position.set(0, 0.2, 0.12);
-    person.root.scale.setScalar(0.7);
-    person.baseY = 0.2;
-    poseRider(person, "car");
-    visual.add(person.root);
-    const blob = new THREE.Mesh(new THREE.CircleGeometry(1.35, 18), contactMat);
-    blob.rotation.x = -Math.PI / 2;
-    blob.position.y = 0.03;
-    root.add(blob);
-    return { root, visual, wheels, rider: person };
-  }
-
-  function centerModel(model: THREE.Object3D) {
-    const box = new THREE.Box3().setFromObject(model);
-    const center = box.getCenter(new THREE.Vector3());
-    model.position.x -= center.x;
-    model.position.z -= center.z;
-    model.position.y -= box.min.y;
-    return box.getSize(new THREE.Vector3());
-  }
-
-  function collectWheels(model: THREE.Object3D) {
-    const wheels: Wheel[] = [];
-    model.traverse((obj) => {
-      if (/^Wheel_/i.test(obj.name)) wheels.push({ pivot: obj as THREE.Group, radius: 0.3 });
-    });
-    return wheels;
-  }
-
-  function buildImportedRide(kit: Variant, who: RiderId, template: THREE.Group) {
-    const root = new THREE.Group();
-    const visual = new THREE.Group();
-    root.add(visual);
-    const model = template.clone(true);
-    tintImported(model, kit);
-    const size = centerModel(model);
-    const length = Math.max(size.x, size.z);
-    const target = kit.family === "tuktuk" ? 1.9 : kit.family === "bicycle" ? 1.75 : kit.family === "scooter" ? 1.65 : 2.05;
-    const fit = target / Math.max(length, 0.5);
-    visual.scale.set(
-      fit * (0.96 + (kit.sx - 1) * 0.35),
-      fit * (0.98 + (kit.sy - 1) * 0.25),
-      fit * (0.96 + (kit.sz - 1) * 0.35),
-    );
-    const turn = new THREE.Group();
-    turn.rotation.y = Math.PI;
-    turn.add(model);
-    visual.add(turn);
-    const wheels = collectWheels(model);
-    if (!wheels.length && kit.family === "tuktuk") {
-      const radius = Math.max(0.16, Math.min(0.32, size.y * 0.11));
-      const ground = -model.position.y;
-      const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.92 });
-      const spots: Array<[number, number, number]> = [
-        [0, ground + radius, size.z * 0.36],
-        [size.x * 0.36, ground + radius, -size.z * 0.3],
-        [-size.x * 0.36, ground + radius, -size.z * 0.3],
-      ];
-      for (const [x, y, z] of spots) {
-        const pivot = new THREE.Group();
-        const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, radius * 0.55, 14), tireMat);
-        tire.rotation.z = Math.PI / 2;
-        pivot.add(tire);
-        pivot.position.set(x, y, z);
-        model.add(pivot);
-        wheels.push({ pivot, radius });
-      }
-    }
-    const seat = kit.family === "bicycle" ? 0.58 : kit.family === "tuktuk" ? 0.48 : 0.52;
-    const person = makeRider(who);
-    person.root.position.set(0, seat, kit.family === "tuktuk" ? 0.08 : -0.02);
-    person.root.scale.setScalar(kit.family === "bicycle" ? 0.62 : 0.68);
-    person.baseY = seat;
-    poseRider(person, kit.family);
-    visual.add(person.root);
-    const blob = new THREE.Mesh(new THREE.CircleGeometry(kit.family === "tuktuk" ? 1.05 : 0.85, 16), contactMat);
-    blob.rotation.x = -Math.PI / 2;
-    blob.position.y = 0.03;
-    root.add(blob);
-    return { root, visual, wheels, rider: person };
-  }
-
   const trikePaints = new Map<number, THREE.MeshPhysicalMaterial>();
   let trikePlate: THREE.MeshStandardMaterial | null = null;
 
@@ -1255,100 +1095,178 @@ export function mountRace(host: HTMLElement) {
     return { root, visual, wheels, rider: person };
   }
 
-  const tukPaints = new Map<string, THREE.Material>();
+  const ridePaints = new Map<string, THREE.Material>();
   const lampMat = new THREE.MeshStandardMaterial({ name: "Lamp_Front", color: 0xfff4d6, roughness: 0.12, metalness: 0.1, emissive: new THREE.Color(0xffe2a0), emissiveIntensity: 0.05 });
   disposables.push(lampMat);
-  const TUK_LONG = 2.12;
+  type Look = { fit: number; pose: Clip; blob: [number, number] };
+  /** How each file is shown: its size in the street, and how its driver sits. */
+  const RIDE_LOOK: Record<VehicleId, Look> = {
+    tuktuk: { fit: 0.785, pose: "sit_drive", blob: [0.75, 1.18] },
+    moto: { fit: 0.81, pose: "moto", blob: [0.72, 1.3] },
+    bus: { fit: 1, pose: "sit_drive", blob: [1.2, 2.6] },
+    car: { fit: 0.8, pose: "car", blob: [0.9, 1.75] },
+    scooter: { fit: 0.94, pose: "scoot", blob: [0.36, 0.85] },
+    bicycle: { fit: 0.96, pose: "cycle", blob: [0.26, 0.85] },
+  };
+  const badRides = new Set<RideFile>();
 
-  /** The tuk from public/assets. `close` is the full one with an animated driver, for the player and the menu. */
-  function buildTuk(kit: Variant, who: RiderId, close: boolean) {
-    const file = close ? assets?.tuk : (assets?.far ?? assets?.tuk);
-    if (!file) return null;
+  function rideFile(kit: Variant): RideFile {
+    if (kit.family === "tuktuk") return "tuk";
+    if (kit.family === "moto") return "trike";
+    if (kit.family === "car") return kit.spoiler ? "sport" : "sedan";
+    return kit.family;
+  }
+
+  /** A person frozen in one pose as a single plain mesh, for traffic and light quality. */
+  const statues = new Map<string, THREE.BufferGeometry>();
+  function statue(kind: PersonKind, pose: Clip, shirtColor: number) {
+    const key = `${kind}/${pose}/${shirtColor}`;
+    let geometry = statues.get(key);
+    if (!geometry) {
+      const file = assets?.people.get(kind);
+      if (!file) return null;
+      const { actor, shirt } = newPerson(file);
+      actor.play(actor.has(pose) ? pose : "sit", 0);
+      actor.update(0.3);
+      actor.mesh.updateMatrixWorld(true);
+      const parts: THREE.BufferGeometry[] = [];
+      const point = new THREE.Vector3();
+      const tint = new THREE.Color();
+      actor.mesh.traverse((node) => {
+        if (!(node instanceof THREE.SkinnedMesh)) return;
+        const source = node.geometry as THREE.BufferGeometry;
+        const { position, color } = source.attributes;
+        const spots = new Float32Array(position!.count * 3);
+        const colors = new Float32Array(position!.count * 3);
+        for (let i = 0; i < position!.count; i++) {
+          node.getVertexPosition(i, point).applyMatrix4(node.matrixWorld).toArray(spots, i * 3);
+          if (color) tint.setRGB(color.getX(i), color.getY(i), color.getZ(i));
+          else tint.setHex(shirtColor);
+          tint.toArray(colors, i * 3);
+        }
+        const part = new THREE.BufferGeometry();
+        part.setAttribute("position", new THREE.BufferAttribute(spots, 3));
+        part.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        if (source.index) part.setIndex(source.index.clone());
+        part.computeVertexNormals();
+        parts.push(part.index ? part.toNonIndexed() : part);
+      });
+      actor.dispose();
+      shirt?.dispose();
+      const merged = mergeGeometries(parts);
+      if (!merged) return null;
+      geometry = merged;
+      statues.set(key, geometry);
+      disposables.push(geometry);
+    }
+    const mesh = new THREE.Mesh(geometry, bakedMat);
+    mesh.castShadow = true;
+    mesh.userData.keepGeometry = true;
+    return mesh;
+  }
+
+  /** A vehicle from public/assets. `close` is the full one, for the player and the menu. `still` is for traffic. */
+  function buildRide(kit: Variant, who: RiderId, close: boolean, still: boolean) {
+    const name = rideFile(kit);
+    const files = assets?.rides.get(name);
+    const file = close ? (files?.main ?? files?.far) : (files?.far ?? files?.main);
+    if (!file || badRides.has(name)) return null;
     const model = file.clone(true);
-    const { rig, missing } = bindTuk(model);
+    const { rig, missing } = bindTuk(model, PARTS[kit.family]);
     if (!rig) {
-      console.error(`[assets] tuktuk_main.glb has no part named ${missing.join(", ")}, using the simple tuk instead.`);
-      if (assets) assets.tuk = assets.far = null;
+      console.error(`[assets] ${name} has no part named ${missing.join(", ")}, using the simple shape instead.`);
+      badRides.add(name);
       return null;
     }
-    const own = (name: string, make: () => THREE.Material) => {
-      const key = `${name}/${name === "Paint" ? kit.paint : kit.accent}`;
-      let material = tukPaints.get(key);
+    const look = RIDE_LOOK[kit.family];
+    const own = (part: "Paint" | "Stripe", make: () => THREE.Material) => {
+      const key = `${part}/${part === "Paint" ? kit.paint : kit.accent}`;
+      let material = ridePaints.get(key);
       if (!material) {
         material = make();
-        tukPaints.set(key, material);
+        ridePaints.set(key, material);
         disposables.push(material);
       }
       return material;
     };
+    if (kit.id !== "car-taxi") model.getObjectByName("Taxi_Sign")?.removeFromParent();
+    if (!kit.spoiler) model.getObjectByName("Spoiler")?.removeFromParent();
     model.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
-      const look = node.material as THREE.MeshStandardMaterial;
+      const skin = node.material as THREE.MeshStandardMaterial;
       node.receiveShadow = true;
-      node.castShadow = !/Glass|Lamp|Amber|Plate|Bead/.test(look.name);
-      if (look.name === "Paint") {
-        node.material = own("Paint", () => new THREE.MeshPhysicalMaterial({ name: "Paint", color: kit.paint, roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08, side: look.side }));
-      } else if (look.name === "Stripe") {
+      node.castShadow = !/Glass|Lamp|Amber|Plate|Bead/.test(skin.name);
+      if (skin.name === "Paint") {
+        node.material = own("Paint", () => new THREE.MeshPhysicalMaterial({ name: "Paint", color: kit.paint, roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide }));
+      } else if (skin.name === "Stripe") {
         node.material = own("Stripe", () => {
-          const stripe = look.clone();
+          const stripe = skin.clone();
           stripe.color.setHex(kit.accent);
           return stripe;
         });
-      } else if (look.name === "Lamp_Rear") node.material = close ? tailMat : rearGlowMat;
-      else if (look.name === "Lamp_Front") node.material = lampMat;
+      } else if (skin.name === "Lamp_Rear") node.material = close ? tailMat : rearGlowMat;
+      else if (skin.name === "Lamp_Front") node.material = lampMat;
     });
-    const size = new THREE.Box3().setFromObject(rig.body).getSize(new THREE.Vector3());
-    const fit = TUK_LONG / Math.max(0.5, size.z);
     const root = new THREE.Group();
     const visual = new THREE.Group();
     root.add(visual);
     const turn = new THREE.Group();
-    turn.scale.set(fit * (1 + (kit.sx - 1) * 0.3), fit * (1 + (kit.sy - 1) * 0.2), fit * (1 + (kit.sz - 1) * 0.3));
+    turn.scale.set(look.fit * (1 + (kit.sx - 1) * 0.3), look.fit * (1 + (kit.sy - 1) * 0.2), look.fit * (1 + (kit.sz - 1) * 0.3));
     if (rig.facesPlusZ) turn.rotation.y = Math.PI;
     turn.add(model);
     visual.add(turn);
-    const wheels: Wheel[] = rig.wheels.map((pivot) => ({ pivot, radius: rig.wheelRadius * fit, roll: rig.facesPlusZ ? 1 : -1 }));
+    const wheels: Wheel[] = rig.wheels.map((pivot) => ({ pivot, radius: rig.wheelRadius * look.fit, roll: rig.facesPlusZ ? 1 : -1 }));
+    // The simple figure stays as the driver's handle, and is shown only when the people files are missing.
     const person = makeRider(who);
-    const file2 = close ? (assets?.people.get(who === "girl" ? "woman1" : "driver") ?? assets?.people.get("driver")) : undefined;
-    if (file2) {
-      const { actor, shirt } = newPerson(file2);
-      shirt?.color.setHex(who === "girl" ? 0xf2c14e : 0x2457a6);
-      actor.play(actor.has("sit_drive") ? "sit_drive" : "sit", 0);
+    const kind: PersonKind = who === "girl" ? "woman1" : "driver";
+    const people = assets?.people.get(kind);
+    const shirtColor = close ? (who === "girl" ? 0xf2c14e : 0x2457a6) : kit.accent;
+    const frozen = still || (!close && quality === "low");
+    if (people && !frozen) {
+      const { actor, shirt } = newPerson(people);
+      shirt?.color.setHex(shirtColor);
+      actor.play(actor.has(look.pose) ? look.pose : "sit", 0);
       actor.update(0);
       rig.driverSeat.add(actor.mesh);
       person.live = actor;
+      person.pose = look.pose;
       person.root.visible = false;
     } else {
-      const seat = new THREE.Vector3();
-      visual.updateMatrixWorld(true);
-      visual.worldToLocal(rig.driverSeat.getWorldPosition(seat));
-      person.root.position.set(seat.x, seat.y + 0.2, seat.z + 0.17);
-      person.root.scale.setScalar(0.72);
-      person.baseY = person.root.position.y;
-      poseRider(person, "tuktuk");
-      visual.add(person.root);
+      const doll = people ? statue(kind, look.pose, shirtColor) : null;
+      if (doll) {
+        rig.driverSeat.add(doll);
+        person.root.visible = false;
+      } else {
+        const seat = new THREE.Vector3();
+        visual.updateMatrixWorld(true);
+        visual.worldToLocal(rig.driverSeat.getWorldPosition(seat));
+        const high = kit.family === "bicycle" ? 0.62 : kit.family === "scooter" || kit.family === "moto" ? 0.55 : 0.2;
+        person.root.position.set(seat.x, seat.y + high, seat.z + (kit.family === "tuktuk" ? 0.17 : 0));
+        person.root.scale.setScalar(0.7);
+        person.baseY = person.root.position.y;
+        poseRider(person, kit.family);
+        visual.add(person.root);
+      }
     }
-    const blob = new THREE.Mesh(new THREE.CircleGeometry(1.05, 16), contactMat);
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 18), contactMat);
     blob.rotation.x = -Math.PI / 2;
-    blob.scale.set(0.72, 1.12, 1);
+    blob.scale.set(look.blob[0], look.blob[1], 1);
     blob.position.y = 0.03;
     root.add(blob);
     root.userData.rig = rig;
-    root.userData.fit = fit;
+    if (kit.family === "tuktuk") root.userData.fit = look.fit;
+    root.userData.crank = model.getObjectByName("Crank");
+    const front = rig.facesPlusZ ? 1 : -1;
+    const leaves = ["Door_1", "Door_2"].map((part) => model.getObjectByName(part));
+    if (leaves[0] && leaves[1]) root.userData.doors = leaves.map((leaf, i) => ({ leaf, shut: leaf!.position.z, way: i ? -front : front, x: -front }));
     return { root, visual, wheels, rider: person };
   }
 
-  function buildVehicle(kind: VehicleId, who: RiderId, kit: Variant, close = false) {
-    if (kind === "tuktuk") {
-      const real = buildTuk(kit, who, close);
-      if (real) return real;
-    }
+  function buildVehicle(kind: VehicleId, who: RiderId, kit: Variant, close = false, still = false) {
+    const real = buildRide(kit, who, close, still);
+    if (real) return real;
     if (kind === "bus") return buildBus(kit, who);
     if (kind === "moto") return buildTrike(kit, who);
-    const file = MODEL_FILES[kit.id];
-    const imported = file ? modelTemplates.get(file) : undefined;
-    if (imported && kind === "car") return buildImportedCar(kit, who, imported);
-    if (imported) return buildImportedRide(kit, who, imported);
     const root = new THREE.Group();
     const visual = new THREE.Group();
     root.add(visual);
@@ -3014,7 +2932,7 @@ export function mountRace(host: HTMLElement) {
   function spawnActor(variant: Variant, who: RiderId, x: number, z: number, cruise: number, isPlayer = false): Actor {
     const built = buildVehicle(variant.family, who, variant, isPlayer);
     for (const wheel of built.wheels) mergeStatic(wheel.pivot, [], true);
-    if ((variant.family === "tuktuk" && !built.root.userData.rig) || variant.family === "moto" || variant.family === "bus") built.visual.add(addTailLights(built.root, isPlayer ? tailMat : rearGlowMat));
+    if (!built.root.userData.rig && (variant.family === "tuktuk" || variant.family === "moto" || variant.family === "bus")) built.visual.add(addTailLights(built.root, isPlayer ? tailMat : rearGlowMat));
     scene.add(built.root);
     return {
       kind: variant.family,
@@ -3048,18 +2966,28 @@ export function mountRace(host: HTMLElement) {
     actor.hop = Math.max(0, actor.hop - dt * 1.6);
     actor.root.rotation.set(0, actor.yaw, 0);
     const rigged = actor.root.userData.rig as TukRig | undefined;
-    // On the real tuk only the body leans, so the wheels stay on the road.
-    actor.visual.rotation.z = THREE.MathUtils.damp(actor.visual.rotation.z, rigged ? 0 : -steerVisual * 0.22, 5, dt);
+    // A two-wheeler leans into the bend as a whole. On the rest only the body leans, so the wheels stay on the road.
+    const twoWheels = actor.kind === "scooter" || actor.kind === "bicycle";
+    const tilt = !rigged ? -steerVisual * 0.22 : twoWheels ? clamp(steerVisual, -1.2, 1.2) * 0.32 * Math.min(1, Math.abs(actor.speed) / 7) : 0;
+    actor.visual.rotation.z = THREE.MathUtils.damp(actor.visual.rotation.z, tilt, 5, dt);
     actor.spin -= (actor.speed / 0.36) * dt;
     for (const w of actor.wheels) w.pivot.rotation.x = w.roll ? -actor.spin * (0.36 / w.radius) * w.roll : actor.spin;
     if (rigged) {
       const side = rigged.facesPlusZ ? 1 : -1;
       const pace = Math.min(1, Math.abs(actor.speed) / 6);
-      for (const part of rigged.steer) part.rotation.y = THREE.MathUtils.damp(part.rotation.y, steerVisual * 0.5, 9, dt);
+      for (const part of rigged.steer) part.rotation.y = THREE.MathUtils.damp(part.rotation.y, steerVisual * (twoWheels ? 0.3 : actor.kind === "moto" ? 0.36 : 0.5), 9, dt);
       const accel = clamp((actor.speed - (actor.lastSpeed ?? actor.speed)) / Math.max(dt, 0.001), -22, 22);
       actor.lastSpeed = actor.speed;
       rigged.body.rotation.x = THREE.MathUtils.damp(rigged.body.rotation.x, bodyPitch(accel) * side, 6, dt);
-      rigged.body.rotation.z = THREE.MathUtils.damp(rigged.body.rotation.z, steerVisual * 0.09 * pace * side, 5, dt);
+      rigged.body.rotation.z = THREE.MathUtils.damp(rigged.body.rotation.z, twoWheels ? 0 : steerVisual * (actor.kind === "bus" ? 0.045 : actor.kind === "car" ? 0.05 : 0.09) * pace * side, 5, dt);
+      const crank = actor.root.userData.crank as THREE.Object3D | undefined;
+      if (crank) {
+        // One turn of the pedals for every four and a half meters, and the feet stay on them.
+        const turns = (-actor.spin * 0.36) / 4.5;
+        crank.rotation.x = turns * Math.PI * 2 * side;
+        for (const pedal of crank.children) if (pedal.name.startsWith("Pedal")) pedal.rotation.x = -crank.rotation.x;
+        actor.rider.live?.scrub(turns);
+      }
     }
     const ride = actor.rider;
     const moving = Math.min(1, Math.abs(actor.speed) / 4);
@@ -3140,7 +3068,7 @@ export function mountRace(host: HTMLElement) {
     const turn = ++clipTurn;
     let sound = clipSounds.get(name);
     if (!sound) {
-      sound = fetch(modelUrl(`${name}.mp3`).replace("/models/", "/voices/"))
+      sound = fetch(`${assetPrefix}/voices/${name}.mp3`)
         .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
         .then((data) => ctx.decodeAudioData(data))
         .catch(() => {
@@ -3218,7 +3146,7 @@ export function mountRace(host: HTMLElement) {
     if (rider?.playing === "sit") rider.play("react", 0.25, true, () => rider.play("sit"));
     // The driver keeps the handlebar unless it was a real crash.
     const driver = player?.rider.live;
-    if (crash && driver?.playing === "sit_drive") driver.play("react", 0.25, true, () => driver.play("sit_drive"));
+    if (crash && driver?.playing === "sit_drive" && player?.kind !== "bus") driver.play("react", 0.25, true, () => driver.play("sit_drive"));
     castJolt = 0.9;
   }
 
@@ -4844,7 +4772,7 @@ export function mountRace(host: HTMLElement) {
       const ours = traffic.length === 1 || traffic.length === 4 ? fleet.tuks[traffic.length === 1 ? 0 : 1] : undefined;
       const id = TRAFFIC_IDS[traffic.length % TRAFFIC_IDS.length]!;
       const kit = ours ? taxiKitFor("tuk") : variantById(id);
-      const built = buildVehicle(kit.family, "boy", kit);
+      const built = buildVehicle(kit.family, "boy", kit, false, true);
       if (ours) built.visual.add(garagePlate(built.root, built.visual));
       for (const wheel of built.wheels) bakeColors(wheel.pivot, bakedMat);
       const spinning = built.wheels.map((wheel) => wheel.pivot);
@@ -5315,9 +5243,9 @@ export function mountRace(host: HTMLElement) {
       stopCash = 0;
     } else if (doorOpen >= 1 && doorWait <= 0) moveOne(at);
     const ease = doorOpen * doorOpen * (3 - 2 * doorOpen);
-    for (const door of (me.root.userData.doors ?? []) as Array<{ leaf: THREE.Group; shut: number; way: number }>) {
+    for (const door of (me.root.userData.doors ?? []) as Array<{ leaf: THREE.Object3D; shut: number; way: number; x?: number }>) {
       door.leaf.position.z = door.shut + door.way * ease * 0.4;
-      door.leaf.position.x = 0.86 + Math.min(1, ease * 3) * 0.06;
+      door.leaf.position.x = (0.86 + Math.min(1, ease * 3) * 0.06) * (door.x ?? 1);
     }
     linePaint?.update(at >= 0 ? lineStops[at]!.id : "", raceTime);
 
@@ -5434,6 +5362,8 @@ export function mountRace(host: HTMLElement) {
     showcase?.live?.update(dt);
     garageRide?.live?.update(dt);
     player?.rider.live?.update(dt);
+    for (const rival of rivals) rival.rider.live?.update(dt);
+    poacher?.rider.live?.update(dt);
     if (phase === "paused") return;
     skin?.actor.update(dt);
     castJolt = Math.max(0, castJolt - dt);
@@ -6481,7 +6411,6 @@ export function mountRace(host: HTMLElement) {
     layoutPeople();
   }
 
-  const assetPrefix = typeof window === "undefined" ? "" : (previewPathPrefix(window.location.hostname, window.location.pathname) ?? "");
   void loadAssets(assetPrefix, (share) => {
     loadingFill.style.width = `${Math.round(share * 100)}%`;
     loadingText.textContent = `${arabic(Math.round(share * 100))}٪`;
@@ -6502,33 +6431,6 @@ export function mountRace(host: HTMLElement) {
     dropShowcase();
     loading.classList.add("is-hidden");
   });
-
-  for (const file of new Set(Object.values(MODEL_FILES))) {
-    const url = modelUrl(file);
-    void fetch(url)
-      .then((response) => {
-        if (!response.ok) throw new Error(`${response.status} ${url}`);
-        return response.arrayBuffer();
-      })
-      .then(
-        (buffer) =>
-          new Promise<void>((resolve, reject) => {
-            gltfLoader.parse(
-              buffer,
-              "",
-              (gltf) => {
-                modelTemplates.set(file, gltf.scene);
-                if (phase === "menu") dropShowcase();
-                resolve();
-              },
-              reject,
-            );
-          }),
-      )
-      .catch((err) => {
-        console.error(err);
-      });
-  }
 
   let acc = 0;
   let last = performance.now();

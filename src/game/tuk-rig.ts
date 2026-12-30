@@ -1,6 +1,10 @@
 import * as THREE from "three";
 
 export const TUK_PARTS = ["Body_Chassis", "Wheel_Front", "Wheel_Back_L", "Wheel_Back_R", "Handlebar"] as const;
+const FOUR = ["Body_Chassis", "Wheel_Front_L", "Wheel_Front_R", "Wheel_Back_L", "Wheel_Back_R"] as const;
+const TWO = ["Body_Chassis", "Wheel_Front", "Wheel_Back", "Handlebar"] as const;
+/** The part names each kind of vehicle must have. */
+export const PARTS = { tuktuk: TUK_PARTS, moto: TUK_PARTS, bus: FOUR, car: FOUR, scooter: TWO, bicycle: TWO } as const;
 
 export type TukRig = {
   body: THREE.Object3D;
@@ -16,13 +20,15 @@ export type TukRig = {
 };
 
 /** Finds the moving parts by name. A file without them gives null, with the missing names. */
-export function bindTuk(model: THREE.Object3D): { rig: TukRig | null; missing: string[] } {
+export function bindTuk(model: THREE.Object3D, parts: readonly string[] = TUK_PARTS): { rig: TukRig | null; missing: string[] } {
   const get = (name: string) => model.getObjectByName(name);
-  const missing = TUK_PARTS.filter((name) => !get(name));
+  const missing = parts.filter((name) => !get(name));
   if (missing.length) return { rig: null, missing: [...missing] };
   const body = get("Body_Chassis")!;
-  const front = get("Wheel_Front")!;
-  const back = [get("Wheel_Back_L")!, get("Wheel_Back_R")!];
+  const wheels = (end: "Front" | "Back") => [`Wheel_${end}`, `Wheel_${end}_L`, `Wheel_${end}_R`].map(get).filter((node): node is THREE.Object3D => !!node);
+  const fronts = wheels("Front");
+  const front = fronts[0]!;
+  const back = wheels("Back");
   model.updateMatrixWorld(true);
   const at = (node: THREE.Object3D) => node.getWorldPosition(new THREE.Vector3());
   const facesPlusZ = at(front).z > at(back[0]!).z;
@@ -40,14 +46,14 @@ export function bindTuk(model: THREE.Object3D): { rig: TukRig | null; missing: s
     return node;
   };
   // Roll first, then steer, so a turned wheel still rolls along its own axis.
-  front.rotation.order = "YXZ";
-  const steer = [front, get("Handlebar")!, get("Fork_Front")].filter((node): node is THREE.Object3D => !!node);
+  for (const wheel of fronts) wheel.rotation.order = "YXZ";
+  const steer = [...fronts, get("Handlebar"), get("Fork_Front")].filter((node): node is THREE.Object3D => !!node);
   return {
     missing: [],
     rig: {
       body,
       steer,
-      wheels: [front, ...back],
+      wheels: [...fronts, ...back],
       wheelRadius: Math.max(0.12, at(front).y),
       seat: spot("Seat_Passenger_Anchor", 0, 0.345, -0.48, true),
       driverSeat: spot("Seat_Driver_Anchor", 0, 0.345, 0.38, true),

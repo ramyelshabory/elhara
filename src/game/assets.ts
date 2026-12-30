@@ -5,9 +5,19 @@ import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import type { CharacterFile } from "./character-animator.ts";
 
 /** Raise this number whenever a file under public/assets is replaced, so nobody keeps the old copy. */
-export const ASSET_VERSION = 1;
+export const ASSET_VERSION = 2;
 
-export const VEHICLE_FILES = { tuk: "models/vehicles/tuktuk_main.glb", far: "models/vehicles/tuktuk_far.glb" } as const;
+/** `far` is the lighter twin that rivals and traffic use. */
+export const VEHICLE_FILES = {
+  tuk: { main: "models/vehicles/tuktuk_main.glb", far: "models/vehicles/tuktuk_far.glb" },
+  trike: { main: "models/vehicles/trike_main.glb", far: "models/vehicles/trike_far.glb" },
+  bus: { main: "models/vehicles/bus_main.glb" },
+  sedan: { main: "models/vehicles/car_sedan.glb", far: "models/vehicles/car_sedan_far.glb" },
+  sport: { main: "models/vehicles/car_sport.glb", far: "models/vehicles/car_sport_far.glb" },
+  scooter: { main: "models/vehicles/scooter_main.glb", far: "models/vehicles/scooter_far.glb" },
+  bicycle: { main: "models/vehicles/bicycle_main.glb", far: "models/vehicles/bicycle_far.glb" },
+} as const;
+export type RideFile = keyof typeof VEHICLE_FILES;
 export const PEOPLE_FILES = {
   driver: "models/characters/driver.glb",
   man1: "models/characters/passenger_male_01.glb",
@@ -19,8 +29,7 @@ export const STREET_SKY = "env/cairo_day_night.hdr";
 export const CLIPS_NEEDED = ["idle", "walk", "wave", "sit", "react"] as const;
 
 export type Assets = {
-  tuk: THREE.Group | null;
-  far: THREE.Group | null;
+  rides: Map<RideFile, { main?: THREE.Group; far?: THREE.Group }>;
   people: Map<PersonKind, CharacterFile>;
   sky: THREE.DataTexture | null;
 };
@@ -34,12 +43,15 @@ export function dracoLoader(prefix = "") {
 }
 
 /**
- * Loads the main tuk, the people and the street reflections together.
+ * Loads the vehicles, the people and the street reflections together.
  * A file that fails is reported and left empty, and the game draws its simple shape instead.
  */
 export async function loadAssets(prefix: string, onProgress: (share: number) => void, patience = 25_000): Promise<Assets> {
   const manager = new THREE.LoadingManager();
-  const jobs = Object.keys(VEHICLE_FILES).length + Object.keys(PEOPLE_FILES).length + 1;
+  const rides = (Object.entries(VEHICLE_FILES) as Array<[RideFile, { main: string; far?: string }]>).flatMap(([key, files]) =>
+    (["main", "far"] as const).flatMap((size) => (files[size] ? [{ key, size, file: files[size] }] : [])),
+  );
+  const jobs = rides.length + Object.keys(PEOPLE_FILES).length + 1;
   let best = 0;
   manager.onProgress = (_url, loaded) => {
     best = Math.max(best, Math.min(1, loaded / jobs));
@@ -47,14 +59,14 @@ export async function loadAssets(prefix: string, onProgress: (share: number) => 
   };
   const models = new GLTFLoader(manager).setDRACOLoader(dracoLoader(prefix));
   const address = (file: string) => `${prefix}/assets/${file}?v=${ASSET_VERSION}`;
-  const out: Assets = { tuk: null, far: null, people: new Map(), sky: null };
+  const out: Assets = { rides: new Map(), people: new Map(), sky: null };
   const failed = (file: string) => (error: unknown) => console.error(`[assets] ${file} did not load, using the simple shape instead.`, error);
 
   const work = [
-    ...(Object.entries(VEHICLE_FILES) as Array<["tuk" | "far", string]>).map(([key, file]) =>
+    ...rides.map(({ key, size, file }) =>
       models.loadAsync(address(file)).then((gltf) => {
         keep(gltf.scene);
-        out[key] = gltf.scene;
+        out.rides.set(key, { ...out.rides.get(key), [size]: gltf.scene });
       }, failed(file)),
     ),
     ...(Object.entries(PEOPLE_FILES) as Array<[PersonKind, string]>).map(([kind, file]) =>

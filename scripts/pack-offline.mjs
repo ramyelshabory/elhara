@@ -27,13 +27,7 @@ await build({
 });
 
 const js = readFileSync(join(outDir, "game.js"), "utf8");
-const modelsDir = join(root, "public", "models");
 const models = {};
-for (const name of readdirSync(modelsDir)) {
-  if (!name.endsWith(".glb")) continue;
-  models[name] = readFileSync(join(modelsDir, name)).toString("base64");
-}
-
 // The tuk, the people, the reflections and the decoder that opens them.
 for (const dir of [join(root, "public", "assets"), join(root, "public", "draco")]) {
   for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {

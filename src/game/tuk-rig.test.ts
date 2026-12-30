@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { TUK_PARTS, benchPlace, bindTuk, bodyPitch } from "./tuk-rig.ts";
+import { PARTS, TUK_PARTS, benchPlace, bindTuk, bodyPitch } from "./tuk-rig.ts";
 
 function fake(front: number, skip = "") {
   const model = new THREE.Group();
@@ -38,4 +38,25 @@ test("riders share the bench and the body dips under braking", () => {
   assert.equal(benchPlace(0, 1), 0);
   assert.ok(Math.abs(benchPlace(0, 3) + benchPlace(2, 3)) < 1e-9);
   assert.ok(bodyPitch(-15) > 0 && bodyPitch(-500) <= 0.055 && bodyPitch(10) < 0);
+});
+
+test("cars and two-wheelers bind with their own part names", () => {
+  const build = (names: readonly string[]) => {
+    const model = new THREE.Group();
+    for (const name of names) {
+      const node = new THREE.Object3D();
+      node.name = name;
+      if (name.includes("Front")) node.position.set(0, 0.3, 1);
+      if (name.includes("Back")) node.position.set(0, 0.3, -1);
+      model.add(node);
+    }
+    return model;
+  };
+  const car = bindTuk(build(PARTS.car), PARTS.car).rig!;
+  assert.equal(car.wheels.length, 4);
+  assert.equal(car.steer.length, 2);
+  const bike = bindTuk(build(PARTS.bicycle), PARTS.bicycle).rig!;
+  assert.equal(bike.wheels.length, 2);
+  assert.equal(bike.steer.length, 2);
+  assert.deepEqual(bindTuk(build(PARTS.bicycle), PARTS.car).missing.length, 4);
 });

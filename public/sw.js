@@ -1,5 +1,5 @@
 // Lets the installed game open and run without a connection.
-const STORE = "hara-v1";
+const STORE = "hara-v2";
 const KEEP = 320;
 const FILES = /\.(?:js|css|glb|hdr|wasm|webp|png|jpe?g|svg|ico|woff2?|mp3|webmanifest|json)$/;
 

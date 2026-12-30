@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 
-export type Clip = "idle" | "walk" | "wave" | "sit" | "react" | "sit_drive";
+export type Clip = "idle" | "walk" | "wave" | "sit" | "react" | "sit_drive" | "car" | "moto" | "scoot" | "cycle";
 export type CharacterFile = { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
 
 /** One living copy of a character. Clips blend into each other instead of snapping. */
@@ -59,6 +59,13 @@ export class CharacterAnimator {
   /** Walking faster or slower than the clip was made for. */
   pace(scale: number) {
     this.current?.setEffectiveTimeScale(scale);
+  }
+
+  /** Puts the playing clip at an exact point, from 0 to 1. Used for pedals. */
+  scrub(share: number) {
+    if (!this.current) return;
+    this.current.setEffectiveTimeScale(0);
+    this.current.time = (((share % 1) + 1) % 1) * this.current.getClip().duration;
   }
 
   update(delta: number) {
