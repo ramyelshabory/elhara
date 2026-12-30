@@ -700,9 +700,12 @@
   grid-template-columns: repeat(3, 1fr);
 }
 
-.choices.tracks,
 .choices.rules {
   grid-template-columns: repeat(3, 1fr);
+}
+
+.choices.tracks {
+  grid-template-columns: repeat(auto-fit, minmax(8.4rem, 1fr));
 }
 
 .choices.times {

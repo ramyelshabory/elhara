@@ -46,8 +46,8 @@ function newPerson(line: BusLine, at: number, dice: Dice): BusPerson {
   return { id: line.nextId++, to, fare: busFare(line.stops[at]!.s, line.stops[to]!.s, line.length), woman: dice() < 0.5 };
 }
 
-export function newLine(places: number[], length: number, dice: Dice = Math.random): BusLine {
-  const line: BusLine = { stops: places.map((s, i) => ({ s, name: STOP_NAMES[i]!.name, color: STOP_NAMES[i]!.color, waiting: [] })), riders: [], length, nextId: 1, untilNext: 3 };
+export function newLine(places: number[], length: number, dice: Dice = Math.random, names?: readonly string[]): BusLine {
+  const line: BusLine = { stops: places.map((s, i) => ({ s, name: names?.[i] ?? STOP_NAMES[i]!.name, color: STOP_NAMES[i]!.color, waiting: [] })), riders: [], length, nextId: 1, untilNext: 3 };
   line.stops.forEach((stop, i) => {
     const people = 1 + Math.floor(dice() * 3);
     for (let k = 0; k < people; k++) stop.waiting.push(newPerson(line, i, dice));

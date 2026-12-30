@@ -20,7 +20,7 @@ import { Cast, newPerson, type Want } from "./cast";
 import type { CharacterAnimator, Clip } from "./character-animator";
 import { PARTS, benchPlace, bindTuk, bodyPitch, type TukRig } from "./tuk-rig";
 import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
-import { bakeColors, mergeStatic } from "./merge-static";
+import { bakeColors, flatten, mergeStatic, thin } from "./merge-static";
 import { SEATS, STEP_TIME, STOP_HALF, busyStop, layStops, leavingAt, newLine, nextStop, passTime, throughDoor, type BusLine } from "./bus";
 import { BUS_SIZE, DOOR, buildBusModel, makePeople, seatSpot } from "./bus-model";
 import { BAY_HALF, ERRAND_PAYS, FOOD_BAY_BACK, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
@@ -30,8 +30,10 @@ import { buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeS
 import { shiftStars, starText } from "./stars";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import type { StreetBox } from "./street-kit";
-import { ATLAS, buildFacades, cellRect, type FacadeKit, type Quad } from "./facade-kit";
-import { paintAtlas, paintBrick, paintPlaster } from "./facade-atlas";
+import { CAIRO_TRACKS, planStreet, type StreetPlan, type Track } from "./streets";
+import { TRAIN_CAR, ficusTree, palmTree, trainCar } from "./street-models";
+import { ATLAS, buildFacades, cellRect, type FacadeKit, type GlassWall, type Quad } from "./facade-kit";
+import { paintAtlas, paintCurtain, paintBrick, paintPlaster } from "./facade-atlas";
 
 export type VehicleId = "tuktuk" | "bicycle" | "scooter" | "car" | "moto" | "bus";
 export type RiderId = "boy" | "girl";
@@ -155,9 +157,10 @@ function variantById(id: string) {
 
 type CourseKnot = { x: number; z: number };
 
-const RACE_TRACKS: Array<{ id: string; name: string; detail: string; half: number; knots: CourseKnot[] }> = [
+const RACE_TRACKS: Track[] = [
   {
     id: "hara",
+    theme: "hara",
     name: "حارة وسط",
     detail: "مربع البيوت",
     half: 6.4,
@@ -183,6 +186,7 @@ const RACE_TRACKS: Array<{ id: string; name: string; detail: string; half: numbe
   },
   {
     id: "corniche",
+    theme: "corniche",
     name: "الكورنيش",
     detail: "على البحر",
     half: 9.2,
@@ -204,6 +208,7 @@ const RACE_TRACKS: Array<{ id: string; name: string; detail: string; half: numbe
   },
   {
     id: "alleys",
+    theme: "alleys",
     name: "أزقة النزلة",
     detail: "زجزاج ضيق",
     half: 4.15,
@@ -222,6 +227,7 @@ const RACE_TRACKS: Array<{ id: string; name: string; detail: string; half: numbe
       { x: 0, z: 8 },
     ],
   },
+  ...CAIRO_TRACKS,
 ];
 
 let ROAD_HALF = RACE_TRACKS[0]!.half;
@@ -1902,6 +1908,7 @@ export function mountRace(host: HTMLElement) {
   let motes: THREE.Mesh[] = [];
 
   let windowGlow: THREE.MeshStandardMaterial | null = null;
+  let curtainGlow: THREE.MeshStandardMaterial | null = null;
   let lampGlow: THREE.MeshStandardMaterial | null = null;
   let streetLights: THREE.PointLight[] = [];
 
@@ -1921,6 +1928,8 @@ export function mountRace(host: HTMLElement) {
   }
 
   const poolMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    blending: THREE.AdditiveBlending,
     color: 0xffc56a,
     transparent: true,
     opacity: 0,
@@ -1986,10 +1995,11 @@ export function mountRace(host: HTMLElement) {
     renderer.toneMappingExposure = now.exposure;
     if (lampGlow) lampGlow.emissiveIntensity = 0.05 + night * 4.15;
     if (windowGlow) windowGlow.emissiveIntensity = 0.08 + night * 1.62;
+    if (curtainGlow) curtainGlow.emissiveIntensity = night * 1.5;
     cartBulbMat.emissiveIntensity = night * 5;
     shopGlass.emissiveIntensity = night * 1.1;
     canopyGlow.emissiveIntensity = night * 1.3;
-    poolMat.opacity = night * 0.3;
+    poolMat.opacity = night * 0.55;
     (stars.material as THREE.PointsMaterial).opacity = Math.max(0, (night - 0.4) * 1.6);
     stars.visible = night > 0.42;
     for (const light of streetLights) light.intensity = night * 8;
@@ -2086,6 +2096,37 @@ export function mountRace(host: HTMLElement) {
     emissiveIntensity: 0.08,
   });
   windowGlow = facadeMat;
+  let atlasFor: Track["theme"] = "hara";
+  /** Each street has its own shop signs. The same two textures are painted again when the street changes. */
+  function dressAtlas(theme: Track["theme"]) {
+    if (theme === atlasFor) return;
+    const next = paintAtlas(quality === "low" ? 0.5 : 1, theme);
+    if (!next || !facadeMat.map || !facadeMat.emissiveMap) return;
+    atlasFor = theme;
+    facadeMat.map.image = next.map;
+    facadeMat.map.needsUpdate = true;
+    facadeMat.emissiveMap.image = next.glow;
+    facadeMat.emissiveMap.needsUpdate = true;
+  }
+  const curtain = paintCurtain(256);
+  const curtainMat = new THREE.MeshStandardMaterial({
+    map: canvasTexture(curtain?.map),
+    vertexColors: true,
+    roughness: 0.12,
+    metalness: 0.72,
+    envMapIntensity: 1.35,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: canvasTexture(curtain?.glow),
+    emissiveIntensity: 0,
+  });
+  for (const map of [curtainMat.map, curtainMat.emissiveMap]) if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  curtainGlow = curtainMat;
+  const palmShape = palmTree();
+  const ficusShape = ficusTree();
+  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  const trainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.3 });
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x17181b });
+  disposables.push(curtainMat, palmShape, ficusShape, leafMat, wireMat, trainMat);
   const wallSize = quality === "low" ? 256 : 512;
   const plasterMat = new THREE.MeshStandardMaterial({ map: canvasTexture(paintPlaster(wallSize)), roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
   const brickMat = new THREE.MeshStandardMaterial({ map: canvasTexture(paintBrick(wallSize)), roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
@@ -2122,6 +2163,28 @@ export function mountRace(host: HTMLElement) {
     return mesh;
   }
 
+  function glassMesh(list: GlassWall[]) {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    const tint = new THREE.Color();
+    list.forEach((wall, i) => {
+      for (const corner of wall.corners) positions.push(...corner);
+      uvs.push(0, 0, wall.u, 0, wall.u, wall.v, 0, wall.v);
+      tint.setHex(wall.tint);
+      for (let k = 0; k < 4; k++) colors.push(tint.r, tint.g, tint.b);
+      indices.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, curtainMat);
+  }
+
   function placeFacades(kit: FacadeKit, adMaterials: THREE.Material[]) {
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
@@ -2147,6 +2210,7 @@ export function mountRace(host: HTMLElement) {
     fill(new THREE.BoxGeometry(1, 1, 1), kit.boxes, mat(0xffffff, 0.9));
     fill(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), kit.rounds, mat(0xffffff, 0.9));
     if (kit.quads.length) city.add(quadMesh(kit.quads, facadeMat));
+    if (kit.glass.length) city.add(glassMesh(kit.glass));
     adMaterials.forEach((material, index) => {
       const list = kit.ads.filter((ad) => ad.ad === index);
       if (list.length) city.add(quadMesh(list, material, true));
@@ -2174,6 +2238,189 @@ export function mountRace(host: HTMLElement) {
     if (map) disposables.push(map);
     return material;
   }
+  let street: StreetPlan | null = null;
+  /** Trains, the cars of the other direction, and parked rides. They stay out of the merged city. */
+  let streetMoving: THREE.Object3D[] = [];
+  type Train = { cars: THREE.Object3D[]; long: number; offset: number; y: number; speed: number; s: number };
+  type Flow = { mesh: THREE.InstancedMesh; offset: number; y: number; speed: number; starts: number[]; bridge?: number };
+  let trains: Train[] = [];
+  let flows: Flow[] = [];
+  let parkedDone = false;
+  const rideShapes = new Map<string, THREE.BufferGeometry>();
+  disposables.push({ dispose: () => rideShapes.forEach((shape) => shape.dispose()) });
+  const streetDummy = new THREE.Object3D();
+
+  /** A whole ride as one plain coloured shape, for the many cars that only stand or pass by. */
+  function rideShape(id: string, cell: number) {
+    const key = `${id}/${cell}`;
+    let shape = rideShapes.get(key);
+    if (!shape) {
+      const kit = variantById(id);
+      const built = buildVehicle(kit.family, "boy", kit, false, true);
+      const whole = flatten(built.root);
+      releaseRoot(built.root);
+      if (!whole) return null;
+      shape = thin(whole, cell);
+      whole.dispose();
+      rideShapes.set(key, shape);
+    }
+    return shape;
+  }
+
+  /** Street boards, wires, trains and advertising panels of the current street. */
+  function dressStreet(plan: StreetPlan, adMaterials: THREE.Material[]) {
+    streetMoving = [];
+    trains = [];
+    flows = [];
+    parkedDone = false;
+    const faces = new Map<string, THREE.MeshStandardMaterial>();
+    for (const item of plan.boards) {
+      const key = item.lines.join("|") + item.bg;
+      let face = faces.get(key);
+      if (!face) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = Math.max(64, Math.round((512 * item.h) / item.w));
+        const g = canvas.getContext("2d");
+        if (g) {
+          const tall = canvas.height;
+          g.fillStyle = item.bg;
+          g.fillRect(0, 0, 512, tall);
+          g.strokeStyle = item.ink;
+          g.lineWidth = Math.max(4, tall * 0.035);
+          g.strokeRect(g.lineWidth * 1.5, g.lineWidth * 1.5, 512 - g.lineWidth * 3, tall - g.lineWidth * 3);
+          g.fillStyle = item.ink;
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.direction = "rtl";
+          const row = (tall * 0.82) / item.lines.length;
+          item.lines.forEach((line, i) => {
+            let px = Math.min(row * 0.78, 96);
+            do g.font = `800 ${px}px Cairo, Noto Naskh Arabic, sans-serif`;
+            while (g.measureText(line).width > 450 && (px -= 3) > 12);
+            g.fillText(line, 256, tall * 0.11 + row * (i + 0.5));
+          });
+        }
+        const map = new THREE.CanvasTexture(canvas);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 4;
+        face = new THREE.MeshStandardMaterial({ map, roughness: 0.5, emissive: new THREE.Color(0xffffff), emissiveMap: map, emissiveIntensity: 0.16 });
+        faces.set(key, face);
+        disposables.push(map, face);
+      }
+      for (const turn of item.twoSided ? [0, Math.PI] : [0]) {
+        const board = new THREE.Mesh(new THREE.PlaneGeometry(item.w, item.h), face);
+        board.position.set(item.x + Math.sin(item.yaw + turn) * 0.13, item.y, item.z + Math.cos(item.yaw + turn) * 0.13);
+        board.rotation.y = item.yaw + turn;
+        city.add(board);
+      }
+      const back = solidBox(item.w + 0.08, item.h + 0.08, 0.1, 0x4a5056, 0.6, 0.3);
+      back.position.set(item.x, item.y, item.z);
+      back.rotation.y = item.yaw;
+      city.add(back);
+    }
+    plan.billboards.forEach((item, i) => {
+      const material = adMaterials[(i * 3 + 1) % Math.max(1, adMaterials.length)];
+      if (!material) return;
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(item.w, item.h), material);
+      panel.position.set(item.x, item.y, item.z);
+      panel.rotation.y = item.yaw;
+      city.add(panel);
+    });
+    if (plan.wires.length) {
+      const points = new Float32Array(plan.wires.length * 6);
+      plan.wires.forEach((wire, i) => points.set([...wire.a, ...wire.b], i * 6));
+      const shape = new THREE.BufferGeometry();
+      shape.setAttribute("position", new THREE.BufferAttribute(points, 3));
+      const wires = new THREE.LineSegments(shape, wireMat);
+      city.add(wires);
+      streetMoving.push(wires);
+    }
+    for (const mover of plan.movers) {
+      if (mover.kind !== "monorail" && mover.kind !== "metro") continue;
+      const long = TRAIN_CAR[mover.kind];
+      const cars = Array.from({ length: mover.count }, (_, i) => {
+        const car = new THREE.Mesh(trainCar(mover.kind as "monorail" | "metro", i === 0 ? -1 : i === mover.count - 1 ? 1 : 0), trainMat);
+        car.castShadow = quality !== "low";
+        city.add(car);
+        streetMoving.push(car);
+        return car;
+      });
+      trains.push({ cars, long, offset: mover.offset, y: mover.y, speed: mover.speed, s: mover.speed > 0 ? COURSE.length * 0.1 : COURSE.length * 0.55 });
+    }
+    fillStreet();
+    moveStreet(0);
+  }
+
+  /** The cars that need the vehicle files. Runs again when the files arrive. */
+  function fillStreet() {
+    if (!street || parkedDone || !assets) return;
+    parkedDone = true;
+    const place = (id: string, spots: Array<{ x: number; y: number; z: number; yaw: number }>, cell: number) => {
+      const shape = rideShape(id, cell);
+      if (!shape || !spots.length) return null;
+      const mesh = new THREE.InstancedMesh(shape, bakedMat, spots.length);
+      mesh.userData.keepGeometry = true;
+      mesh.castShadow = quality !== "low";
+      mesh.receiveShadow = true;
+      spots.forEach((spot, i) => {
+        streetDummy.position.set(spot.x, spot.y, spot.z);
+        streetDummy.rotation.set(0, spot.yaw, 0);
+        streetDummy.updateMatrix();
+        mesh.setMatrixAt(i, streetDummy.matrix);
+      });
+      city.add(mesh);
+      streetMoving.push(mesh);
+      return mesh;
+    };
+    const ids = [...new Set(street.parked.map((item) => item.id))];
+    for (const id of ids) place(id, street.parked.filter((item) => item.id === id).map((item) => ({ ...item, y: 0.1 })), quality === "low" ? 0.12 : 0.07);
+    const movers = street.movers.filter((mover) => mover.kind === "cars" || mover.kind === "bridge");
+    movers.forEach((mover, i) => {
+      const count = quality === "low" ? Math.ceil(mover.count * 0.6) : mover.count;
+      const mesh = place(["car-city", "car-taxi", "car-muscle"][i % 3]!, Array.from({ length: count }, () => ({ x: 0, y: -50, z: 0, yaw: 0 })), 0.13);
+      if (!mesh) return;
+      mesh.frustumCulled = false;
+      const span = mover.kind === "bridge" ? 74 : COURSE.length;
+      flows.push({ mesh, offset: mover.offset, y: mover.y, speed: mover.speed, starts: Array.from({ length: count }, (_, k) => (span * (k + ((k * 7 + i * 3) % 5) * 0.12)) / count), bridge: mover.kind === "bridge" ? mover.s : undefined });
+    });
+  }
+
+  let streetClock = 0;
+  function moveStreet(dt: number) {
+    streetClock += dt;
+    for (const train of trains) {
+      train.s += train.speed * dt;
+      const way = Math.sign(train.speed);
+      train.cars.forEach((car, i) => {
+        const at = sampleAt(train.s - way * i * train.long);
+        car.position.set(at.x + at.rx * train.offset, train.y, at.z + at.rz * train.offset);
+        car.rotation.y = at.yaw + (way < 0 ? Math.PI : 0);
+      });
+    }
+    for (const flow of flows) {
+      flow.starts.forEach((start, i) => {
+        if (flow.bridge !== undefined) {
+          // Across the street, high on the ring road.
+          const at = sampleAt(flow.bridge);
+          const out = ((((start + streetClock * flow.speed) % 74) + 74) % 74) - 37;
+          const lane = i % 2 ? 1.9 : -1.9;
+          const way = i % 2 ? 1 : -1;
+          const x = flow.offset + out * way;
+          streetDummy.position.set(at.x + at.rx * x + at.tx * lane, flow.y, at.z + at.rz * x + at.tz * lane);
+          streetDummy.rotation.set(0, at.yaw - (Math.PI / 2) * way, 0);
+        } else {
+          const at = sampleAt(start + streetClock * flow.speed * (1 + (i % 3) * 0.04));
+          streetDummy.position.set(at.x + at.rx * flow.offset, flow.y, at.z + at.rz * flow.offset);
+          streetDummy.rotation.set(0, at.yaw + (flow.speed < 0 ? Math.PI : 0), 0);
+        }
+        streetDummy.updateMatrix();
+        flow.mesh.setMatrixAt(i, streetDummy.matrix);
+      });
+      flow.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   function buildCity() {
     for (const item of cityOwned) item.dispose();
     cityOwned = [];
@@ -2189,13 +2436,17 @@ export function mountRace(host: HTMLElement) {
     const cityMark = disposables.length;
     city.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
+      if (mesh.geometry && !mesh.userData.keepGeometry) mesh.geometry.dispose();
     });
     city.clear();
     persons = [];
     motes = [];
     streetLights = [];
     lampSpots.length = 0;
+    const theme = RACE_TRACKS.find((track) => track.id === trackId)?.theme ?? "hara";
+    dressAtlas(theme);
+    street = planStreet(theme, ROAD_HALF, COURSE.length, sampleAt, (s) => onServiceBay(((s % COURSE.length) + COURSE.length) % COURSE.length, COURSE.length, 3));
+    const plan = street;
     if (trackId === "corniche") {
       groundMat.color.setHex(0x8eae9c);
       roadMat.color.setHex(0xc8c9c4);
@@ -2204,6 +2455,18 @@ export function mountRace(host: HTMLElement) {
       groundMat.color.setHex(0x7c6240);
       roadMat.color.setHex(0x5e5a56);
       sidewalkMat.color.setHex(0xc4ae90);
+    } else if (theme === "ninety" || theme === "mehwar") {
+      groundMat.color.setHex(theme === "ninety" ? 0xcdb88e : 0xd2b98a);
+      roadMat.color.setHex(0x9a9ca0);
+      sidewalkMat.color.setHex(0xe9e4d8);
+    } else if (theme === "road9") {
+      groundMat.color.setHex(0x8f9a62);
+      roadMat.color.setHex(0x97979a);
+      sidewalkMat.color.setHex(0xdcccae);
+    } else if (theme === "shubra") {
+      groundMat.color.setHex(0x9c8462);
+      roadMat.color.setHex(0x77736e);
+      sidewalkMat.color.setHex(0xb5a792);
     } else {
       groundMat.color.setHex(0xc6a36a);
       roadMat.color.setHex(0xa8a8aa);
@@ -2224,7 +2487,7 @@ export function mountRace(host: HTMLElement) {
       sumZ += point.z;
     }
     courseCenter = { x: sumX / COURSE.samples.length, z: sumZ / COURSE.samples.length };
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + 90, maxZ - minZ + 90), groundMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + 170, maxZ - minZ + 170), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.set((minX + maxX) / 2, -0.04, (minZ + maxZ) / 2);
     ground.receiveShadow = true;
@@ -2297,6 +2560,7 @@ export function mountRace(host: HTMLElement) {
     const walkIn = ROAD_HALF + 0.2;
     const walkOut = ROAD_HALF + 2.55;
     city.add(shoulder, roadMesh, band(walkIn, walkOut, 0.12, sidewalkMat), band(-walkIn, -walkOut, 0.12, sidewalkMat));
+    for (const strip of plan.bands) city.add(band(strip.from, strip.to, strip.y, mat(strip.color, 0.9, 0.03)));
 
     if (trackId === "corniche") {
       const samples = COURSE.samples;
@@ -2401,13 +2665,17 @@ export function mountRace(host: HTMLElement) {
       city.add(mesh);
     }
     paintDashes(0, 2, 0, 0.22, 2.6, 0xffffff);
-    if (ROAD_HALF > 5.4) {
+    for (const offset of plan.dashes) paintDashes(offset, 2, 1, 0.16, 2.2, 0xffffff);
+    if (theme === "ninety" || theme === "mehwar") {
+      for (const offset of [-ROAD_HALF * 0.5, ROAD_HALF * 0.5]) paintDashes(offset, 2, 0, 0.18, 2.4, 0xffffff);
+    } else if (ROAD_HALF > 5.4) {
       paintDashes(-2.4, 2, 1, 0.14, 1.8, 0xffffff);
       paintDashes(2.4, 2, 1, 0.14, 1.8, 0xffffff);
     }
 
     const zebraAt = sampleAt(1.5);
-    for (let lane = -8; lane <= 8; lane++) {
+    const stripes = Math.max(8, Math.floor((ROAD_HALF - 0.5) / 0.55));
+    for (let lane = -stripes; lane <= stripes; lane++) {
       const stripe = solidBox(0.42, 0.02, 1.15, lane % 2 === 0 ? 0xf7f7f8 : 0x2a2624, 0.45);
       stripe.position.set(zebraAt.x + zebraAt.rx * lane * 0.55, 0.06, zebraAt.z + zebraAt.rz * lane * 0.55);
       stripe.rotation.y = zebraAt.yaw;
@@ -2433,10 +2701,13 @@ export function mountRace(host: HTMLElement) {
     const kit: FacadeKit = buildFacades(
       samples,
       ROAD_HALF,
-      trackId === "corniche" ? "corniche" : trackId === "alleys" ? "alleys" : "hara",
+      theme,
       adMaterials.length,
       quality === "low",
+      plan,
     );
+    kit.boxes.push(...plan.boxes);
+    kit.rounds.push(...plan.rounds);
     placeFacades(kit, adMaterials);
     const room = quality === "low" ? 20 : 40;
     for (const person of kit.people) {
@@ -2444,11 +2715,11 @@ export function mountRace(host: HTMLElement) {
       persons.push(person);
     }
 
-    const crowdCap = quality === "low" ? 72 : quality === "high" ? 180 : 120;
+    const crowdCap = Math.min(plan.crowd.cap, quality === "low" ? 72 : quality === "high" ? 180 : 120);
     const crowdStep = quality === "low" ? 6 : 3;
     for (let i = 0; i < samples.length && persons.length < crowdCap; i += crowdStep) {
       const point = samples[i]!;
-      for (const side of [-1, 1] as const) {
+      for (const side of plan.crowd.left ? ([-1, 1] as const) : ([1] as const)) {
       if (persons.length >= crowdCap) break;
         const along = (rand() - 0.5) * 1.4;
         const out = ROAD_HALF + 1.25 + rand() * 0.7;
@@ -2505,8 +2776,6 @@ export function mountRace(host: HTMLElement) {
     if (hair.instanceColor) hair.instanceColor.needsUpdate = true;
     city.add(bodies, heads, armsL, armsR, pants, hair);
 
-    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 3.1, 5), mat(0x8a5a32, 0.9), 80);
-    const crowns = new THREE.InstancedMesh(new THREE.SphereGeometry(0.95, 6, 5), mat(0x2f7d46, 0.85), 80);
     const palmSpots = kit.gaps.map((gap) => ({ x: gap.x, z: gap.z }));
     if (trackId === "corniche") {
       const samples = COURSE.samples;
@@ -2526,25 +2795,27 @@ export function mountRace(host: HTMLElement) {
         palmSpots.push({ x: point.x + (ox / len) * (ROAD_HALF + 3.6), z: point.z + (oz / len) * (ROAD_HALF + 3.6) });
       }
     }
-    let palms = 0;
-    for (const spot of palmSpots) {
-      if (palms >= 80) break;
-      dummy.position.set(spot.x, 1.55, spot.z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(palms, dummy.matrix);
-      dummy.position.y = 3.25;
-      dummy.scale.set(1, 0.7, 1);
-      dummy.updateMatrix();
-      crowns.setMatrixAt(palms, dummy.matrix);
-      palms++;
+    // Weak phones get half of the trees.
+    const trees: StreetPlan["trees"] = [...plan.trees.filter((_, i) => quality !== "low" || i % 2 === 0), ...palmSpots.map((spot, i) => ({ ...spot, kind: trackId === "corniche" ? ("palm" as const) : ("ficus" as const), size: 0.72 + (i % 3) * 0.08 }))];
+    for (const [kind, shape] of [["palm", palmShape], ["ficus", ficusShape]] as const) {
+      const list = trees.filter((tree) => tree.kind === kind);
+      if (!list.length) continue;
+      const mesh = new THREE.InstancedMesh(shape, leafMat, list.length);
+      mesh.userData.keepGeometry = true;
+      list.forEach((tree, i) => {
+        dummy.position.set(tree.x, 0, tree.z);
+        dummy.rotation.set(0, i * 2.4, 0);
+        dummy.scale.setScalar(tree.size);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        const shade = 0.86 + ((i * 37) % 10) * 0.024;
+        mesh.setColorAt(i, color.setRGB(shade, shade, shade * 0.96));
+      });
+      mesh.castShadow = quality !== "low";
+      mesh.receiveShadow = true;
+      city.add(mesh);
     }
-    trunks.count = palms;
-    crowns.count = palms;
-    trunks.instanceMatrix.needsUpdate = true;
-    crowns.instanceMatrix.needsUpdate = true;
-    city.add(trunks, crowns);
+    dressStreet(plan, adMaterials);
 
     const lampMat = new THREE.MeshStandardMaterial({
       color: 0xfff1cc,
@@ -2554,22 +2825,29 @@ export function mountRace(host: HTMLElement) {
     });
     lampGlow = lampMat;
     disposables.push(lampMat);
-    const pools = new THREE.InstancedMesh(new THREE.CircleGeometry(2.8, 10), poolMat, 24);
-    const poleMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.07, 3.3, 5), mat(0x2a2420, 0.6, 0.3), 48);
-    const bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 6, 5), lampMat, 48);
+    const lampHigh = plan.lampTall ? 6.6 : 3.3;
+    const lampReach = plan.lampTall ? 1.3 : 0.35;
+    // Light on the ground: bright under the lamp, nothing at the edge.
+    const poolShape = new THREE.CircleGeometry(plan.lampTall ? 4.6 : 3, 20);
+    const fade = new Float32Array(poolShape.attributes.position!.count * 3);
+    fade.fill(1, 0, 3);
+    poolShape.setAttribute("color", new THREE.BufferAttribute(fade, 3));
+    const pools = new THREE.InstancedMesh(poolShape, poolMat, 24);
+    const poleMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(plan.lampTall ? 0.07 : 0.05, plan.lampTall ? 0.12 : 0.07, lampHigh, 6), mat(plan.lampTall ? 0x9aa1a7 : 0x2a2420, 0.6, 0.3), 48);
+    const bulbMesh = new THREE.InstancedMesh(plan.lampTall ? new THREE.BoxGeometry(0.34, 0.12, 0.7) : new THREE.SphereGeometry(0.12, 6, 5), lampMat, 48);
     let lampCount = 0;
     for (let i = 0; i < COURSE.samples.length && lampCount < 48; i += quality === "low" ? 16 : 10) {
       const point = COURSE.samples[i]!;
       const side = i % 20 === 0 ? -1 : 1;
       const out = ROAD_HALF + 0.15;
-      dummy.position.set(point.x + point.rx * side * out, 1.65, point.z + point.rz * side * out);
+      dummy.position.set(point.x + point.rx * side * out, lampHigh / 2, point.z + point.rz * side * out);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       poleMesh.setMatrixAt(lampCount, dummy.matrix);
-      const bx = point.x + point.rx * side * (out - 0.35);
-      const bz = point.z + point.rz * side * (out - 0.35);
-      dummy.position.set(bx, 3.12, bz);
+      const bx = point.x + point.rx * side * (out - lampReach);
+      const bz = point.z + point.rz * side * (out - lampReach);
+      dummy.position.set(bx, lampHigh - 0.18, bz);
       dummy.updateMatrix();
       bulbMesh.setMatrixAt(lampCount, dummy.matrix);
       if (lampCount < 24) {
@@ -2581,7 +2859,7 @@ export function mountRace(host: HTMLElement) {
       lampSpots.push({ x: bx, z: bz });
       if (streetLights.length < 2) {
         const lamp = new THREE.PointLight(0xffc57a, 0, 14, 2);
-        lamp.position.set(bx, 3.12, bz);
+        lamp.position.set(bx, Math.min(4.6, lampHigh - 0.18), bz);
         city.add(lamp);
         streetLights.push(lamp);
       }
@@ -2697,12 +2975,12 @@ export function mountRace(host: HTMLElement) {
         flee: 0,
       });
     };
-    for (let s = 30; s < COURSE.length - 18; s += 56) {
+    for (let s = 30; s < COURSE.length - 18; s += plan.cartGap) {
       placeFood("foul", s, -1);
-      placeFood("liver", s + 24, 1);
+      placeFood("liver", s + (plan.cartGap > 60 ? 56 : 24), 1);
     }
 
-    mergeStatic(city, [...motes, ...hazards.filter((hazard) => hazard.kind !== "foul" && hazard.kind !== "liver").map((hazard) => hazard.mesh)]);
+    mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => hazard.kind !== "foul" && hazard.kind !== "liver").map((hazard) => hazard.mesh)]);
 
     cityOwned = disposables.splice(cityMark);
     applyAtmosphere();
@@ -2883,6 +3161,7 @@ export function mountRace(host: HTMLElement) {
   let poachCd = 0;
   let poacherHitCd = 0;
   const TRAFFIC_IDS = ["car-city", "car-taxi", "moto-work"];
+  const trafficIds = () => RACE_TRACKS.find((track) => track.id === trackId)?.traffic ?? TRAFFIC_IDS;
   let showcase: { root: THREE.Group; wheels: Wheel[]; live?: CharacterAnimator; kind: VehicleId; who: RiderId; variant: string } | null = null;
 
   function dropShowcase() {
@@ -4770,7 +5049,7 @@ export function mountRace(host: HTMLElement) {
     while (traffic.length < want) {
       // Your own drivers work the same streets.
       const ours = traffic.length === 1 || traffic.length === 4 ? fleet.tuks[traffic.length === 1 ? 0 : 1] : undefined;
-      const id = TRAFFIC_IDS[traffic.length % TRAFFIC_IDS.length]!;
+      const id = trafficIds()[traffic.length % trafficIds().length]!;
       const kit = ours ? taxiKitFor("tuk") : variantById(id);
       const built = buildVehicle(kit.family, "boy", kit, false, true);
       if (ours) built.visual.add(garagePlate(built.root, built.visual));
@@ -5080,7 +5359,7 @@ export function mountRace(host: HTMLElement) {
     const taken = (s: number) =>
       bays.some((bay) => near(bay.s, s) < BAY_HALF.long + STOP_HALF.long + 1) ||
       hazards.some((item) => item.side > 0 && item.kind !== "cat" && near(item.s, s) < STOP_HALF.long + 2.6);
-    line = newLine(layStops(len, taken), len);
+    line = newLine(layStops(len, taken), len, Math.random, RACE_TRACKS.find((track) => track.id === trackId)?.stops);
     const padSide = Math.max(1.6, ROAD_HALF - 2.05);
     lineRoot = new THREE.Group();
     const poles = new THREE.Group();
@@ -6429,6 +6708,7 @@ export function mountRace(host: HTMLElement) {
       if (scene.environment === old) scene.environment = reflections;
     }
     dropShowcase();
+    fillStreet();
     loading.classList.add("is-hidden");
   });
 
@@ -6449,6 +6729,7 @@ export function mountRace(host: HTMLElement) {
       acc -= STEP;
       steps++;
     }
+    moveStreet(phase === "paused" ? 0 : delta);
     animatePeople(delta);
     renderer.render(scene, camera);
     if (showPerf) {

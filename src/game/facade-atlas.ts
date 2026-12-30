@@ -1,4 +1,4 @@
-import { ATLAS, SHOPS, cellRect, type Cell } from "./facade-kit";
+import { ATLAS, SHOP_SETS, cellRect, type Cell, type Theme } from "./facade-kit";
 
 type Ctx = CanvasRenderingContext2D;
 const FONT = "Cairo, 'Noto Naskh Arabic', 'Geeza Pro', Tahoma, sans-serif";
@@ -34,7 +34,122 @@ function board(width: number, height: number, scale: number) {
   return { canvas, ctx };
 }
 
-function paintShop(g: Ctx, glow: Ctx, index: number) {
+const LOUD = [
+  ["#d6202b", "#ffe53b"], ["#0c4f9e", "#ffffff"], ["#e3a400", "#a30f16"], ["#111418", "#ff4fa0"],
+  ["#7a1fa0", "#fff04a"], ["#0b8a4a", "#ffffff"], ["#2f7d3b", "#fffbe6"], ["#101a30", "#4fe0ff"],
+] as const;
+const QUIET = [
+  ["#20382c", "#f0e2bf"], ["#3a2418", "#f3dfb0"], ["#8c3b26", "#fff3df"], ["#f1e9d8", "#2a2622"],
+  ["#5a4630", "#f5e4bd"], ["#d98aa0", "#ffffff"], ["#2f5d43", "#ffe9ef"], ["#a3261f", "#fff4dc"],
+] as const;
+
+function fitText(g: Ctx, text: string, wide: number, size: number) {
+  let px = size;
+  do g.font = `800 ${px}px ${FONT}`;
+  while (g.measureText(text).width > wide && (px -= 3) > 18);
+}
+
+/** A tall glass shop front with a lit sign on dark metal, as in the new cities. */
+function paintModernShop(g: Ctx, glow: Ctx, index: number, name: string) {
+  const [x, y, w, h] = cellRect({ kind: "shop", index });
+  const rnd = seeded(index * 61 + 9);
+  const accent = ["#1c6fb8", "#8a5a34", "#c8402f", "#1f9a5a", "#b5722a", "#30363c", "#2a93a8", "#d0a21c"][index]!;
+  g.save();
+  g.beginPath();
+  g.rect(x, y, w, h);
+  g.clip();
+  g.translate(x, y);
+  g.fillStyle = "#2a2e33";
+  g.fillRect(0, 0, w, h);
+  const inside = g.createLinearGradient(0, 78, 0, h);
+  inside.addColorStop(0, "#c9a874");
+  inside.addColorStop(1, "#4a3a2c");
+  g.fillStyle = inside;
+  g.fillRect(10, 78, w - 20, h - 88);
+  // Ceiling lights, displays and a few shoppers behind the glass.
+  g.fillStyle = "#fffdf2";
+  for (let i = 0; i < 7; i++) g.fillRect(30 + i * 68, 86, 40, 5);
+  for (let i = 0; i < 9; i++) {
+    const tall = 40 + rnd() * 70;
+    g.fillStyle = i % 3 ? GOODS[Math.floor(rnd() * GOODS.length)]! : accent;
+    g.globalAlpha = 0.75;
+    g.fillRect(20 + i * 54, h - 14 - tall, 30 + rnd() * 16, tall);
+  }
+  g.globalAlpha = 1;
+  g.fillStyle = "rgba(70,120,140,0.34)";
+  g.fillRect(10, 78, w - 20, h - 88);
+  g.fillStyle = "rgba(255,255,255,0.13)";
+  for (const at of [60, 300]) {
+    g.beginPath();
+    g.moveTo(at + 70, 78);
+    g.lineTo(at + 120, 78);
+    g.lineTo(at + 20, h - 10);
+    g.lineTo(at - 30, h - 10);
+    g.fill();
+  }
+  g.fillStyle = "#1a1d20";
+  for (const post of [6, w * 0.27, w * 0.5, w * 0.73, w - 12]) g.fillRect(post, 74, 6, h - 78);
+  g.fillRect(0, 150, w, 4);
+  g.fillStyle = "#d8dde0";
+  g.fillRect(w * 0.5 - 16, 190, 5, 46);
+  g.fillRect(w * 0.5 + 18, 190, 5, 46);
+  g.fillStyle = accent;
+  g.fillRect(0, 0, w, 74);
+  g.fillStyle = "rgba(255,255,255,0.16)";
+  g.fillRect(0, 0, w, 6);
+  const write = (ctx: Ctx, ox: number, oy: number) => {
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.direction = "rtl";
+    fitText(ctx, name, w - 60, 52);
+    ctx.fillText(name, ox + w / 2, oy + 40);
+  };
+  write(g, 0, 0);
+  g.restore();
+  glow.fillStyle = "#7a6238";
+  glow.fillRect(x + 10, y + 78, w - 20, h - 92);
+  glow.save();
+  write(glow, x, y);
+  glow.restore();
+}
+
+/** One picture of a glass wall: four panels wide and two floors tall. It repeats in both directions. */
+export function paintCurtain(size: number) {
+  const main = board(size, size, 1);
+  const light = board(size, size, 0.5);
+  if (!main || !light) return null;
+  const rnd = seeded(77);
+  const g = main.ctx;
+  light.ctx.fillStyle = "#000000";
+  light.ctx.fillRect(0, 0, size, size);
+  const wide = size / 4;
+  const tall = size / 4;
+  for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
+    const spandrel = row % 2 === 1;
+    const tone = 0.82 + rnd() * 0.18;
+    const shade = g.createLinearGradient(col * wide, row * tall, (col + 1) * wide, (row + 1) * tall);
+    const v = (k: number) => Math.round(255 * tone * k);
+    shade.addColorStop(0, spandrel ? `rgb(${v(0.5)},${v(0.55)},${v(0.6)})` : `rgb(${v(0.94)},${v(0.98)},${v(1)})`);
+    shade.addColorStop(1, spandrel ? `rgb(${v(0.4)},${v(0.45)},${v(0.5)})` : `rgb(${v(0.62)},${v(0.7)},${v(0.76)})`);
+    g.fillStyle = shade;
+    g.fillRect(col * wide, row * tall, wide, tall);
+    if (!spandrel && rnd() > 0.4) {
+      light.ctx.fillStyle = rnd() > 0.35 ? "#ffcf86" : "#cfe4ff";
+      light.ctx.globalAlpha = 0.45 + rnd() * 0.5;
+      light.ctx.fillRect(col * wide + 4, row * tall + 4, wide - 8, tall - 8);
+      light.ctx.globalAlpha = 1;
+    }
+  }
+  g.fillStyle = "#4a5157";
+  for (let k = 0; k <= 4; k++) {
+    g.fillRect(k * wide - 2, 0, 4, size);
+    g.fillRect(0, k * tall - 2, size, 4);
+  }
+  return { map: main.canvas, glow: light.canvas };
+}
+
+function paintShop(g: Ctx, glow: Ctx, index: number, name: string, inks: ReadonlyArray<readonly [string, string]>) {
   const [x, y, w, h] = cellRect({ kind: "shop", index });
   const rnd = seeded(index * 97 + 3);
   g.save();
@@ -99,18 +214,18 @@ function paintShop(g: Ctx, glow: Ctx, index: number) {
   g.fillStyle = "#6b4a30";
   for (const post of [14, w / 2 - 4, w - 22]) g.fillRect(post, 70, 8, h - 78);
   // Sign.
-  const [bg, ink] = SIGN_INK[index]!;
+  const [bg, ink] = inks[index]!;
   g.fillStyle = bg;
   g.fillRect(6, 4, w - 12, 66);
   g.strokeStyle = ink;
   g.lineWidth = 3;
   g.strokeRect(12, 9, w - 24, 56);
   g.fillStyle = ink;
-  g.font = `800 50px ${FONT}`;
+  fitText(g, name, w - 50, 50);
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.direction = "rtl";
-  g.fillText(SHOPS[index]!, w / 2, 39);
+  g.fillText(name, w / 2, 39);
   g.restore();
 
   glow.fillStyle = "#5e401e";
@@ -118,11 +233,11 @@ function paintShop(g: Ctx, glow: Ctx, index: number) {
   // Only the letters of the sign light up.
   glow.save();
   glow.fillStyle = ink;
-  glow.font = `800 50px ${FONT}`;
+  fitText(glow, name, w - 50, 50);
   glow.textAlign = "center";
   glow.textBaseline = "middle";
   glow.direction = "rtl";
-  glow.fillText(SHOPS[index]!, x + w / 2, y + 39);
+  glow.fillText(name, x + w / 2, y + 39);
   glow.restore();
 }
 
@@ -245,13 +360,16 @@ function paintCells(g: Ctx, glow: Ctx) {
   g.fillRect(0, 832, 64, 32);
 }
 
-export function paintAtlas(scale: number) {
+export function paintAtlas(scale: number, theme: Theme = "hara") {
   const main = board(ATLAS.width, ATLAS.height, scale);
   const light = board(ATLAS.width, ATLAS.height, scale / 2);
   if (!main || !light) return null;
   light.ctx.fillStyle = "#000000";
   light.ctx.fillRect(0, 0, ATLAS.width, ATLAS.height);
-  for (let index = 0; index < SHOPS.length; index++) paintShop(main.ctx, light.ctx, index);
+  SHOP_SETS[theme].forEach((name, index) => {
+    if (theme === "ninety" || theme === "mehwar") paintModernShop(main.ctx, light.ctx, index, name);
+    else paintShop(main.ctx, light.ctx, index, name, theme === "shubra" ? LOUD : theme === "road9" ? QUIET : SIGN_INK);
+  });
   paintCells(main.ctx, light.ctx);
   return { map: main.canvas, glow: light.canvas };
 }

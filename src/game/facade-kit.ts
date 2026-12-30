@@ -18,7 +18,20 @@ export function cellRect(cell: Cell): [number, number, number, number] {
 export type Vec = [number, number, number];
 /** Corners go bottom left, bottom right, top right, top left, as seen from the street. */
 export type Quad = { corners: [Vec, Vec, Vec, Vec]; cell: Cell; tint: number };
-export type Theme = "hara" | "corniche" | "alleys";
+export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra";
+/** A wall of glass panels. `u` and `v` say how many times the panel picture repeats. */
+export type GlassWall = { corners: [Vec, Vec, Vec, Vec]; u: number; v: number; tint: number };
+
+/** The eight shop signs of each street. */
+export const SHOP_SETS: Record<Theme, readonly string[]> = {
+  hara: SHOPS,
+  corniche: SHOPS,
+  alleys: SHOPS,
+  ninety: ["بنك", "كافيه", "مول", "صيدلية", "مطعم", "معرض سيارات", "عيادات", "جيم"],
+  mehwar: ["هايبر", "كافيه", "مول", "مطعم", "صيدلية", "أثاث", "بنك", "حضانة"],
+  road9: ["مكتبة", "كافيه", "مخبز", "جاليري", "أنتيكات", "آيس كريم", "ورد", "بيتزا"],
+  shubra: ["قطع توك توك", "قهوة", "كشري", "أحذية", "ملابس", "عصير", "خضار", "موبايلات"],
+};
 
 export type FacadeKit = {
   walls: StreetBox[];
@@ -26,6 +39,7 @@ export type FacadeKit = {
   boxes: StreetBox[];
   rounds: StreetBox[];
   quads: Quad[];
+  glass: GlassWall[];
   ads: Array<Quad & { ad: number }>;
   people: StreetPerson[];
   /** Open lots between buildings, for trees. */
@@ -36,6 +50,10 @@ const PLASTER: Record<Theme, number[]> = {
   hara: [0xe8b98a, 0xf0d9a0, 0xe9dcc0, 0xe3a08a, 0xf3e6cc, 0xd9b98c, 0xf0c49a, 0xc9cfb4],
   corniche: [0xf6f1e4, 0xd5e4ea, 0xf3e2bd, 0xf7ede0, 0xe6d3c4, 0xcfe0da],
   alleys: [0xd8a878, 0xe0c08c, 0xcf9a74, 0xe6cfa6, 0xc99078, 0xd6c49c],
+  ninety: [0xf1ede4, 0xd9d2c4, 0xcfd6da, 0xe6dcc8],
+  mehwar: [0xf2e6cf, 0xe9d8b8, 0xf6f1e6, 0xdccdb4],
+  road9: [0xf3e7cc, 0xe8cfa0, 0xf4efe2, 0xe3b893, 0xdfe0cc, 0xf0d8b8],
+  shubra: [0xcdb79a, 0xc2a888, 0xd8c4a4, 0xb9a18a, 0xc9b8a4, 0xd2a98c],
 };
 const SHUTTERS = [0x3f7d5a, 0x7a4a2c, 0x3c6f94, 0x5b7a3a, 0x8a5a34];
 const CLOTH = [0xf7f7f4, 0xd3455b, 0x2f68b4, 0xf2c14e, 0x5fa87a, 0xe98a4a];
@@ -57,7 +75,7 @@ function pick<T>(list: readonly T[], index: number) {
   return list[Math.floor(mix(index) * list.length) % list.length]!;
 }
 
-type Lot = { x: number; z: number; rx: number; rz: number; w: number; d: number };
+export type Lot = { x: number; z: number; rx: number; rz: number; w: number; d: number };
 
 function lotCorners(lot: Lot): Array<[number, number]> {
   const out: Array<[number, number]> = [];
@@ -80,9 +98,10 @@ function lotsTouch(a: Lot, b: Lot) {
   return true;
 }
 
-export function buildFacades(samples: StreetSample[], roadHalf: number, theme: Theme, adCount: number, light = false): FacadeKit {
-  const kit: FacadeKit = { walls: [], bricks: [], boxes: [], rounds: [], quads: [], ads: [], people: [], gaps: [] };
-  const lots: Lot[] = [];
+export function buildFacades(samples: StreetSample[], roadHalf: number, theme: Theme, adCount: number, light = false, plan: { setback?: [number, number]; avoid?: Lot[] } = {}): FacadeKit {
+  const kit: FacadeKit = { walls: [], bricks: [], boxes: [], rounds: [], quads: [], glass: [], ads: [], people: [], gaps: [] };
+  const lots: Lot[] = [...(plan.avoid ?? [])];
+  const modern = theme === "ninety" || theme === "mehwar";
   const clear = (x: number, z: number) => {
     let near = Infinity;
     for (const s of samples) near = Math.min(near, Math.hypot(s.x - x, s.z - z));
@@ -93,7 +112,8 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
   const cz = samples.reduce((sum, point) => sum + point.z, 0) / Math.max(1, samples.length);
 
   for (const side of [-1, 1] as const) {
-    const line = samples.map((p) => ({ x: p.x + p.rx * side * (roadHalf + FACE), z: p.z + p.rz * side * (roadHalf + FACE), nx: p.rx * side, nz: p.rz * side }));
+    const face = roadHalf + FACE + (plan.setback?.[side < 0 ? 0 : 1] ?? 0);
+    const line = samples.map((p) => ({ x: p.x + p.rx * side * face, z: p.z + p.rz * side * face, nx: p.rx * side, nz: p.rz * side }));
     const steps = line.map((p, i) => Math.hypot(line[(i + 1) % line.length]!.x - p.x, line[(i + 1) % line.length]!.z - p.z));
     const total = steps.reduce((sum, step) => sum + step, 0);
     const at = (dist: number) => {
@@ -110,7 +130,7 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     let run = 0;
     while (dist < total - 6) {
       const seed = n * 17 + (side > 0 ? 5 : 11);
-      const w = 5.8 + mix(seed) * 1.7;
+      const w = modern ? 13 + mix(seed) * 8 : theme === "road9" ? 7.4 + mix(seed) * 2.6 : 5.8 + mix(seed) * 1.7;
       const a = at(dist);
       const b = at(dist + w);
       const chord = Math.hypot(b.x - a.x, b.z - a.z);
@@ -143,7 +163,7 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
       const fx = (a.x + b.x) / 2;
       const fz = (a.z + b.z) / 2;
       let lot: Lot | null = null;
-      for (const d of [4.8, 3, 1.4]) {
+      for (const d of modern ? [10, 7, 4.5] : [4.8, 3, 1.4]) {
         const tryLot: Lot = { x: fx + (nx * d) / 2, z: fz + (nz * d) / 2, rx: -nz, rz: nx, w: chord - 0.06, d };
         const open = [...lotCorners(tryLot), [fx, fz] as [number, number], [tryLot.x, tryLot.z] as [number, number]];
         if (open.every(([x, z]) => clear(x, z) > roadHalf + 1.75) && !lots.some((other) => lotsTouch(other, tryLot))) {
@@ -156,11 +176,14 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
         continue;
       }
       lots.push(lot);
-      raise(kit, lot, { fx, fz, nx, nz }, theme, seed, n, adCount, light);
+      if (modern && !(theme === "mehwar" && n % 5 > 1)) raiseGlass(kit, lot, { fx, fz, nx, nz }, theme, seed, n, adCount, light);
+      else if (theme === "mehwar") raiseCompound(kit, lot, { fx, fz, nx, nz }, seed, n, light);
+      else if (theme === "road9" && n % 3 === 2) raiseVilla(kit, lot, { fx, fz, nx, nz }, seed, n, light);
+      else raise(kit, lot, { fx, fz, nx, nz }, theme, seed, n, adCount, light);
       n++;
       run++;
       dist += w;
-      if (run % 7 === 0) {
+      if (run % (modern ? 3 : 7) === 0) {
         const gap = at(dist + 1.6);
         kit.gaps.push({ x: gap.x + gap.nx * 0.6, z: gap.z + gap.nz * 0.6 });
         dist += 3.2;
@@ -168,7 +191,7 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     }
   }
 
-  if (theme !== "corniche") hangBunting(kit, samples, roadHalf);
+  if (!modern && theme !== "corniche" && theme !== "road9") hangBunting(kit, samples, roadHalf);
   return kit;
 }
 
@@ -187,13 +210,13 @@ function raise(
   const rz = nx;
   const w = lot.w;
   const yaw = Math.atan2(-rz, rx);
-  const floors = theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : 2 + Math.floor(mix(seed + 1) * 4);
+  const floors = theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : 2 + Math.floor(mix(seed + 1) * 4);
   const height = GROUND + floors * FLOOR + 0.35;
-  const brick = theme !== "corniche" && n % 5 === 3;
+  const brick = theme === "shubra" ? n % 5 < 2 : theme !== "corniche" && theme !== "road9" && n % 5 === 3;
   const wall = pick(PLASTER[theme], seed + 2);
   const shutter = pick(SHUTTERS, seed + 3);
   const shop = n % SHOPS.length;
-  const hasAd = adCount > 0 && n % 4 === 1 && floors >= 2;
+  const hasAd = adCount > 0 && n % (theme === "road9" ? 8 : 4) === 1 && floors >= 2;
 
   // r runs along the front, o comes out towards the road.
   const spot = (r: number, y: number, o: number): Vec => [fx + rx * r - nx * o, y, fz + rz * r - nz * o];
@@ -382,4 +405,185 @@ function hangBunting(kit: FacadeKit, samples: StreetSample[], roadHalf: number) 
       kit.quads.push({ corners: [m, m, b, a], cell: { kind: "plain" }, tint: CLOTH[(k + i) % CLOTH.length]! });
     }
   }
+}
+
+type Front = { fx: number; fz: number; nx: number; nz: number };
+
+/** Drawing helpers in the frame of one building: `r` along the front, `y` up, `o` towards the road. */
+function draw(kit: FacadeKit, face: Front) {
+  const { fx, fz, nx, nz } = face;
+  const rx = -nz;
+  const rz = nx;
+  const yaw = Math.atan2(-rz, rx);
+  const spot = (r: number, y: number, o: number): Vec => [fx + rx * r - nx * o, y, fz + rz * r - nz * o];
+  const box = (r: number, y: number, o: number, sx: number, sy: number, sz: number, tint: number) => {
+    const [x, yy, z] = spot(r, y, o);
+    kit.boxes.push({ x, y: yy, z, yaw, sx, sy, sz, tint });
+  };
+  const pane = (r0: number, r1: number, y0: number, y1: number, o: number, cell: Cell, tint = 0xffffff) => {
+    kit.quads.push({ corners: [spot(r0, y0, o), spot(r1, y0, o), spot(r1, y1, o), spot(r0, y1, o)], cell, tint });
+  };
+  /** Glass on the front and on both sides, `deep` meters back. */
+  const glaze = (r0: number, r1: number, y0: number, y1: number, o: number, deep: number, tint: number) => {
+    const tall = (y1 - y0) / 6.2;
+    const add = (a: Vec, b: Vec, wide: number) => kit.glass.push({ corners: [a, b, [b[0], y1, b[2]], [a[0], y1, a[2]]], u: wide / 5.2, v: tall, tint });
+    add(spot(r0, y0, o), spot(r1, y0, o), r1 - r0);
+    add(spot(r0, y0, o - deep), spot(r0, y0, o), deep);
+    add(spot(r1, y0, o), spot(r1, y0, o - deep), deep);
+  };
+  return { spot, box, pane, glaze, yaw };
+}
+
+const GLASS_TINTS = [0x9fc4d6, 0x86b3a8, 0xa9b8cc, 0xc9b58a, 0x7fa6c4];
+const LEAF = 0x4f8a45;
+
+/** Offices, banks and malls: glass over a row of tall shop fronts. */
+function raiseGlass(kit: FacadeKit, lot: Lot, face: Front, theme: Theme, seed: number, n: number, adCount: number, light: boolean) {
+  const { spot, box, pane, glaze, yaw } = draw(kit, face);
+  const w = lot.w;
+  const d = lot.d;
+  const ground = 3.9;
+  const step = 3.1;
+  const mall = theme === "mehwar" || n % 4 === 2;
+  const floors = mall ? 2 : 3 + Math.floor(mix(seed + 1) * 4);
+  const top = ground + floors * step;
+  const stone = pick(PLASTER[theme], seed + 2);
+  const tint = pick(GLASS_TINTS, seed + 5);
+  const kind = n % 3;
+  // New stone is clean, so it goes with the plain boxes and not with the stained plaster.
+  kit.boxes.push({ x: lot.x, y: top / 2, z: lot.z, yaw, sx: w - 0.2, sy: top, sz: d - 0.2, tint: stone });
+  const units = Math.max(2, Math.round(w / 5.2));
+  for (let i = 0; i < units; i++) pane(-w * 0.48 + (w * 0.96 * i) / units + 0.08, -w * 0.48 + (w * 0.96 * (i + 1)) / units - 0.08, 0.12, ground - 0.35, 0.05, { kind: "shop", index: (n * 3 + i) % 8 });
+  box(0, ground - 0.1, 0.4, w * 0.98, 0.22, 1.1, 0xf4f1ea);
+  if (kind === 0) {
+    // A clean glass block with thin steel fins.
+    glaze(-w * 0.485, w * 0.485, ground, top, 0.16, d - 0.4, tint);
+    const fins = light ? 4 : Math.round(w / 2.4);
+    for (let i = 0; i <= fins; i++) box(-w * 0.485 + (w * 0.97 * i) / fins, (ground + top) / 2, 0.3, 0.07, top - ground, 0.28, 0xe9ecee);
+  } else if (kind === 1) {
+    // Stone floors with ribbon windows.
+    for (let f = 0; f < floors; f++) {
+      const y = ground + f * step;
+      glaze(-w * 0.47, w * 0.47, y + 0.75, y + step - 0.35, 0.1, d - 0.5, tint);
+      box(0, y + 0.22, 0.14, w * 0.99, 1, 0.34, stone);
+    }
+  } else {
+    // A white frame around a glass heart, with a lift tower.
+    glaze(-w * 0.44, w * 0.3, ground + 0.4, top - 0.7, 0.1, d - 0.6, tint);
+    box(-w * 0.465, (ground + top) / 2, 0.3, 0.7, top - ground, 0.9, 0xfaf8f3);
+    box(w * 0.33, (ground + top) / 2, 0.3, 0.7, top - ground, 0.9, 0xfaf8f3);
+    box(-w * 0.07, top - 0.3, 0.3, w * 0.84, 0.8, 0.9, 0xfaf8f3);
+    box(w * 0.42, top / 2 + 0.7, -0.2, w * 0.15, top + 1.4, 1.2, 0x8f7a5c);
+  }
+  box(0, top + 0.16, 0, w, 0.36, 0.4, 0xf4f1ea);
+  // Entrance canopy with two columns.
+  box(w * 0.05, 3.15, 1.25, 3.4, 0.16, 1.9, 0x2b2f33);
+  for (const r of [-1.45, 1.45]) box(w * 0.05 + r, 1.6, 2, 0.14, 3.1, 0.14, 0xc9ced2);
+  for (const r of light ? [-w * 0.4] : [-w * 0.42, w * 0.42, -w * 0.2]) {
+    box(r, 0.4, 1, 0.8, 0.6, 0.8, 0xe9e5dc);
+    box(r, 0.95, 1, 0.66, 0.7, 0.66, LEAF);
+  }
+  if (adCount > 0 && n % 3 === 1 && floors >= 2) {
+    const half = Math.min(3.4, w * 0.24);
+    const y0 = ground + 0.9;
+    box(0, y0 + half * 0.5, 0.42, half * 2 + 0.3, half + 0.3, 0.2, 0x15181b);
+    kit.ads.push({ corners: [spot(-half, y0, 0.54), spot(half, y0, 0.54), spot(half, y0 + half, 0.54), spot(-half, y0 + half, 0.54)], cell: { kind: "plain" }, tint: 0xffffff, ad: Math.floor(n / 3) % adCount });
+  }
+  for (const [r, size] of [[-w * 0.25, 1.6], [w * 0.1, 1.1], [w * 0.28, 1.4]] as const) box(r, top + 0.75, -2, size, 0.9, 1.2, 0xc3c8cc);
+}
+
+/** A walled housing compound: stone wall, hedge, and cream blocks behind. */
+function raiseCompound(kit: FacadeKit, lot: Lot, face: Front, seed: number, n: number, light: boolean) {
+  const { box, pane, yaw } = draw(kit, face);
+  const w = lot.w;
+  const gate = n % 5 === 3;
+  const stone = 0xd9c39a;
+  if (gate) {
+    // The way in: two towers, a sign beam, a barrier and a guard room.
+    for (const r of [-3.4, 3.4]) {
+      box(r, 2.6, -0.2, 1.3, 5.2, 1.3, stone);
+      box(r, 5.35, -0.2, 1.7, 0.3, 1.7, 0xf6efdf);
+    }
+    box(0, 4.5, -0.2, 6, 0.9, 0.6, 0xf6efdf);
+    pane(-2.6, 2.6, 4.12, 4.88, 0.12, { kind: "plain" }, 0x7a5a30);
+    box(-1.2, 1, 0.3, 4, 0.1, 0.1, 0xd23c2a);
+    for (const r of [-2.4, -1.2, 0]) box(r, 1, 0.3, 0.5, 0.11, 0.11, 0xf7f7f4);
+    box(2.1, 1.2, -0.4, 1.5, 2.4, 1.5, 0xf1ede4);
+  }
+  for (const side of [-1, 1]) {
+    const from = gate ? 4 : 0;
+    const wide = w / 2 - from;
+    if (wide < 0.6) continue;
+    const mid = side * (from + wide / 2);
+    box(mid, 1.05, 0, wide, 2.1, 0.34, stone);
+    box(mid, 2.18, 0, wide, 0.16, 0.5, 0xf6efdf);
+    box(mid, 2.6, -0.45, wide, 0.9, 0.7, LEAF);
+    box(mid, 0.35, 0.5, wide, 0.5, 0.5, 0x6aa04e);
+    for (let r = from + 0.3; r < w / 2; r += 3.2) box(side * r, 1.25, 0.06, 0.5, 2.5, 0.5, 0xe8d8b4);
+  }
+  // Apartment blocks.
+  const wall = pick(PLASTER.mehwar, seed + 2);
+  const floors = 3 + Math.floor(mix(seed + 1) * 2);
+  const height = floors * 2.9 + 0.8;
+  const back = Math.min(4, lot.d * 0.5);
+  const half = w * 0.4;
+  const depth = lot.d - back;
+  const centre = -back - depth / 2;
+  const middle = draw(kit, face).spot(0, height / 2, centre);
+  kit.boxes.push({ x: middle[0], y: height / 2, z: middle[2], yaw, sx: half * 2, sy: height, sz: depth, tint: wall });
+  box(0, height + 0.12, -back + 0.1, half * 2 + 0.4, 0.3, 0.5, 0xf6efdf);
+  const cols = light ? 3 : Math.max(3, Math.round((half * 2) / 3));
+  for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
+    const r = -half + (half * 2 * (c + 0.5)) / cols;
+    const y = 0.7 + f * 2.9;
+    const open = (c + f + n) % 2 === 0;
+    pane(r - 0.7, r + 0.7, y + (open ? 0 : 0.5), y + 2, -back + 0.03, { kind: open ? "door" : mix(seed + f * 7 + c) > 0.7 ? "lit" : "glass" }, 0xffffff);
+    if (open) {
+      box(r, y - 0.08, -back + 0.55, 2.1, 0.14, 1.1, 0xf6efdf);
+      box(r, y + 0.42, -back + 1.05, 2.1, 0.8, 0.06, 0xe3d3b0);
+    }
+  }
+  box(half * 0.5, height + 0.9, -back - 1, 1.6, 1.4, 1.6, 0xb5583c);
+}
+
+/** An old Maadi villa behind a garden fence, with a red tiled roof. */
+function raiseVilla(kit: FacadeKit, lot: Lot, face: Front, seed: number, n: number, light: boolean) {
+  const { spot, box, pane, yaw } = draw(kit, face);
+  const w = lot.w;
+  const back = lot.d > 4 ? 1.5 : 0.5;
+  const half = w * 0.4;
+  const depth = lot.d - back;
+  const height = 5.6;
+  const wall = pick(PLASTER.road9, seed + 2);
+  const middle = spot(0, 0, -back - depth / 2);
+  kit.walls.push({ x: middle[0], y: height / 2, z: middle[2], yaw, sx: half * 2, sy: height, sz: depth, tint: wall });
+  // Fence, gate posts and the garden.
+  for (const side of [-1, 1]) {
+    box(side * w * 0.29, 0.4, 0.1, w * 0.38, 0.7, 0.2, 0xe9dcc0);
+    for (let k = 0; k < (light ? 4 : 8); k++) box(side * (w * 0.12 + (w * 0.36 * k) / 7), 1.15, 0.1, 0.05, 0.85, 0.05, 0x2f4a3a);
+    box(side * w * 0.29, 1.56, 0.1, w * 0.38, 0.06, 0.06, 0x2f4a3a);
+    box(side * w * 0.09, 0.95, 0.1, 0.36, 1.9, 0.36, 0xe3d2ae);
+    box(side * w * 0.09, 2, 0.1, 0.24, 0.24, 0.24, 0xfff0c8);
+    box(side * w * 0.3, 1, -0.55, w * 0.3, 1.1, 0.6, LEAF);
+    box(side * w * 0.33, 1.75, -0.5, 0.7, 0.5, 0.5, n % 2 ? 0xc9408a : 0xe0762f);
+  }
+  const shutter = [0x2f6b4a, 0x3c6f94, 0x7a4a2c][n % 3]!;
+  const front = -back + 0.03;
+  pane(-0.55, 0.55, 0.3, 2.3, front, { kind: "door" }, 0x6b4426);
+  for (const f of [0, 1]) for (const r of [-half * 0.62, half * 0.62, ...(f ? [0] : [])]) pane(r - 0.5, r + 0.5, 0.95 + f * 2.7, 2.35 + f * 2.7, front, { kind: mix(seed + f + r) > 0.5 ? "ajar" : "shutter" }, shutter);
+  box(0, 2.72, front + 0.55, 2.6, 0.12, 1.1, 0xf6efdf);
+  for (const r of [-1.15, 1.15]) box(r, 1.4, front + 1, 0.18, 2.6, 0.18, 0xf6efdf);
+  for (let k = 0; k < 4; k++) pane(-1.3 + k * 0.65, -0.65 + k * 0.65, 2.8, 3.4, front + 1.05, { kind: "rail" }, 0xf6efdf);
+  // Tiled roof: four slopes up to a short ridge.
+  const e = half + 0.45;
+  const near = -back + 0.45;
+  const rear = -back - depth - 0.2;
+  const ridge = height + 1.7;
+  const centre = (near + rear) / 2;
+  const cut = Math.min(e * 0.6, depth * 0.45);
+  const slope = (a: Vec, b: Vec, c: Vec, f: Vec, tint: number) => kit.quads.push({ corners: [a, b, c, f], cell: { kind: "plain" }, tint });
+  slope(spot(-e, height, near), spot(e, height, near), spot(e - cut, ridge, centre), spot(-e + cut, ridge, centre), 0xb5583c);
+  slope(spot(-e, height, rear), spot(-e, height, near), spot(-e + cut, ridge, centre), spot(-e + cut, ridge, centre), 0x9c4830);
+  slope(spot(e, height, near), spot(e, height, rear), spot(e - cut, ridge, centre), spot(e - cut, ridge, centre), 0x9c4830);
+  box(0, height + 0.02, near - 0.05, e * 2, 0.16, 0.16, 0xf6efdf);
 }
