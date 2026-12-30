@@ -10,7 +10,7 @@ import { linesFor, applyLinePack, boardLine, rideLine, dropLine, hurryLine, pick
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
-import { CLIPS, clipName } from "./voice-clips";
+import { CLIPS, clipName, voicePitch } from "./voice-clips";
 import { drawGarage, type GarageTab } from "./garage-panel";
 import { OIL_DUE, PAINTS, STICKERS, bumpKeep, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
 import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
@@ -511,7 +511,7 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<button type='button' class='go' data-act='start'>ابدأ السباق</button>" +
     "<p class='hint'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
-    "<p class='hint'>موديلات: Vinish.dev · CC BY 4.0</p>" +
+    "<p class='hint'>موديلات: Vinish.dev · CC BY 4.0 · الأصوات مُصنّعة: tiny-voca · Apache 2.0</p>" +
     "<p class='best' data-k='best'></p>" +
     "</div>";
 
@@ -2901,7 +2901,8 @@ export function mountRace(host: HTMLElement) {
     if (sayCd > 0) return;
     sayCd = 1.7;
     shout(text, hold);
-    speak(text, "man", "talk");
+    // The driver never talks over the rider.
+    if (bubbleLeft <= 0) speak(text, "man", "talk");
   }
 
   /** A recorded line when there is one. Otherwise the phone reads it, spelled the way Cairo says it. */
@@ -2910,9 +2911,7 @@ export function mountRace(host: HTMLElement) {
     const clip = clipName(voice, text);
     try {
       if (CLIPS.has(clip)) {
-        clipPlayer?.pause();
-        clipPlayer = new Audio(modelUrl(`${clip}.mp3`).replace("/models/", "/voices/"));
-        void clipPlayer.play().catch(() => undefined);
+        void playClip(clip, active ? voicePitch(active.name) : 1);
         return;
       }
       if (typeof speechSynthesis === "undefined") return;
@@ -2930,7 +2929,45 @@ export function mountRace(host: HTMLElement) {
       /* no voice on this device */
     }
   }
-  let clipPlayer: HTMLAudioElement | null = null;
+
+  const clipSounds = new Map<string, Promise<AudioBuffer | null>>();
+  let clipNow: AudioBufferSourceNode | null = null;
+  let clipTurn = 0;
+
+  async function playClip(name: string, pitch: number) {
+    ensureAudio();
+    const ctx = audioCtx;
+    if (!ctx) return;
+    const turn = ++clipTurn;
+    let sound = clipSounds.get(name);
+    if (!sound) {
+      sound = fetch(modelUrl(`${name}.mp3`).replace("/models/", "/voices/"))
+        .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
+        .then((data) => ctx.decodeAudioData(data))
+        .catch(() => {
+          clipSounds.delete(name);
+          return null;
+        });
+      clipSounds.set(name, sound);
+    }
+    const buffer = await sound;
+    // A newer line, or a slow connection, makes this one pointless.
+    if (!buffer || turn !== clipTurn || ctx.state === "closed") return;
+    try {
+      clipNow?.stop();
+    } catch {
+      /* already over */
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = pitch;
+    const gain = ctx.createGain();
+    gain.gain.value = 1.1;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.start();
+    clipNow = source;
+  }
 
   function shout(text?: string, hold = 1.35) {
     phrase.classList.remove("count");

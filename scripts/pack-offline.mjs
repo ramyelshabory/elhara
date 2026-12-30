@@ -34,6 +34,11 @@ for (const name of readdirSync(modelsDir)) {
   models[name] = readFileSync(join(modelsDir, name)).toString("base64");
 }
 
+const voicesDir = join(root, "public", "voices");
+for (const name of readdirSync(voicesDir)) {
+  if (name.endsWith(".mp3")) models[name] = readFileSync(join(voicesDir, name)).toString("base64");
+}
+
 const adsDir = join(root, "public", "ads");
 const ads = {};
 for (const name of readdirSync(adsDir)) {
