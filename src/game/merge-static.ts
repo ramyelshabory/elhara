@@ -114,3 +114,83 @@ export function bakeColors(root: THREE.Object3D, material: THREE.Material, movin
   }
   root.add(baked);
 }
+
+/** Turns a whole model into one shape that carries its colours. Pictures and glow are left out. */
+export function flatten(root: THREE.Object3D): THREE.BufferGeometry | null {
+  root.updateMatrixWorld(true);
+  const toRoot = root.matrixWorld.clone().invert();
+  const parts: THREE.BufferGeometry[] = [];
+  const tint = new THREE.Color();
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh) || Array.isArray(node.material)) return;
+    let shown = true;
+    node.traverseAncestors((parent) => (shown &&= parent.visible));
+    const look = node.material as THREE.MeshStandardMaterial;
+    // Soft ground shadows are see-through planes, not part of the body.
+    if (!shown || !node.visible || (look.transparent && look.type === "MeshBasicMaterial")) return;
+    const source = node.geometry.index ? node.geometry.toNonIndexed() : (node.geometry as THREE.BufferGeometry);
+    const { position, normal, color } = source.attributes;
+    if (!position || !normal) return;
+    const part = new THREE.BufferGeometry();
+    const spots = new Float32Array(position.count * 3);
+    const normals = new Float32Array(position.count * 3);
+    const colors = new Float32Array(position.count * 3);
+    for (let i = 0; i < position.count; i++) {
+      spots.set([position.getX(i), position.getY(i), position.getZ(i)], i * 3);
+      normals.set([normal.getX(i), normal.getY(i), normal.getZ(i)], i * 3);
+      tint.copy(look.color);
+      if (look.transparent) tint.multiplyScalar(0.28);
+      if (color && look.vertexColors) tint.setRGB(color.getX(i), color.getY(i), color.getZ(i));
+      tint.toArray(colors, i * 3);
+    }
+    part.setAttribute("position", new THREE.BufferAttribute(spots, 3));
+    part.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    part.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    parts.push(part.applyMatrix4(toRoot.clone().multiply(node.matrixWorld)));
+  });
+  const merged = parts.length ? mergeGeometries(parts, false) : null;
+  for (const part of parts) part.dispose();
+  return merged;
+}
+
+/** A lighter copy of a shape: corners inside one small cube become one corner, and flat triangles go away. */
+export function thin(shape: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
+  const from = shape.attributes.position!;
+  const paint = shape.attributes.color!;
+  const cubes = new Map<string, { x: number; y: number; z: number; n: number; id: number }>();
+  const corner = (i: number) => {
+    const [x, y, z] = [from.getX(i), from.getY(i), from.getZ(i)];
+    const key = `${Math.round(x / cell)},${Math.round(y / cell)},${Math.round(z / cell)}`;
+    let cube = cubes.get(key);
+    if (!cube) cubes.set(key, (cube = { x: 0, y: 0, z: 0, n: 0, id: cubes.size }));
+    cube.x += x;
+    cube.y += y;
+    cube.z += z;
+    cube.n += 1;
+    return cube;
+  };
+  const kept: Array<{ at: number; corners: [ReturnType<typeof corner>, ReturnType<typeof corner>, ReturnType<typeof corner>] }> = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < from.count; i += 3) {
+    const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
+    if (a === b || b === c || a === c) continue;
+    const low = Math.min(a.id, b.id, c.id);
+    const key = (low === a.id ? [a, b, c] : low === b.id ? [b, c, a] : [c, a, b]).map((one) => one.id).join();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push({ at: i, corners: [a, b, c] });
+  }
+  const spots = new Float32Array(kept.length * 9);
+  const colors = new Float32Array(kept.length * 9);
+  kept.forEach(({ at, corners }, k) => {
+    corners.forEach((one, j) => {
+      spots.set([one.x / one.n, one.y / one.n, one.z / one.n], k * 9 + j * 3);
+      colors.set([paint.getX(at + j), paint.getY(at + j), paint.getZ(at + j)], k * 9 + j * 3);
+    });
+  });
+  const light = new THREE.BufferGeometry();
+  light.setAttribute("position", new THREE.BufferAttribute(spots, 3));
+  light.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  light.computeVertexNormals();
+  return light;
+}
