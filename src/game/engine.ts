@@ -9,6 +9,7 @@ import { baseFare, canSteal, cargoFare, closePassPay, dealCargo, dealOffers, far
 import { applyLinePack, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
+import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
 import { bakeColors, mergeStatic } from "./merge-static";
 import { BAY_HALF, ERRAND_PAYS, FOOD_BAY_BACK, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
 import { COMMENT_GAP, COMMENT_HOLD, MOOD_START, moodFace, newSense, riderType, senseRide, shiftMood, tipFor, type RideEvent } from "./rider-mood";
@@ -123,7 +124,7 @@ const VARIANTS: Variant[] = [
   { id: "moto-race", family: "moto", name: "تروسيكل سباق", paint: 0xe36a1c, accent: 0x1d4e89, trim: 0x1a1a1a, sx: 0.94, sy: 0.9, sz: 1.12, spoiler: true, stats: { accel: 14.2, brake: 16, max: 22.2, drag: 2.1, turn: 2.15, radius: 0.84 } },
   { id: "moto-green", family: "moto", name: "تروسيكل أخضر", paint: 0xc6f135, accent: 0x243044, trim: 0xf7f7f8, sx: 1, sy: 1.04, sz: 1, spoiler: false, stats: { accel: 12.8, brake: 15, max: 19.6, drag: 2.3, turn: 2.05, radius: 0.88 } },
   { id: "moto-light", family: "moto", name: "تروسيكل خفيف", paint: 0xf4f6f8, accent: 0xd22525, trim: 0x1a1a1a, sx: 0.86, sy: 0.92, sz: 0.94, spoiler: false, stats: { accel: 15, brake: 15, max: 23.6, drag: 2, turn: 2.25, radius: 0.78 } },
-  { id: "moto-heavy", family: "moto", name: "تروسيكل ثقيل", paint: 0x4a2c1a, accent: 0xf0c014, trim: 0x1a1a1a, sx: 1.16, sy: 1.08, sz: 1.1, spoiler: false, stats: { accel: 10.4, brake: 16, max: 16.4, drag: 2.7, turn: 1.7, radius: 1.05 } },
+  { id: "moto-heavy", family: "moto", name: "تروسيكل ثقيل", paint: 0x0826a0, accent: 0xf0c014, trim: 0x1a1a1a, sx: 1.16, sy: 1.08, sz: 1.1, spoiler: false, stats: { accel: 10.4, brake: 16, max: 16.4, drag: 2.7, turn: 1.7, radius: 1.05 } },
 ];
 
 function variantsOf(family: VehicleId) {
@@ -962,11 +963,6 @@ export function mountRace(host: HTMLElement) {
     "scoot-classic": "moped.glb",
     "scoot-night": "seated-scooter.glb",
     "scoot-light": "rental-scooter.glb",
-    "moto-work": "box-trike.glb",
-    "moto-race": "cruiser-trike.glb",
-    "moto-green": "dog-trike.glb",
-    "moto-light": "market-trike.glb",
-    "moto-heavy": "coffee-trike.glb",
     "tuk-balad": "tuk.glb",
     "tuk-race": "tuk.glb",
     "tuk-night": "tuk.glb",
@@ -1118,7 +1114,46 @@ export function mountRace(host: HTMLElement) {
     return { root, visual, wheels, rider: person };
   }
 
+  const trikePaints = new Map<number, THREE.MeshPhysicalMaterial>();
+  let trikePlate: THREE.MeshStandardMaterial | null = null;
+
+  function buildTrike(kit: Variant, who: RiderId) {
+    const root = new THREE.Group();
+    const visual = new THREE.Group();
+    root.add(visual);
+    visual.scale.set(0.98 + (kit.sx - 1) * 0.35, 0.98 + (kit.sy - 1) * 0.25, 0.98 + (kit.sz - 1) * 0.35);
+    let gloss = trikePaints.get(kit.paint);
+    if (!gloss) {
+      gloss = new THREE.MeshPhysicalMaterial({ color: kit.paint, roughness: 0.4, metalness: 0.1, clearcoat: 0.5, clearcoatRoughness: 0.25, envMapIntensity: 0.7 });
+      trikePaints.set(kit.paint, gloss);
+      disposables.push(gloss);
+    }
+    const { body, wheels } = buildCargoTrike(gloss, kit.accent, mat);
+    mergeStatic(body, [], true);
+    visual.add(body);
+    for (const wheel of wheels) visual.add(wheel.pivot);
+    if (!trikePlate) {
+      trikePlate = new THREE.MeshStandardMaterial({ map: makeSignTexture("الحارة", "#17181b", "#ffffff"), roughness: 0.5 });
+      disposables.push(trikePlate);
+    }
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), trikePlate);
+    plate.position.set(0, BED_TOP + 0.17, 1.375);
+    visual.add(plate);
+    const person = makeRider(who);
+    person.root.position.set(0, 0.62, -0.2);
+    person.root.scale.setScalar(0.68);
+    person.baseY = 0.62;
+    poseRider(person, "moto");
+    visual.add(person.root);
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 16), contactMat);
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.03;
+    root.add(blob);
+    return { root, visual, wheels, rider: person };
+  }
+
   function buildVehicle(kind: VehicleId, who: RiderId, kit: Variant) {
+    if (kind === "moto") return buildTrike(kit, who);
     const file = MODEL_FILES[kit.id];
     const imported = file ? modelTemplates.get(file) : undefined;
     if (imported && kind === "car") return buildImportedCar(kit, who, imported);
@@ -1483,36 +1518,10 @@ export function mountRace(host: HTMLElement) {
       wheelAt(visual, wheels, 0.78, 0.34, -1.15, 0.34, 0.22, 0x222222);
       wheelAt(visual, wheels, -0.78, 0.34, 1.18, 0.34, 0.24, 0x222222);
       wheelAt(visual, wheels, 0.78, 0.34, 1.18, 0.34, 0.24, 0x222222);
-    } else {
-      const frameC = 0x1a1a1a;
-      const tankC = kitPaint;
-      const bedC = kitAccent;
-      const tank = solidBox(0.42, 0.28, 0.7, tankC, 0.35, 0.2);
-      tank.position.set(0, 0.78, -0.15);
-      const seat = solidBox(0.36, 0.1, 0.42, 0x161616, 0.6);
-      seat.position.set(0, 0.86, 0.28);
-      const bed = solidBox(0.85, 0.28, 0.7, bedC, 0.5, 0.1);
-      bed.position.set(0, 0.62, 0.72);
-      const rail = solidBox(0.08, 0.28, 0.7, frameC, 0.4, 0.3);
-      rail.position.set(-0.4, 0.88, 0.72);
-      const railR = rail.clone();
-      railR.position.x = 0.4;
-      const stem = solidBox(0.05, 0.4, 0.05, frameC, 0.3, 0.45);
-      stem.position.set(0, 0.95, -0.7);
-      const bar = solidBox(0.7, 0.04, 0.05, frameC, 0.3, 0.4);
-      bar.position.set(0, 1.16, -0.7);
-      const fork = tube(new THREE.Vector3(0, 0.85, -0.62), new THREE.Vector3(0, 0.36, -1.05), 0.03, 0xc5c9ce);
-      person.root.position.set(0, 0.78, 0.12);
-      person.baseY = 0.78;
-      poseRider(person, "moto");
-      visual.add(tank, seat, bed, rail, railR, stem, bar, fork, person.root);
-      wheelAt(visual, wheels, 0, 0.36, -1.05, 0.36, 0.14, tankC);
-      wheelAt(visual, wheels, -0.4, 0.34, 0.7, 0.34, 0.16, 0x222222);
-      wheelAt(visual, wheels, 0.4, 0.34, 0.7, 0.34, 0.16, 0x222222);
     }
 
     shinePaint(visual, [kitPaint, kitAccent]);
-    const rearZ = kind === "car" ? 1.72 : kind === "tuktuk" ? 0.98 : kind === "bicycle" ? 0.78 : kind === "scooter" ? 0.7 : 0.95;
+    const rearZ = kind === "car" ? 1.72 : kind === "tuktuk" ? 0.98 : kind === "bicycle" ? 0.78 : 0.7;
     const rearY = kind === "car" ? 0.78 : kind === "bicycle" ? 0.62 : 0.72;
     const rearW = kind === "car" ? 1.15 : kind === "tuktuk" ? 0.9 : kind === "bicycle" ? 0.12 : 0.42;
     const rearBar = new THREE.Mesh(new THREE.BoxGeometry(rearW, 0.07, 0.045), rearGlowMat);
@@ -2779,7 +2788,7 @@ export function mountRace(host: HTMLElement) {
   function spawnActor(variant: Variant, who: RiderId, x: number, z: number, cruise: number, isPlayer = false): Actor {
     const built = buildVehicle(variant.family, who, variant);
     for (const wheel of built.wheels) mergeStatic(wheel.pivot, [], true);
-    if (variant.family === "tuktuk") built.visual.add(addTailLights(built.root, isPlayer ? tailMat : rearGlowMat));
+    if (variant.family === "tuktuk" || variant.family === "moto") built.visual.add(addTailLights(built.root, isPlayer ? tailMat : rearGlowMat));
     scene.add(built.root);
     return {
       kind: variant.family,
@@ -3387,7 +3396,7 @@ export function mountRace(host: HTMLElement) {
 
   function seatLocal(out: THREE.Vector3) {
     const kind = player?.kind;
-    if (passenger?.voice === "crate") out.set(0, 0.78, 0.55);
+    if (passenger?.voice === "crate") out.set(0, kind === "moto" ? BED_TOP - 0.1 : 0.78, kind === "moto" ? BED_MIDDLE : 0.55);
     else if (kind === "car") out.set(0.42, 0.72, 0.22);
     else if (kind === "bicycle" || kind === "scooter") out.set(0.22, 0.78, 0.36);
     else out.set(0.46, 1.05, 0.42);
