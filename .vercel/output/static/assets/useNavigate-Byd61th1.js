@@ -1,1 +1,0 @@
-import{t as e}from"./useRouter-CwH-AH36.js";import{i as t,t as n}from"./react-D-Fs45tc.js";var r=t(n(),1);function i(t){let n=e();return r.useCallback(e=>n.navigate({...e,from:e.from??t?.from}),[t?.from,n])}export{i as t};
