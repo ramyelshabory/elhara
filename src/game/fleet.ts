@@ -1,0 +1,131 @@
+/** One working day for the drivers. A ten minute shift holds five of them. */
+export const WORK_DAY = 120;
+/** The tuk needs this rating before anyone trusts you with a second one. */
+export const FLEET_STARS = 3;
+/** Money a tuk can hold before its driver stops and waits for you to collect. */
+export const SAFE_DAYS = 10;
+export const BROKEN = 20;
+
+export type DriverId = "calm" | "steady" | "wild";
+export const DRIVERS: Array<{ id: DriverId; icon: string; title: string; note: string; pay: number; wear: number; names: string[] }> = [
+  { id: "calm", icon: "🧔", title: "هادي", note: "يومية قليلة وبيحافظ على التوك", pay: 65, wear: 3, names: ["عم سيد", "عم رجب", "الحاج فتحي", "عم شعبان"] },
+  { id: "steady", icon: "👨", title: "شاطر", note: "يومية كويسة وتصليح معقول", pay: 90, wear: 6, names: ["كريم", "محمود", "مصطفى", "إسلام"] },
+  { id: "wild", icon: "😎", title: "متهور", note: "يومية عالية وبيكسّر التوك", pay: 120, wear: 12, names: ["ميدو", "بيبو", "شيكا", "زيزو"] },
+];
+
+/** What the garage is at each level. Level 0 is a second tuk parked in the street. */
+export const GARAGES = [
+  { name: "من غير جراج", slots: 1, price: 0, shop: 0 },
+  { name: "جراج المعلم", slots: 3, price: 25_000, shop: 120 },
+  { name: "جراج كبير", slots: 5, price: 18_000, shop: 200 },
+  { name: "جراج الحتة كلها", slots: 10, price: 45_000, shop: 320 },
+] as const;
+
+export type FleetTuk = { driver: DriverId; name: string; health: number; safe: number };
+export type Fleet = { garage: number; tuks: FleetTuk[]; /** Seconds into the current day. */ clock: number; /** Workshop money waiting. */ shop: number };
+
+export const newFleet = (): Fleet => ({ garage: 0, tuks: [], clock: 0, shop: 0 });
+export const driverOf = (id: DriverId) => DRIVERS.find((driver) => driver.id === id)!;
+
+const num = (value: unknown, low: number, high: number, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback);
+
+export function readFleet(text: string | null): Fleet {
+  const clean = newFleet();
+  try {
+    const raw = JSON.parse(text ?? "null") as Partial<Fleet> | null;
+    if (!raw || typeof raw !== "object") return clean;
+    clean.garage = Math.trunc(num(raw.garage, 0, GARAGES.length - 1, 0));
+    clean.clock = num(raw.clock, 0, WORK_DAY, 0);
+    clean.shop = Math.round(num(raw.shop, 0, GARAGES[clean.garage]!.shop * SAFE_DAYS, 0));
+    for (const tuk of Array.isArray(raw.tuks) ? raw.tuks : []) {
+      const driver = DRIVERS.find((item) => item.id === tuk?.driver);
+      if (!driver || clean.tuks.length >= GARAGES[clean.garage]!.slots) continue;
+      const name = driver.names.includes(tuk.name) ? tuk.name : driver.names[0]!;
+      clean.tuks.push({ driver: driver.id, name, health: num(tuk.health, 0, 100, 100), safe: Math.round(num(tuk.safe, 0, driver.pay * SAFE_DAYS, 0)) });
+    }
+    return clean;
+  } catch {
+    return newFleet();
+  }
+}
+
+export const slotsLeft = (fleet: Fleet) => GARAGES[fleet.garage]!.slots - fleet.tuks.length;
+/** Each tuk costs a little more than the last. */
+export const tukPrice = (fleet: Fleet) => 2500 + fleet.tuks.length * 500;
+
+type Deal = { fleet: Fleet; wallet: number } | null;
+
+export function hire(fleet: Fleet, driver: DriverId, wallet: number, stars: number): Deal {
+  const price = tukPrice(fleet);
+  if (stars < FLEET_STARS || slotsLeft(fleet) <= 0 || price > wallet) return null;
+  const { names } = driverOf(driver);
+  const name = names.find((item) => !fleet.tuks.some((tuk) => tuk.name === item)) ?? names[fleet.tuks.length % names.length]!;
+  return { fleet: { ...fleet, tuks: [...fleet.tuks, { driver, name, health: 100, safe: 0 }] }, wallet: wallet - price };
+}
+
+export const nextGarage = (fleet: Fleet) => GARAGES[fleet.garage + 1] ?? null;
+
+export function growGarage(fleet: Fleet, wallet: number): Deal {
+  const next = nextGarage(fleet);
+  // A garage with nobody working in it would be an empty room.
+  if (!next || next.price > wallet || fleet.tuks.length === 0) return null;
+  return { fleet: { ...fleet, garage: fleet.garage + 1 }, wallet: wallet - next.price };
+}
+
+/** With your own workshop you only pay for the parts. */
+export const fixPrice = (fleet: Fleet, health: number) => Math.ceil((100 - health) * (fleet.garage > 0 ? 1.5 : 3));
+
+export function fixTuk(fleet: Fleet, index: number, wallet: number): Deal {
+  const tuk = fleet.tuks[index];
+  if (!tuk || tuk.health >= 100) return null;
+  const price = fixPrice(fleet, tuk.health);
+  if (price > wallet) return null;
+  return { fleet: { ...fleet, tuks: fleet.tuks.map((item, i) => (i === index ? { ...item, health: 100 } : item)) }, wallet: wallet - price };
+}
+
+export const inSafe = (fleet: Fleet) => fleet.tuks.reduce((sum, tuk) => sum + tuk.safe, fleet.shop);
+
+export function collect(fleet: Fleet, wallet: number): Deal {
+  const money = inSafe(fleet);
+  if (money <= 0) return null;
+  return { fleet: { ...fleet, shop: 0, tuks: fleet.tuks.map((tuk) => ({ ...tuk, safe: 0 })) }, wallet: wallet + money };
+}
+
+export type DayNews = { earned: number; broke: string[] };
+
+/** Runs the clock. Every finished day pays each working tuk's driver share into the safe. */
+export function workOn(fleet: Fleet, seconds: number): { fleet: Fleet; news: DayNews | null } {
+  if (fleet.tuks.length === 0) return { fleet, news: null };
+  let clock = fleet.clock + seconds;
+  if (clock < WORK_DAY) return { fleet: { ...fleet, clock }, news: null };
+  const news: DayNews = { earned: 0, broke: [] };
+  let { shop } = fleet;
+  let tuks = fleet.tuks;
+  while (clock >= WORK_DAY) {
+    clock -= WORK_DAY;
+    const daily = GARAGES[fleet.garage]!.shop;
+    const added = Math.min(daily, daily * SAFE_DAYS - shop);
+    shop += added;
+    news.earned += added;
+    tuks = tuks.map((tuk) => {
+      const driver = driverOf(tuk.driver);
+      if (tuk.health <= BROKEN || tuk.safe >= driver.pay * SAFE_DAYS) return tuk;
+      const health = Math.max(0, tuk.health - driver.wear);
+      if (health <= BROKEN) news.broke.push(tuk.name);
+      news.earned += driver.pay;
+      return { ...tuk, health, safe: tuk.safe + driver.pay };
+    });
+  }
+  return { fleet: { ...fleet, clock, shop, tuks }, news };
+}
+
+export type Stage = { step: number; title: string; goal: string };
+
+/** Where the player is on the road from driver to garage owner. */
+export function journey(fleet: Fleet, stars: number): Stage {
+  if (fleet.garage > 0) {
+    return { step: 3, title: "صاحب جراج", goal: slotsLeft(fleet) > 0 ? "املا الجراج بتوكاتك شغالة" : nextGarage(fleet) ? "وسّع الجراج" : "الحتة كلها شغالة عندك" };
+  }
+  if (fleet.tuks.length > 0) return { step: 2, title: "بداية الأسطول", goal: "جمّع ٢٥ ألف وافتح جراج المعلم" };
+  return { step: 1, title: "سواق حر", goal: stars < FLEET_STARS ? "طوّر التوك لحد ٣ نجوم عشان تشتري التاني" : "اشتري توك تاني وعيّن عليه سواق" };
+}

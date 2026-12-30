@@ -11,8 +11,9 @@ import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
 import { CLIPS, clipName, voicePitch } from "./voice-clips";
+import { collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn, type Fleet } from "./fleet";
 import { drawGarage, type GarageTab } from "./garage-panel";
-import { OIL_DUE, PAINTS, STICKERS, bumpKeep, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
+import { OIL_DUE, tukRating, PAINTS, STICKERS, bumpKeep, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
 import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
 import { bakeColors, mergeStatic } from "./merge-static";
 import { BAY_HALF, ERRAND_PAYS, FOOD_BAY_BACK, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
@@ -503,7 +504,7 @@ export function mountRace(host: HTMLElement) {
     "<div id='garage' class='is-hidden'>" +
     "<p class='label'>تحديث التوكتوك · بعد التارجت جائزة وبعدين الورشة والبنزينة</p>" +
     "<div class='choices variants' id='garage-list'></div>" +
-    "<button type='button' class='download' data-act='garage'>ادخل الجراج · طوّر التوك</button>" +
+    "<button type='button' class='download' data-act='garage'>ادخل الجراج · التوك والسواقين</button>" +
     "</div>" +
     "<div class='gender'>" +
     "<button type='button' class='choice selected' data-rider='boy'><b>ولد</b><small>السائق</small></button>" +
@@ -631,6 +632,9 @@ export function mountRace(host: HTMLElement) {
   let shiftElapsed = 0;
   let lastCall = false;
   let workshop: Workshop = readWorkshop(null);
+  let fleet: Fleet = newFleet();
+  /** What the drivers made during this shift. */
+  let crewMoney = 0;
   let garageOpen = false;
   let garageTab: GarageTab = "power";
   let garageTurn = 0.6;
@@ -665,6 +669,7 @@ export function mountRace(host: HTMLElement) {
     wallet = Number(localStorage.getItem("hara-wallet")) || 0;
     earned = Number(localStorage.getItem("hara-earned")) || wallet;
     workshop = readWorkshop(localStorage.getItem("hara-workshop"));
+    fleet = readFleet(localStorage.getItem("hara-fleet"));
     const savedFuel = localStorage.getItem("hara-fuel");
     const savedBody = localStorage.getItem("hara-body");
     if (savedFuel != null) fuel = Math.max(0, Math.min(100, Number(savedFuel)));
@@ -2764,6 +2769,8 @@ export function mountRace(host: HTMLElement) {
     brushed: boolean;
     /** Seconds left of making room after a horn. */
     yieldFor: number;
+    /** The name of your driver, when this tuk is yours. */
+    ours: string;
   };
   const traffic: TrafficCar[] = [];
   // Shared by all street traffic. Its colors are on the vertices.
@@ -3624,6 +3631,7 @@ export function mountRace(host: HTMLElement) {
       localStorage.setItem("hara-wallet", String(wallet));
       localStorage.setItem("hara-earned", String(earned));
       localStorage.setItem("hara-workshop", JSON.stringify(workshop));
+      localStorage.setItem("hara-fleet", JSON.stringify(fleet));
     } catch {
       /* ignore quota */
     }
@@ -4190,6 +4198,23 @@ export function mountRace(host: HTMLElement) {
     built.visual.add(extras);
   }
 
+  let garageStrip: THREE.MeshStandardMaterial | null = null;
+  function garagePlate(root: THREE.Group, visual: THREE.Group) {
+    if (!garageStrip) {
+      garageStrip = new THREE.MeshStandardMaterial({ map: makeStripTexture("جراج المعلم"), roughness: 0.5 });
+      disposables.push(garageStrip);
+    }
+    const size = new THREE.Box3();
+    root.updateWorldMatrix(true, true);
+    root.traverse((node) => {
+      if (node instanceof THREE.Mesh && node.castShadow) size.expandByObject(node);
+    });
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.155), garageStrip);
+    plate.position.set(0, (size.min.y + (size.max.y - size.min.y) * 0.27) / visual.scale.y, (size.max.z + 0.012) / visual.scale.z);
+    plate.scale.set(1 / visual.scale.x, 1 / visual.scale.y, 1);
+    return plate;
+  }
+
   function makeStripTexture(text: string) {
     const c = document.createElement("canvas");
     c.width = 512;
@@ -4263,13 +4288,24 @@ export function mountRace(host: HTMLElement) {
   }
 
   function paintGaragePanel() {
-    drawGarage(garageSheet, garageTab, workshop, wallet, (event) => {
+    drawGarage(garageSheet, garageTab, workshop, fleet, wallet, (event) => {
       if ("close" in event) {
         closeGarage();
         return;
       }
       if ("tab" in event) garageTab = event.tab;
-      else {
+      else if ("hire" in event || "fix" in event || "grow" in event || "collect" in event) {
+        const stars = tukRating(workshop).stars;
+        const done =
+          "hire" in event ? hire(fleet, event.hire, wallet, stars) : "fix" in event ? fixTuk(fleet, event.fix, wallet) : "grow" in event ? growGarage(fleet, wallet) : collect(fleet, wallet);
+        if (!done) return;
+        fleet = done.fleet;
+        wallet = done.wallet;
+        saveRig();
+        serviceSound("fix" in event ? "fix" : "market");
+        if ("hire" in event) speak("تحت أمرك يا معلم!", "man", "glad");
+        if ("grow" in event) speak("مبروك الجراج يا معلم!", "man", "glad");
+      } else {
         const done =
           "part" in event ? buyPart(workshop, event.part, wallet) : "paint" in event ? wearLook(workshop, "paint", event.paint, wallet) : wearLook(workshop, "sticker", event.sticker, wallet);
         if (!done) return;
@@ -4363,7 +4399,7 @@ export function mountRace(host: HTMLElement) {
       }
     }
     finishPlace.textContent = `${starText(stars)}  الرصيد ${wallet} جنيه`;
-    finishTime.textContent = `مكسب الوردية ${taxiMoney} جنيه. الرصيد التراكمي ${wallet} جنيه. ${bestNote}الزباين ${taxiDrops}. أعلى كومبو x${bestCombo}.`;
+    finishTime.textContent = `مكسب الوردية ${taxiMoney} جنيه. الرصيد التراكمي ${wallet} جنيه. ${bestNote}الزباين ${taxiDrops}. أعلى كومبو x${bestCombo}.${crewMoney ? ` السواقين جابوا ${crewMoney} جنيه${inSafe(fleet) ? "، حصّلهم من الجراج" : ""}.` : ""}`;
     const retry = sheet.querySelector<HTMLButtonElement>("[data-act='retry']");
     if (retry) retry.textContent = "وردية تانية";
     sheet.querySelector("[data-act='garage']")?.classList.remove("is-hidden");
@@ -4406,6 +4442,7 @@ export function mountRace(host: HTMLElement) {
     shiftLeft = SHIFT_SECONDS;
     lastCall = false;
     shiftElapsed = 0;
+    crewMoney = 0;
     hungerNag = 0;
     hungerSign.visible = false;
     sheet.classList.add("is-hidden");
@@ -4433,9 +4470,12 @@ export function mountRace(host: HTMLElement) {
     if (!player || playMode !== "taxi") return;
     const want = trafficForStage(stageFor(earned).level);
     while (traffic.length < want) {
+      // Your own drivers work the same streets.
+      const ours = traffic.length === 1 || traffic.length === 4 ? fleet.tuks[traffic.length === 1 ? 0 : 1] : undefined;
       const id = TRAFFIC_IDS[traffic.length % TRAFFIC_IDS.length]!;
-      const kit = variantById(id);
+      const kit = ours ? taxiKitFor("tuk") : variantById(id);
       const built = buildVehicle(kit.family, "boy", kit);
+      if (ours) built.visual.add(garagePlate(built.root, built.visual));
       for (const wheel of built.wheels) bakeColors(wheel.pivot, bakedMat);
       const spinning = built.wheels.map((wheel) => wheel.pivot);
       bakeColors(built.root, bakedMat, spinning);
@@ -4460,6 +4500,7 @@ export function mountRace(host: HTMLElement) {
         hitCd: 0,
         brushed: false,
         yieldFor: 0,
+        ours: ours?.name ?? "",
       });
     }
   }
@@ -4471,7 +4512,14 @@ export function mountRace(host: HTMLElement) {
     }
     for (const car of traffic) {
       const ahead = car.along - me.along;
-      if (ahead > 0 && ahead < 18) car.yieldFor = 3;
+      if (ahead > 0 && ahead < 18) {
+        car.yieldFor = 3;
+        if (car.ours && bubbleLeft <= 0 && sayCd <= 0) {
+          sayCd = 4;
+          shout(`${car.ours}: تحت أمرك يا معلم!`, 1.4);
+          speak("تحت أمرك يا معلم!", "man", "glad");
+        }
+      }
     }
     if (poacher && Math.hypot(poacher.x - me.x, poacher.z - me.z) < 14) poacherYield = 3;
   }
@@ -4676,6 +4724,17 @@ export function mountRace(host: HTMLElement) {
   function updateTaxi(dt: number) {
     if (!player || phase !== "race") return;
     shiftElapsed += dt;
+    const day = workOn(fleet, dt);
+    fleet = day.fleet;
+    if (day.news) {
+      crewMoney += day.news.earned;
+      saveRig();
+      const [broken] = day.news.broke;
+      if (broken) {
+        shout(`توك ${broken} عطل · صلّحه من الجراج`, 1.8);
+        if (bubbleLeft <= 0) speak("التوك عطلان يا معلم!", "man", "mad");
+      } else if (day.news.earned > 0) shout(`اليومية +${arabic(day.news.earned)} ج في الخزنة`, 1.4);
+    }
     shiftLeft = Math.max(0, shiftLeft - dt);
     // Time is up: whoever is on board still gets home, then the shift closes.
     if (shiftLeft <= 0) {
@@ -4867,6 +4926,7 @@ export function mountRace(host: HTMLElement) {
     shiftLeft = SHIFT_SECONDS;
     lastCall = false;
     shiftElapsed = 0;
+    crewMoney = 0;
     offerSeed = 1 + Math.floor(Math.random() * 1_000_000);
     food = FOOD_START;
     hungry = false;
