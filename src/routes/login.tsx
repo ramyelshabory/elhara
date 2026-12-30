@@ -32,7 +32,7 @@ function Login() {
   return (
     <main className="grid min-h-screen place-items-center bg-[#12141a] p-4 text-[#f7f1e6]">
       <div className="w-full max-w-sm space-y-4 rounded-2xl border border-[#f2c14e]/40 bg-[#1b1714] p-5">
-        <p className="text-sm text-[#e7d3b0]">سباق الحارة</p>
+        <p className="text-sm text-[#e7d3b0]">كريزي توك</p>
         <h1 className="text-2xl font-extrabold">{mode === "up" ? "سجّل حساب" : "ادخل حسابك"}</h1>
         <p className="text-sm text-[#e7d3b0]">الحساب هو اللي يقدر يغيّر جمل الزباين ويحفظها.</p>
         {authEnabled ? (

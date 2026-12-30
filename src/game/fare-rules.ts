@@ -33,6 +33,8 @@ export type Offer = Rider & {
   clock: number;
   label: string;
   haul?: boolean;
+  /** How many ride together, one to three. */
+  party?: number;
 };
 
 /** A shift lasts ten minutes. The player can add another one when it ends. */
@@ -71,7 +73,13 @@ export function dealOffers(seed: number): Offer[] {
     Array.from({ length: OFFER_OPEN }, (_, index) => TIERS[index % TIERS.length]!),
     seed + 17,
   );
-  return tiers.map((tier, index) => ({ ...people[index % people.length]!, ...tier }));
+  const parties = shuffle([1, 1, 1, 1, 1, 2, 2, 2, 3, 3], seed + 31);
+  return tiers.map((tier, index) => ({ ...people[index % people.length]!, ...tier, party: parties[index % parties.length]! }));
+}
+
+/** Every extra head adds a third of the fare. */
+export function partyFare(base: number, party = 1) {
+  return Math.round(base * (1 + 0.35 * (party - 1)));
 }
 
 export function cargoFare(meters: number) {
@@ -122,11 +130,11 @@ export function baseFare(meters: number) {
 }
 
 export function settleFare(
-  offer: { meters: number; clock: number; perk: Perk; haul?: boolean },
+  offer: { meters: number; clock: number; perk: Perk; haul?: boolean; party?: number },
   trip: { seconds: number; hits: number; drifts: number; horned: boolean },
   combo: number,
 ) {
-  let pay = offer.haul ? cargoFare(offer.meters) : baseFare(offer.meters);
+  let pay = offer.haul ? cargoFare(offer.meters) : partyFare(baseFare(offer.meters), offer.party);
   if (offer.perk === "clean" && trip.hits === 0) pay = Math.round(pay * 1.5);
   if (offer.perk === "hurry" && trip.seconds < offer.clock / 2) pay *= 2;
   if (offer.perk === "drift") pay += trip.drifts * 5;

@@ -4,7 +4,7 @@ import { InstallOffer } from "@/components/install-offer";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "سباق الحارة";
+const APP_NAME = "كريزي توك · Crazy Tuk";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -12,7 +12,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: APP_NAME },
-      { name: "description", content: "سباق حارة: توك توك أو دراجة أو سكوتر، والجمهور على البلكونات." },
+      { name: "description", content: "سوق توكتوك أو تروسيكل أو أتوبيس في الحارة: حمّل ووصّل واكسب وطوّر أسطولك." },
       { name: "theme-color", content: "#12141a" },
     ],
     links: [
