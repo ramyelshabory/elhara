@@ -1,3 +1,5 @@
+import { riderVoice } from "./rider-lines.ts";
+
 export type Perk = "clean" | "hurry" | "drift" | "quiet" | "none";
 
 export type Rider = {
@@ -19,6 +21,18 @@ export const RIDERS: Rider[] = [
   { name: "فاطمة", dest: "السوق", color: 0xc45512, perk: "clean", ask: "من غير خبطات وهديك بقشيش" },
   { name: "كريم", dest: "السنترال", color: 0x1f6b6b, perk: "quiet", ask: "من غير زمارة وهديك بقشيش" },
   { name: "دينا", dest: "العيادة", color: 0xe4378b, perk: "drift", ask: "كل انجراف بخمسة جنيه يا حبوب" },
+  { name: "ياسمين", dest: "الجامعة", color: 0x7a4a9a, perk: "hurry", ask: "لو وصلت قبل نص الوقت الأجرة دبل" },
+  { name: "مصطفى", dest: "النادي", color: 0x2a6aa3, perk: "drift", ask: "كل انجراف بخمسة جنيه يا معلم" },
+  { name: "هبة", dest: "الشغل", color: 0x1f9a94, perk: "hurry", ask: "لو وصلت قبل نص الوقت الأجرة دبل" },
+  { name: "يوسف", dest: "الجامعة", color: 0xb5722a, perk: "hurry", ask: "لو وصلت قبل نص الوقت الأجرة دبل" },
+  { name: "مروة", dest: "الكافيه", color: 0xd8347f, perk: "quiet", ask: "من غير زمارة وهديك بقشيش" },
+  { name: "طارق", dest: "الجيم", color: 0x4f5d73, perk: "none", ask: "وديني الجيم يا معلم" },
+  { name: "شيماء", dest: "المكتبة", color: 0x4f8a3c, perk: "none", ask: "على المكتبة لو سمحت" },
+  { name: "عمرو", dest: "الشغل", color: 0x8c2f2f, perk: "clean", ask: "من غير خبطات وهديك بقشيش" },
+  { name: "رنا", dest: "النادي", color: 0xb0532a, perk: "drift", ask: "كل انجراف بخمسة جنيه يا حبوب" },
+  { name: "حسام", dest: "المحطة", color: 0x3f7a4b, perk: "quiet", ask: "من غير زمارة وهديك بقشيش" },
+  { name: "آية", dest: "البيت", color: 0xc98a1c, perk: "clean", ask: "من غير خبطات وهديك بقشيش" },
+  { name: "مازن", dest: "الكافيه", color: 0x5a4a9c, perk: "drift", ask: "كل انجراف بخمسة جنيه يا معلم" },
 ];
 
 export const TIERS = [
@@ -79,6 +93,13 @@ export function dealOffers(seed: number): Offer[] {
   );
   const parties = shuffle([1, 1, 1, 1, 1, 2, 2, 2, 3, 3], seed + 31);
   return tiers.map((tier, index) => ({ ...people[index % people.length]!, ...tier, party: parties[index % parties.length]! }));
+}
+
+/** On a scooter a woman rides behind a woman and a man behind a man, one at a time. */
+export function dealScooter(seed: number, womanDriving: boolean): Offer[] {
+  const pool = RIDERS.filter((rider) => !/^(أم|الحاج) /.test(rider.name) && (riderVoice(rider.name) === "woman") === womanDriving);
+  const people = shuffle(pool, seed);
+  return dealOffers(seed).map((offer, index) => ({ ...offer, ...people[index % people.length]!, party: 1 }));
 }
 
 /** Every extra head adds a third of the fare. */

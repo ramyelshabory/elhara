@@ -60,7 +60,7 @@ export const LINE_BOOK: LineCard[] = [
 
 const BOOK = new Map(LINE_BOOK.map((card) => [card.id, card]));
 
-const WOMEN = ["أم علي", "نورا", "سلمى", "فاطمة", "دينا"];
+const WOMEN = ["أم علي", "نورا", "سلمى", "فاطمة", "دينا", "ياسمين", "هبة", "مروة", "شيماء", "رنا", "آية"];
 
 export function riderVoice(name: string, haul = false): RiderVoice {
   if (haul) return "crate";

@@ -1,6 +1,7 @@
+import { riderVoice } from "./rider-lines.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHIFT_SECONDS, baseFare, cargoFare, canSteal, closePassPay, dealCargo, dealOffers, farthestIndex, perkMark, settleFare, shiftClock, trafficForStage } from "./fare-rules.ts";
+import { SHIFT_SECONDS, baseFare, cargoFare, canSteal, closePassPay, dealCargo, dealOffers, dealScooter, farthestIndex, perkMark, settleFare, shiftClock, trafficForStage } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -70,4 +71,16 @@ test("traffic grows with the stage and a close pass pays three", () => {
   assert.equal(closePassPay(1.2, 8), 0);
   assert.equal(closePassPay(2, 12), 0);
   assert.equal(perkMark("hurry"), "د");
+});
+
+test("on the scooter women ride with a woman and men with a man", () => {
+  for (const woman of [true, false]) for (let seed = 1; seed < 40; seed++) {
+    const offers = dealScooter(seed, woman);
+    assert.equal(offers.length, 10);
+    assert.equal(new Set(offers.map((offer) => offer.name)).size, 10);
+    for (const offer of offers) {
+      assert.equal(riderVoice(offer.name) === "woman", woman, offer.name);
+      assert.equal(offer.party, 1);
+    }
+  }
 });

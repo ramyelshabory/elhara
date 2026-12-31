@@ -11,7 +11,7 @@ import { THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDial
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
-import { canSteal, closePassPay, dealCargo, dealDelivery, dealOffers, tripFare, farthestIndex, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
+import { canSteal, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, farthestIndex, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
@@ -4037,8 +4037,6 @@ export function mountRace(host: HTMLElement) {
 
   function kindFor(name: string, woman: boolean): PersonKind {
     if (woman) return "woman1";
-    // Only these two figures know how to sit astride.
-    if (pillion()) return "driver";
     return /الحاج|عبده|كريم/.test(name) ? "man2" : "man1";
   }
 
@@ -4850,7 +4848,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     offerSeed += 1;
-    const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : dealOffers(offerSeed)).map((offer) => (pillion() ? { ...offer, party: 1 } : offer));
+    const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl") : dealOffers(offerSeed));
     // Fame brings one important customer into the mix.
     if (rollVipChance(career.reputation)) {
       const at = offerSeed % 4;
@@ -7207,7 +7205,7 @@ export function mountRace(host: HTMLElement) {
     bus: "اقف تماماً في المحطة الملوّنة: الباب يفتح، والنازل يدفع، والواقف يركب. لون الراكب هو لون محطته.",
     car: "زي التوكتوك بس أهدى وأتقل.",
     bicycle: "أوردرات خفيفة، من غير بنزين ولا زيت.",
-    scooter: "راكب واحد يقعد وراك، ومشاوير سريعة من غير زحمة.",
+    scooter: "راكب واحد يقعد وراك: السواقة توصّل بنات، والسواق يوصّل ولاد.",
   };
   const paintJob = () => {
     if (jobHint) jobHint.textContent = `${JOB_HINTS[job]} في المحفظة ${arabic(wallet)} ج · مستوى ${arabic(stageFor(earned).level)}.`;
