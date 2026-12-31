@@ -8,7 +8,7 @@ function talk(state: StoryState, pick: number) {
   const played: string[] = [];
   for (let scene = nextScene(state); scene; scene = nextScene(state)) {
     played.push(scene.id);
-    const open = scene.choices?.filter((choice) => canChoose(state, choice));
+    const open = scene.choices?.filter((choice) => canChoose(state.wallet, choice));
     state = endScene(state, scene, open?.[Math.min(pick, open.length - 1)]);
     assert.ok(played.length < 20);
   }

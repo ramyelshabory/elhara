@@ -9,18 +9,18 @@ export function storyCard(state: StoryState | null) {
 }
 
 /** One line of a scene. After the last line come the choices, or the button to go on. */
-export function drawScene(host: HTMLElement, scene: Scene, at: number, state: StoryState, act: { next: () => void; skip: () => void; choose: (choice?: Choice) => void; again: () => void }) {
+export function drawScene(host: HTMLElement, scene: Scene, at: number, wallet: number, tag: string, act: { next: () => void; skip: () => void; choose: (choice?: Choice) => void; again: () => void }) {
   const line = scene.lines[at]!;
   const last = at === scene.lines.length - 1;
   const people = [...new Set(scene.lines.map((item) => item.who))].slice(0, 3) as PersonId[];
   const picks = last && scene.choices;
   host.innerHTML =
-    `<div class="story-scene"><header><small>الفصل ${arabic(scene.chapter)}</small><b>${scene.title}</b>${last ? "" : `<button type="button" data-skip>تخطّي</button>`}</header>` +
+    `<div class="story-scene"><header><small>${tag}</small><b>${scene.title}</b>${last ? "" : `<button type="button" data-skip>تخطّي</button>`}</header>` +
     `<div class="art">${sceneArt(scene.place, people, line.who)}</div>` +
     `<div class="talk" role="status"><b>${CAST[line.who].name}</b><p>${line.text}</p><button type="button" data-again aria-label="اسمع الجملة تاني">🔊</button></div>` +
     (last && scene.note ? `<p class="note">${scene.note}</p>` : "") +
     (picks
-      ? `<div class="picks">${picks.map((choice, i) => `<button type="button" data-choice="${i}"${canChoose(state, choice) ? "" : " disabled"}>${choice.label}</button>`).join("")}</div>`
+      ? `<div class="picks">${picks.map((choice, i) => `<button type="button" data-choice="${i}"${canChoose(wallet, choice) ? "" : " disabled"}>${choice.label}</button>`).join("")}</div>`
       : `<button type="button" class="next" data-next>${last ? "كمّل" : "التالي"}</button>`) +
     `</div>`;
   host.querySelector("[data-skip]")?.addEventListener("click", act.skip);

@@ -8,7 +8,8 @@ import { RIDES } from "./profile.ts";
 import { VOICE_GAP, personPitch, stretchVoice } from "./voice-shift.ts";
 import { BANTER, BANTER_SPOKEN, pickBanter } from "./banter.ts";
 import { readFileSync, readdirSync } from "node:fs";
-import { STORY_SPOKEN } from "./story.ts";
+import { CAST, STORY_SPOKEN } from "./story.ts";
+import { LEGEND_SPOKEN } from "./legend.ts";
 import { CLIPS, clipName } from "./voice-clips.ts";
 
 test("every built-in rider line has its recording", () => {
@@ -68,6 +69,7 @@ test("no line in the game uses the holy name", () => {
   }
 });
 
-test("every line of the story is recorded", () => {
+test("every line of the stories is recorded", () => {
+  for (const { who, text } of LEGEND_SPOKEN) assert.ok(CLIPS.has(clipName(CAST[who].voice, text)), `${who}: ${text}`);
   for (const { voice, text } of STORY_SPOKEN) assert.ok(CLIPS.has(clipName(voice, text)), `${voice}: ${text}`);
 });
