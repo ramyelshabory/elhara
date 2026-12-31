@@ -1,0 +1,43 @@
+name: Android
+on:
+  push:
+    branches: [main, "update/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.13" }
+      # The same test key every time, so a new test build installs over the old one and keeps the saves.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-key-v1
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: |
+          set -o pipefail
+          gradle -p android assembleDebug bundleRelease lintDebug --no-daemon 2>&1 | tee build.log || {
+            # The reason goes on the run's own page, so nobody has to dig in the log.
+            echo "::error::$(grep -vE '^(> Task|$)' build.log | grep -vE '^\s+at ' | tail -c 3000 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+            exit 1
+          }
+        env: { BUILD_NUMBER: "${{ github.run_number }}" }
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk el-kafa7ty-test.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: el-kafa7ty-test, path: el-kafa7ty-test.apk, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        with: { name: el-kafa7ty-store-unsigned, path: android/app/build/outputs/bundle/release/app-release.aab, retention-days: 14 }

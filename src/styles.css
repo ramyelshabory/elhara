@@ -1459,17 +1459,6 @@ button:not(:disabled),
   box-shadow: inset 0 0 0 2px var(--color-clay);
 }
 
-.menu .more {
-  margin: 0.2rem 0 0.7rem;
-}
-
-.menu .more summary {
-  padding: 0.6rem 0.2rem;
-  font-weight: 700;
-  font-size: 0.92rem;
-  cursor: pointer;
-}
-
 .menu .go {
   position: sticky;
   bottom: 0;
@@ -2514,3 +2503,220 @@ button:not(:disabled),
   background: #a3261a;
   color: #fff4d6;
 }
+
+/* A row of the menu that shows the pick and opens to change it */
+.menu .fold {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 3rem;
+  margin: 0 0 0.45rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--color-sand);
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, white 45%, transparent);
+  color: var(--color-ink);
+  text-align: start;
+}
+
+.menu .fold small {
+  flex: 1;
+  color: #75604d;
+  font-size: 0.8rem;
+  text-align: end;
+}
+
+.menu .fold::after {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid var(--color-clay);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.menu .fold[aria-expanded="true"]::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.menu[data-tab="shift"] [data-fold-body]:not(.is-open) {
+  display: none;
+}
+
+/* What a new player has not opened yet */
+.menu[data-stage="0"] [data-from],
+.menu[data-stage="1"] [data-from="2"],
+.menu:not([data-stage="0"]) [data-only="0"],
+.menu[data-stage="0"] #drivers,
+.menu[data-stage="2"] .open-all,
+.menu .locked:empty {
+  display: none;
+}
+
+.menu .welcome {
+  margin: 0.9rem 0 1rem;
+  font-size: 1rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.menu .locked {
+  margin: 0.9rem 0 0;
+  color: #75604d;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.menu .open-all {
+  display: block;
+  min-height: 2.75rem;
+  margin: 0 auto;
+  border: 0;
+  background: none;
+  color: #a8480d;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.menu .card {
+  position: relative;
+}
+
+.menu .sound-key {
+  position: absolute;
+  top: 0.6rem;
+  inset-inline-end: 0.6rem;
+  z-index: 3;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--color-sand);
+  border-radius: 0.8rem;
+  background: white;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+@media (pointer: coarse) {
+  .keys-hint {
+    display: none;
+  }
+}
+
+/* The first ride */
+.coach {
+  position: absolute;
+  top: max(3.6rem, calc(env(safe-area-inset-top) + 3.2rem));
+  left: 50%;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  box-sizing: border-box;
+  width: min(23rem, calc(100% - 1.4rem));
+  padding: 0.7rem 0.85rem;
+  transform: translateX(-50%);
+  border-radius: 1rem;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  box-shadow: 0 5px 0 var(--color-clay);
+}
+
+.coach.is-hidden {
+  display: none;
+}
+
+.coach > i {
+  font-size: 1.9rem;
+  font-style: normal;
+  line-height: 1;
+}
+
+.coach > div {
+  flex: 1;
+}
+
+.coach b {
+  font-size: 1.1rem;
+}
+
+.coach p {
+  margin: 0.1rem 0 0.45rem;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.coach u {
+  display: block;
+  height: 0.35rem;
+  border-radius: 99px;
+  background: var(--color-sand);
+  text-decoration: none;
+}
+
+.coach s {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-clay);
+  transition: width 300ms ease-out;
+}
+
+.coach button {
+  align-self: flex-start;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 0;
+  background: none;
+  color: #75604d;
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: underline;
+}
+
+.coach.is-glad {
+  background: #fff3d6;
+}
+
+.coach.is-glad button {
+  display: none;
+}
+
+/* Nothing but the road until the first fare is paid. */
+.hud.is-coached .smart-dash,
+.hud.is-coached .taxi-bars,
+.hud.is-coached .fare-chip,
+.hud.is-coached .nitro-meter,
+.hud.is-coached .radar-wrap {
+  display: none;
+}
+
+.touch[data-press="throttle"] .gas,
+.touch[data-press="brake"] .brake,
+.touch[data-press="steer"] .steer button {
+  outline: 4px solid var(--color-gold);
+  outline-offset: 3px;
+  animation: press-me 900ms ease-in-out infinite;
+}
+
+@keyframes press-me {
+  50% {
+    outline-offset: 9px;
+    outline-color: transparent;
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .coach {
+    top: 0.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .touch[data-press] button {
+    animation: none;
+  }
+}
+

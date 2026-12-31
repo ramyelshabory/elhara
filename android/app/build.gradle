@@ -1,0 +1,34 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.elkafa7ty.game"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.elkafa7ty.game"
+        minSdk 24
+        targetSdk 36
+        versionCode((System.getenv("BUILD_NUMBER") ?: "1") as int)
+        versionName "0.1.${versionCode}"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        // The store build is signed with the owner's own key, which never lives in this repository.
+        release { minifyEnabled false }
+    }
+}
+
+// The game is one page, made by "npm run build" in the folder above.
+tasks.register("copyGame", Copy) {
+    def page = file("../../public/hara-race.html")
+    doFirst { if (!page.exists()) throw new GradleException("Run 'npm run build' first") }
+    from page
+    into "src/main/assets"
+    rename { "index.html" }
+}
+preBuild.dependsOn "copyGame"

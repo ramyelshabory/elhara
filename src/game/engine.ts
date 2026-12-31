@@ -20,6 +20,7 @@ import { pickBanter, talkHold, type TalkTime } from "./banter";
 import { upgradeParts } from "./upgrade-look";
 import { DRIVER_LINES, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDialogue, swerveMood, type TalkKind } from "./dialogue";
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
+import { COACH_KEY, FULL_MENU_AT, LESSONS, coachHoldsClock, coachShare, coachStep, menuStage, type CoachStep } from "./coach";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
 import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, orderStars, pickFront, type Spot } from "./delivery";
@@ -460,18 +461,23 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' data-act='gear-up' aria-label='غيار أطلع'>+</button>" +
     "</div>";
 
+  /** A row that shows what is picked and opens to change it. */
+  const fold = (id: string, name: string) =>
+    `<button type='button' class='fold' data-fold='${id}' data-on='shift' data-from='2' aria-expanded='false'><b>${name}</b><small data-now='${id}'></small></button>`;
   const menu = document.createElement("div");
   menu.className = "menu";
   menu.innerHTML =
     "<div class='card'>" +
+    "<button type='button' class='sound-key' data-sound></button>" +
     "<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p></div>" +
-    "<div class='tabs'>" +
+    "<p class='welcome' data-only='0'>توك توك وشارع وزباين. أول مشوار هنعلّمك فيه كل حاجة.</p>" +
+    "<div class='tabs' data-from='1'>" +
     "<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
     "<button type='button' class='choice' data-tab='rise' aria-pressed='false'><b>رحلة كفاح</b><small data-k='rise-note'></small></button>" +
     // The race is off the menu, and waits here to come back inside a journey.
     "<button type='button' class='is-hidden' data-mode='taxi'></button><button type='button' class='is-hidden' data-mode='race'></button>" +
     "</div>" +
-    "<div id='jobs' data-on='shift'>" +
+    "<div id='jobs' data-on='shift' data-from='1'>" +
     "<p class='label'>اختار مركبتك</p>" +
     "<div class='choices rides'>" +
     "<button type='button' class='choice selected' data-job='tuk'><i aria-hidden='true'>🛺</i><b>توك توك</b><small>من راكب لـ ٣</small></button>" +
@@ -483,27 +489,36 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<p class='hint' data-k='job-hint'></p>" +
     "</div>" +
-    "<p class='label' data-on='shift'>السواق</p>" +
     "<p class='label' data-on='rise'>كفاح سواق: اختار مين يكبر</p>" +
-    "<div class='choices drivers' id='drivers'></div>" +
+    fold("who", "السواق") +
+    "<div class='choices drivers' id='drivers' data-fold-body='who'></div>" +
     "<div data-on='rise'><div id='life-card'></div><p class='label'>قصص كاملة</p><div id='story-card'></div><div id='legend-card'></div></div>" +
     "<div data-on='shift'>" +
-    "<label class='name-row'><span>اسمك في اللعبة</span><input id='driver-name' type='text' autocomplete='off' enterkeyhint='done' maxlength='" + NAME_MAX + "'></label>" +
-    "<div id='shift-time'>" +
-    "<p class='label'>وقت الوردية <small data-k='target-hint'></small></p>" +
-    "<div class='choices minutes' id='minutes'></div>" +
-    "</div>" +
+    "<label class='name-row' data-fold-body='who'><span>اسمك في اللعبة</span><input id='driver-name' type='text' autocomplete='off' enterkeyhint='done' maxlength='" + NAME_MAX + "'></label>" +
+    fold("road", "الطريق والجو") +
+    "<div data-fold-body='road'>" +
     "<p class='label'>الطريق</p>" +
     "<div class='choices tracks' id='tracks'></div>" +
     "<p class='label'>الجو</p>" +
     "<div class='choices weathers' id='weathers'></div>" +
-    "<div id='career' class='career'></div>" +
-    "<div id='garage'>" +
-    "<button type='button' class='download' data-act='garage'>الجراج · التعديلات والسواقين والمخزن</button>" +
-    "<div id='tuk-shop'><p class='label'>التوكتوك بتاعك</p>" +
-    "<div class='choices variants' id='garage-list'></div></div>" +
     "</div>" +
-    "<details class='more'><summary>الوقت والرسوم</summary>" +
+    "<div id='shift-time'>" +
+    fold("time", "وقت الوردية") +
+    "<div data-fold-body='time'>" +
+    "<p class='label'><small data-k='target-hint'></small></p>" +
+    "<div class='choices minutes' id='minutes'></div>" +
+    "</div></div>" +
+    "<div id='career' class='career' data-from='1'></div>" +
+    "<div id='garage' data-from='1'>" +
+    "<button type='button' class='download' data-act='garage'>الجراج · التعديلات والسواقين والمخزن</button>" +
+    "<div id='tuk-shop'>" +
+    fold("tuk", "التوكتوك بتاعك") +
+    "<div class='choices variants' id='garage-list' data-fold-body='tuk'></div></div>" +
+    "</div>" +
+    fold("set", "الإعدادات") +
+    "<div data-fold-body='set'>" +
+    "<button type='button' class='download' data-act='lesson'>إعادة شرح اللعب</button>" +
+    "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم · لتجربة الموبايل</button>" +
     "<div class='choices times'>" +
     "<button type='button' class='choice selected' data-time='cycle'><b>يوم كامل</b><small>صبح وليل في دقيقتين</small></button>" +
     "<button type='button' class='choice' data-time='day'><b>نهار</b><small>سما صافية</small></button>" +
@@ -515,7 +530,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice' data-gfx='medium'><b>رسوم وسط</b><small>متوازنة</small></button>" +
     "<button type='button' class='choice' data-gfx='high'><b>رسوم عالية</b><small>تفاصيل</small></button>" +
     "</div>" +
-    "</details>" +
+    "</div>" +
     "</div>" +
     "<div id='race-only' class='is-hidden'>" +
     "<p class='label'>شروط السباق</p>" +
@@ -546,9 +561,11 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice' data-box='manual'><b>مانيوال</b><small>أنت اللي تغيّر</small></button>" +
     "</div>" +
     "</div>" +
-    "<button type='button' class='go' data-act='start' data-on='shift'>يلا بينا</button>" +
-    "<p class='hint' data-on='shift'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
-    "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca و Kokoro · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0</p>" +
+    "<button type='button' class='go' data-act='start' data-on='shift'>العب</button>" +
+    "<p class='locked' data-k='locked'></p>" +
+    "<button type='button' class='open-all' data-act='open-all'>افتح كل الاختيارات دلوقتي</button>" +
+    "<p class='hint keys-hint' data-on='shift'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
+    "<p class='hint' data-from='1'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca و Kokoro · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0</p>" +
     "<p class='best is-hidden' data-k='best'></p>" +
     "</div>";
 
@@ -577,6 +594,7 @@ export function mountRace(host: HTMLElement) {
     "<p class='map-key'><b>الخريطة</b><span style='--c:#ffd84a'>زبون</span><span class='sq' style='--c:#35c46a'>بنزينة</span><span class='sq' style='--c:#ff8a2b'>صيانة</span><span class='sq' style='--c:#3f8cff'>سوبر ماركت</span><span class='sq' style='--c:#ff5a4d'>أكل</span><span class='goal'>هدفك</span></p>" +
     "<div class='row'>" +
     "<button type='button' data-act='resume'>كمّل</button>" +
+    "<button type='button' class='ghost' data-sound data-words></button>" +
     "<button type='button' class='ghost' data-act='end-shift'>أنهي الوردية</button>" +
     "<button type='button' class='ghost' data-act='quit'>خروج</button>" +
     "</div></div>";
@@ -610,7 +628,11 @@ export function mountRace(host: HTMLElement) {
   storySheet.className = "story-sheet is-hidden";
   storySheet.setAttribute("role", "dialog");
   storySheet.setAttribute("aria-label", "القصة");
-  host.append(face, stopHint, serviceSheet, garageSheet, lifeSheet, storySheet);
+  const coachCard = document.createElement("div");
+  coachCard.className = "coach is-hidden";
+  coachCard.setAttribute("role", "status");
+  coachCard.innerHTML = "<i aria-hidden='true'></i><div><b></b><p></p><u><s></s></u></div><button type='button'>تخطي</button>";
+  host.append(face, stopHint, coachCard, serviceSheet, garageSheet, lifeSheet, storySheet);
   const perf = document.createElement("div");
   perf.className = "perf is-hidden";
   host.append(perf);
@@ -3457,7 +3479,7 @@ export function mountRace(host: HTMLElement) {
         void playClip(clip, voiceOf(voice, who));
         return;
       }
-      if (typeof speechSynthesis === "undefined") return;
+      if (muted || typeof speechSynthesis === "undefined") return;
       const woman = voice === "woman";
       const english = /^[^\u0600-\u06ff]+$/.test(text);
       const voices = speechSynthesis.getVoices();
@@ -3520,7 +3542,7 @@ export function mountRace(host: HTMLElement) {
     const gain = ctx.createGain();
     gain.gain.value = 1.1;
     source.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(gateOf(ctx));
     source.start();
     clipNow = source;
     clipEnds = ctx.currentTime + shaped.duration / person.pitch;
@@ -3720,7 +3742,7 @@ export function mountRace(host: HTMLElement) {
     g.gain.setValueAtTime(volume, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     o.connect(g);
-    g.connect(audioCtx.destination);
+    g.connect(gateOf(audioCtx));
     o.start(now);
     o.stop(now + dur + 0.02);
   }
@@ -3743,10 +3765,55 @@ export function mountRace(host: HTMLElement) {
     g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     src.connect(filter);
     filter.connect(g);
-    g.connect(audioCtx.destination);
+    g.connect(gateOf(audioCtx));
     src.start(now);
     src.stop(now + dur);
   }
+
+  /** Everything that makes a sound goes through one gate, so one switch silences the whole game. */
+  let gate: GainNode | null = null;
+  let muted = false;
+  try {
+    muted = localStorage.getItem("hara-sound") === "off";
+  } catch {
+    /* sound stays on */
+  }
+
+  function gateOf(ctx: AudioContext) {
+    if (!gate || gate.context !== ctx) {
+      gate = ctx.createGain();
+      gate.gain.value = muted ? 0 : 1;
+      gate.connect(ctx.destination);
+    }
+    return gate;
+  }
+
+  function paintSound() {
+    for (const button of host.querySelectorAll<HTMLElement>("[data-sound]")) {
+      const icon = muted ? "🔇" : "🔊";
+      button.textContent = button.dataset.words == null ? icon : muted ? `${icon} الصوت مقفول` : `${icon} الصوت شغال`;
+      button.setAttribute("aria-label", muted ? "شغّل الصوت" : "اقفل الصوت");
+      button.setAttribute("aria-pressed", String(muted));
+    }
+  }
+
+  function setMuted(off: boolean) {
+    muted = off;
+    if (gate && audioCtx) gate.gain.setTargetAtTime(off ? 0 : 1, audioCtx.currentTime, 0.02);
+    if (off && typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+    try {
+      localStorage.setItem("hara-sound", off ? "off" : "on");
+    } catch {
+      /* ignore quota */
+    }
+    paintSound();
+  }
+  for (const button of host.querySelectorAll<HTMLButtonElement>("[data-sound]"))
+    button.addEventListener("click", () => {
+      button.blur();
+      setMuted(!muted);
+    });
+  paintSound();
 
   function ensureAudio() {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -3767,7 +3834,7 @@ export function mountRace(host: HTMLElement) {
       engineOsc.connect(engineFilter);
       engineOsc2.connect(engineFilter);
       engineFilter.connect(engineGain);
-      engineGain.connect(audioCtx.destination);
+      engineGain.connect(gateOf(audioCtx));
       engineOsc.start();
       engineOsc2.start();
 
@@ -3777,7 +3844,7 @@ export function mountRace(host: HTMLElement) {
       radioOsc.type = "triangle";
       radioOsc.frequency.value = 294;
       radioOsc.connect(radioGain);
-      radioGain.connect(audioCtx.destination);
+      radioGain.connect(gateOf(audioCtx));
       radioOsc.start();
       radioBass = audioCtx.createOscillator();
       radioBass.type = "sine";
@@ -3785,7 +3852,7 @@ export function mountRace(host: HTMLElement) {
       radioBassGain = audioCtx.createGain();
       radioBassGain.gain.value = 0.0001;
       radioBass.connect(radioBassGain);
-      radioBassGain.connect(audioCtx.destination);
+      radioBassGain.connect(gateOf(audioCtx));
       radioBass.start();
 
       const seconds = 2;
@@ -3807,7 +3874,7 @@ export function mountRace(host: HTMLElement) {
       windGain.gain.value = 0.0001;
       wind.connect(windFilter);
       windFilter.connect(windGain);
-      windGain.connect(audioCtx.destination);
+      windGain.connect(gateOf(audioCtx));
       wind.start();
 
       const skid = audioCtx.createBufferSource();
@@ -3821,7 +3888,7 @@ export function mountRace(host: HTMLElement) {
       skidGain.gain.value = 0.0001;
       skid.connect(skidFilter);
       skidFilter.connect(skidGain);
-      skidGain.connect(audioCtx.destination);
+      skidGain.connect(gateOf(audioCtx));
       skid.start();
 
       const murmur = audioCtx.createBufferSource();
@@ -3835,7 +3902,7 @@ export function mountRace(host: HTMLElement) {
       crowdGain.gain.value = 0.0001;
       murmur.connect(murmurFilter);
       murmurFilter.connect(crowdGain);
-      crowdGain.connect(audioCtx.destination);
+      crowdGain.connect(gateOf(audioCtx));
       murmur.start();
     }
     if (audioCtx.state === "suspended") void audioCtx.resume();
@@ -3856,7 +3923,7 @@ export function mountRace(host: HTMLElement) {
     const gain = ctx.createGain();
     gain.gain.value = volume;
     source.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(gateOf(ctx));
     if (mine) {
       try {
         hornNow?.stop();
@@ -3945,6 +4012,7 @@ export function mountRace(host: HTMLElement) {
 
   function returnToMenu() {
     phase = "menu";
+    endCoach(false);
     if (story) unpackStory(story);
     if (legend) unpackLegend(legend);
     saveRig();
@@ -3979,6 +4047,7 @@ export function mountRace(host: HTMLElement) {
     if (phase !== "race" && phase !== "grid") return;
     pausedFrom = phase;
     phase = "paused";
+    stopHint.classList.add("is-hidden");
     pauseSheet.querySelector("[data-act='end-shift']")?.classList.toggle("is-hidden", playMode !== "taxi" || phase !== "paused" || pausedFrom !== "race");
     pauseSheet.classList.remove("is-hidden");
     if (radioGain) radioGain.gain.value = 0.0001;
@@ -3997,6 +4066,18 @@ export function mountRace(host: HTMLElement) {
     } else void audioCtx?.resume();
   }
   document.addEventListener("visibilitychange", onHide);
+  // A phone may close the game without a word, so a running shift is also saved every few seconds.
+  const keepSafe = () => {
+    if ((phase === "race" || phase === "paused") && playMode === "taxi" && !inTale()) saveRig();
+  };
+  const safeTimer = window.setInterval(keepSafe, 8000);
+  window.addEventListener("pagehide", keepSafe);
+  disposables.push({
+    dispose: () => {
+      window.clearInterval(safeTimer);
+      window.removeEventListener("pagehide", keepSafe);
+    },
+  });
   disposables.push({ dispose: () => document.removeEventListener("visibilitychange", onHide) });
 
   function bestKey() {
@@ -5141,7 +5222,7 @@ export function mountRace(host: HTMLElement) {
     const atRider = !ready && !atStop && riderHint;
     const hint = handling?.own ? "دوس بنزين عشان تخلّص أسرع" : atStop ? "فرمل تماماً عند المحطة" : atRider ? (taxiStep === "drop" ? (haulJob() ? "اقف تماماً عشان التسليم" : "اقف تماماً عشان ينزل") : haulJob() ? "اقف تماماً عشان الاستلام" : "اقف تماماً عشان يركب") : "فرمل تماماً للخدمة";
     if (stopHint.textContent !== hint) stopHint.textContent = hint;
-    stopHint.classList.toggle("is-hidden", !handling?.own && ((!ready && !atStop && !atRider) || Math.abs(player.speed) * 3.6 < STOP_KMH));
+    stopHint.classList.toggle("is-hidden", learning() || (!handling?.own && ((!ready && !atStop && !atRider) || Math.abs(player.speed) * 3.6 < STOP_KMH)));
     if (ready && stopHeld >= STOP_HOLD) openService(ready);
   }
 
@@ -5203,8 +5284,10 @@ export function mountRace(host: HTMLElement) {
     }
     offerSeed += 1;
     const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl", trackId === "haram") : dealOffers(offerSeed, trackId === "haram"));
+    // The first customer of all is alone in the street, close by, and going nowhere far.
+    if (learning()) dealt.splice(0, dealt.length, { ...dealt.reduce((near, offer) => (offer.meters < near.meters ? offer : near)), party: 1 });
     // Fame brings one important customer into the mix.
-    if (rollVipChance(career.reputation)) {
+    else if (rollVipChance(career.reputation)) {
       const at = offerSeed % 4;
       dealt[at] = { ...dealt[at]!, vip: true, color: VIP_COLOR };
     }
@@ -5218,7 +5301,7 @@ export function mountRace(host: HTMLElement) {
         lastS = pickS;
         return { ...offer, pickS, side: 1, born: shiftElapsed, passed: false };
       }
-      let pickS = base + 18 + index * 14;
+      let pickS = base + (learning() ? 42 : 18) + index * 14;
       let guard = 0;
       while (onServiceBay(((pickS % len) + len) % len, len) && guard < 6) {
         pickS += 7;
@@ -5590,6 +5673,7 @@ export function mountRace(host: HTMLElement) {
     if (!player || finishedOnce) return;
     finishedOnce = true;
     phase = "done";
+    endCoach(false);
     hideTaxi();
     if (inTale()) {
       const shift = { wallet, earned, made: taxiMoney, drops: taxiDrops, fuel: Math.round(fuel), body: Math.round(condition), tally };
@@ -5697,7 +5781,7 @@ export function mountRace(host: HTMLElement) {
 
   function ensureTraffic() {
     if (!player || playMode !== "taxi") return;
-    const want = trafficForStage(stageFor(earned).level);
+    const want = learning() ? 0 : trafficForStage(stageFor(earned).level);
     while (traffic.length < want) {
       // Your own drivers work the same streets.
       const ours = traffic.length === 1 || traffic.length === 4 ? fleet.tuks[traffic.length === 1 ? 0 : 1] : undefined;
@@ -5903,7 +5987,7 @@ export function mountRace(host: HTMLElement) {
 
   /** The fierce rival races for the riders ahead of the player. Half of those he reaches go with him. */
   function updatePoacher(dt: number) {
-    if (playMode !== "taxi" || job === "bus" || !dash.rival) return;
+    if (playMode !== "taxi" || job === "bus" || !dash.rival || learning()) return;
     if (taxiStep !== "choose" && taxiStep !== "drop") return;
     if (taxiStep === "choose" && !lives.length) return;
     ensurePoacher();
@@ -6471,8 +6555,79 @@ export function mountRace(host: HTMLElement) {
     });
   }
 
+  let coach: CoachStep = "done";
+  let coachHeld = 0;
+  let coachSteered = 0;
+  const learning = () => coach !== "done" && coachHoldsClock(coach);
+  const finger = window.matchMedia("(pointer: coarse)").matches;
+
+  function coachKnown() {
+    try {
+      return localStorage.getItem(COACH_KEY) === "done";
+    } catch {
+      return true;
+    }
+  }
+
+  function endCoach(known = true) {
+    coach = "done";
+    coachCard.classList.add("is-hidden");
+    hud.classList.remove("is-coached");
+    delete touch.dataset.press;
+    if (!known) return;
+    try {
+      localStorage.setItem(COACH_KEY, "done");
+    } catch {
+      /* ignore quota */
+    }
+  }
+
+  function showLesson() {
+    if (coach === "done") return;
+    const lesson = LESSONS[coach];
+    coachCard.querySelector("i")!.textContent = lesson.icon;
+    coachCard.querySelector("b")!.textContent = lesson.title;
+    coachCard.querySelector("p")!.textContent = finger ? lesson.touch : lesson.keys;
+    coachCard.querySelector<HTMLElement>("s")!.style.width = `${Math.round(coachShare(coach) * 100)}%`;
+    coachCard.classList.remove("is-hidden");
+    coachCard.classList.toggle("is-glad", coach === "paid");
+    hud.classList.toggle("is-coached", learning());
+    touch.dataset.press = lesson.press;
+  }
+
+  function startCoach() {
+    coach = "gas";
+    coachHeld = 0;
+    coachSteered = 0;
+    showLesson();
+  }
+
+  function updateCoach(dt: number) {
+    if (coach === "done" || !player) return;
+    const me = player;
+    coachHeld += dt;
+    if (touchState.left || touchState.right || pressed("KeyA") || pressed("KeyD") || pressed("ArrowLeft") || pressed("ArrowRight")) coachSteered += dt;
+    const riding = taxiStep === "drop";
+    const goalAt = riding ? dropPad.position : stands[0]?.group.position;
+    // The faster they come, the earlier they hear about the brake.
+    const reach = RIDER_REACH + 3 + (me.speed * me.speed) / 14;
+    const near = !!goalAt && (riding || (taxiStep === "choose" && me.along < (lives[0]?.pickS ?? -Infinity) + RIDER_REACH)) && Math.hypot(me.x - goalAt.x, me.z - goalAt.z) < reach;
+    const next = coachStep(coach, { speed: Math.abs(me.speed), steered: coachSteered, near, riding, boarding: riding && passenger?.phase === "board", drops: taxiDrops, held: coachHeld });
+    if (next === coach) return;
+    coach = next;
+    coachHeld = 0;
+    if (next === "done") endCoach();
+    else {
+      showLesson();
+      tone(next === "paid" ? 988 : 740, 0.12, "triangle", 0.04);
+    }
+  }
+  coachCard.querySelector("button")!.addEventListener("click", () => endCoach());
+
   function updateTaxi(dt: number) {
     if (!player || phase !== "race") return;
+    updateCoach(dt);
+    const lesson = learning();
     shiftElapsed += dt;
     const day = workOn(fleet, dt);
     fleet = day.fleet;
@@ -6495,7 +6650,7 @@ export function mountRace(host: HTMLElement) {
     }
     movePorters(dt);
     // Loading takes no time out of the shift.
-    if (!handling) {
+    if (!handling && !lesson) {
       shiftLeft = Math.max(0, shiftLeft - dt);
       updateRush(dt);
     }
@@ -6509,7 +6664,7 @@ export function mountRace(host: HTMLElement) {
       if (!lastCall && taxiStep === "drop") shout("الوردية خلصت · وصّل آخر زبون", 1.6);
       lastCall = true;
     }
-    if (!handling) food = Math.max(0, food - FOOD_USE * dt);
+    if (!handling && !lesson) food = Math.max(0, food - FOOD_USE * dt);
     if (food >= FOOD_LOW) hungry = false;
     if (!hungry && food < FOOD_LOW) {
       hungry = true;
@@ -6539,7 +6694,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     if (taxiStep === "drop" && active) {
-      if (passenger?.phase !== "board") {
+      if (passenger?.phase !== "board" && !lesson) {
         taxiClock -= dt;
         fareAge += dt;
         if (passenger?.phase === "sit" && tripShouldNag(fareAge, active.clock)) {
@@ -6683,8 +6838,15 @@ export function mountRace(host: HTMLElement) {
     }
   }
 
+  /** A first shift, or a lesson asked for again. Stories have scenes of their own. */
+  let wantLesson = false;
+  const teaches = () => playMode === "taxi" && !inTale() && !haulJob() && job !== "bus" && (wantLesson || (openStage() === 0 && !coachKnown()));
+
   function begin() {
     ensureAudio();
+    endCoach(false);
+    if (teaches()) startCoach();
+    wantLesson = false;
     camera.clearViewOffset();
     dropShowcase();
     clearActors();
@@ -7558,6 +7720,66 @@ export function mountRace(host: HTMLElement) {
   const ro = new ResizeObserver(() => resize());
   ro.observe(host);
 
+  /** One step back, the way the phone's back button means it. False when there is nowhere left to go but out. */
+  function goBack() {
+    if (openBay) {
+      serviceSheet.querySelector<HTMLButtonElement>("[data-act='cancel']")?.click();
+      return true;
+    }
+    if (garageOpen) {
+      closeGarage();
+      return true;
+    }
+    if (!lifeSheet.classList.contains("is-hidden")) {
+      lifeSheet.classList.add("is-hidden");
+      lifeSheet.innerHTML = "";
+      paintPlayer();
+      return true;
+    }
+    if (phase === "race" || phase === "grid" || phase === "paused") {
+      togglePause();
+      return true;
+    }
+    if (phase === "done") {
+      returnToMenu();
+      return true;
+    }
+    if (inTale()) {
+      leaveStory();
+      return true;
+    }
+    if (menu.dataset.tab === "rise") {
+      showTab("shift");
+      return true;
+    }
+    return false;
+  }
+  // The Android shell asks here first. In a browser, a spare step in the history catches the button.
+  (window as unknown as { kefahBack?: () => boolean }).kefahBack = goBack;
+  let spare = false;
+  const armBack = () => {
+    if (spare || "KefahApp" in window) return;
+    spare = true;
+    try {
+      history.pushState({ kefah: 1 }, "");
+    } catch {
+      spare = false;
+    }
+  };
+  const onPop = () => {
+    if (!spare) return;
+    spare = false;
+    if (goBack()) armBack();
+  };
+  window.addEventListener("popstate", onPop);
+  host.addEventListener("click", armBack);
+  disposables.push({
+    dispose: () => {
+      window.removeEventListener("popstate", onPop);
+      host.removeEventListener("click", armBack);
+    },
+  });
+
   function shiftBy(dir: number) {
     if (!player || player.kind !== "car" || gearbox !== "manual") return;
     if (phase !== "race" && phase !== "grid") return;
@@ -7570,18 +7792,30 @@ export function mountRace(host: HTMLElement) {
     menu.querySelector("#gearbox")?.classList.toggle("is-hidden", !carOn);
   }
 
+  function togglePerf() {
+    showPerf = !showPerf;
+    perf.classList.toggle("is-hidden", !showPerf);
+    menu.querySelector("[data-act='perf']")!.setAttribute("aria-pressed", String(showPerf));
+  }
+  menu.querySelector("[data-act='perf']")!.addEventListener("click", togglePerf);
+
   function onKeyDown(e: KeyboardEvent) {
     if (e.code === "F3") {
       e.preventDefault();
-      showPerf = !showPerf;
-      perf.classList.toggle("is-hidden", !showPerf);
+      togglePerf();
       return;
     }
-    if (e.code === "Escape" || (e.code === "KeyP" && !e.repeat)) {
+    if (e.code === "Escape") {
+      e.preventDefault();
+      if (!e.repeat) goBack();
+      return;
+    }
+    if (e.code === "KeyP" && !e.repeat) {
       e.preventDefault();
       togglePause();
       return;
     }
+    if (e.code === "KeyM" && !e.repeat) setMuted(!muted);
     if (e.code === "KeyQ" && !e.repeat) shiftBy(-1);
     if (e.code === "KeyE" && !e.repeat) shiftBy(1);
     if ((e.code === "Space" || e.code === "KeyH") && !e.repeat) hornLatch = true;
@@ -7766,7 +8000,33 @@ export function mountRace(host: HTMLElement) {
         paintPlayer();
       },
     );
+    const now = (id: string, text: string) => (menu.querySelector(`[data-now='${id}']`)!.textContent = text);
+    now("who", driverNow().name);
+    now("road", `${RACE_TRACKS.find((track) => track.id === trackId)?.name ?? ""} · ${WEATHERS[weatherId].label}`);
+    now("time", profile.shiftMinutes ? `${arabic(profile.shiftMinutes)} ${profile.shiftMinutes > 10 ? "دقيقة" : "دقايق"}` : "مفتوحة");
+    paintStage();
     paintCareer();
+  }
+
+  /** Deliveries made with every driver, in the free game. */
+  const deliveries = () => Object.values(life).reduce((sum, one) => sum + one.drops, 0);
+
+  function openStage() {
+    try {
+      if (localStorage.getItem("hara-open") === "all") return 2;
+    } catch {
+      return 2;
+    }
+    return menuStage(deliveries(), RIDES.reduce((sum, ride) => sum + (ride === job && !inTale() ? earned : profile.accounts[ride].earned), 0));
+  }
+
+  /** A new player sees one button. The rest of the menu opens with the first deliveries. */
+  function paintStage() {
+    if (inTale()) return;
+    const stage = openStage();
+    menu.dataset.stage = String(stage);
+    menu.querySelector("[data-k='locked']")!.textContent =
+      stage === 0 ? "🔒 المركبات ورحلة كفاح بتفتح بعد أول توصيلة" : stage === 1 ? `🔒 السواقين والشوارع بتفتح بعد ${arabic(FULL_MENU_AT)} توصيلات · عملت ${arabic(deliveries())}` : "";
   }
 
   function paintLife() {
@@ -8098,7 +8358,7 @@ export function mountRace(host: HTMLElement) {
       menu.querySelector("#career")?.classList.toggle("is-hidden", playMode !== "taxi");
       syncGearMenu();
       const go = menu.querySelector<HTMLButtonElement>("[data-act='start']");
-      if (go) go.textContent = playMode === "taxi" ? "يلا بينا" : "ابدأ السباق";
+      if (go) go.textContent = playMode === "taxi" ? "العب" : "ابدأ السباق";
       paintGarage();
     });
   });
@@ -8113,6 +8373,26 @@ export function mountRace(host: HTMLElement) {
   };
   menu.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((button) => button.addEventListener("click", () => showTab(button.dataset.tab!)));
   showTab("shift");
+  menu.querySelectorAll<HTMLButtonElement>("[data-fold]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const open = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", String(open));
+      menu.querySelectorAll(`[data-fold-body='${button.dataset.fold}']`).forEach((body) => body.classList.toggle("is-open", open));
+    }),
+  );
+  menu.querySelector("[data-act='open-all']")!.addEventListener("click", () => {
+    try {
+      localStorage.setItem("hara-open", "all");
+    } catch {
+      /* ignore quota */
+    }
+    paintStage();
+  });
+  menu.querySelector("[data-act='lesson']")!.addEventListener("click", () => {
+    wantLesson = true;
+    menu.querySelector<HTMLButtonElement>("[data-job='tuk']")!.click();
+    begin();
+  });
   menu.querySelectorAll<HTMLButtonElement>("[data-time]").forEach((button) => {
     button.addEventListener("click", () => {
       const next = button.dataset.time;
