@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DRIVERS, RIDES, activeDriver, checkTargetBonus, cleanName, createDefaultProfile, readProfile, shiftTargetFor } from "./profile.ts";
 import { RIDE_UPGRADES, buyUpgrade, shownParts, upgradeMultipliers } from "./vehicle-upgrades.ts";
-import { SPOKEN, callName, createSwerveTracker, detectSwerve, pickDialogue, swerveMood } from "./dialogue.ts";
+import { SPOKEN, createSwerveTracker, detectSwerve, pickDialogue, swerveMood } from "./dialogue.ts";
 import { WEATHERS } from "./weather.ts";
 import { advanceMission, createDailyMissions, fameOf, newCareer, readCareer, rollVipChance } from "./career.ts";
 import { CLIPS, clipName } from "./voice-clips.ts";
@@ -65,13 +65,11 @@ test("a weave is quick turns both ways, not one corner", () => {
   assert.equal(run((t) => (Math.floor(t / 2) % 2 ? 1 : -1)), 0);
 });
 
-test("riders call the driver by name, and he answers with it", () => {
-  assert.equal(callName("المعلم"), "معلم");
-  assert.equal(callName("رامي"), "رامي");
-  const talk = pickDialogue("fear", "رامي", 0);
-  assert.match(talk.rider!.text, /يا رامي/);
-  assert.match(talk.driver.text, /^رامي: .*معاك رامي/);
-  assert.equal(pickDialogue("question", "رامي", 1).rider, null);
+test("a rider in fear is answered, and every talk is recorded", () => {
+  const talk = pickDialogue("fear", 0);
+  assert.match(talk.rider!, /يا أسطى/);
+  assert.match(talk.driver, /معاك الأسطى/);
+  assert.equal(pickDialogue("question", 1).rider, null);
   assert.equal(swerveMood("hurry", 10), "thrill");
   assert.equal(swerveMood("calm", 99), "fear");
   for (const { voice, text } of SPOKEN) {
@@ -79,8 +77,8 @@ test("riders call the driver by name, and he answers with it", () => {
     assert.ok(CLIPS.has(clipName(voice, text)), `${voice}: ${text}`);
   }
   // A woman at the wheel speaks as one, and a woman rider is spoken to as one.
-  assert.match(pickDialogue("question", "سارة", 1, "woman", "woman").driver.said, /متقلقيش، أنا عارفة/);
-  assert.match(pickDialogue("welcome", "كريم", 0, "man", "man").driver.said, /اتفضل يا باشا/);
+  assert.match(pickDialogue("question", 1, "woman", "woman").driver, /متقلقيش، أنا عارفة/);
+  assert.match(pickDialogue("welcome", 0, "man", "man").driver, /اتفضل يا باشا/);
 });
 
 test("bad weather slides more and pays more", () => {

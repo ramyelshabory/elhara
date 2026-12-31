@@ -3,13 +3,13 @@ import type { Goal, GoalKind, Place, Scene } from "./story.ts";
 import { FIRM_EVENTS, ROAD_EVENTS, STAGE_EVENTS, type LegendChoice, type LegendEvent } from "./legend-events.ts";
 import { NO_GAINS, type Gains } from "./vehicle-upgrades.ts";
 
-/** "رحلة أبو بيسان الأسطورة": from a bicycle to the king of cars, oil and metals, in a thousand days. */
-export const LEGEND_NAME = "رحلة أبو بيسان الأسطورة";
+/** "رحلة مادو الأسطورة": from a bicycle to the king of cars, oil and metals, in a thousand days. */
+export const LEGEND_NAME = "رحلة مادو الأسطورة";
 export const LEGEND_KEY = "hara-legend-v1";
 export const LAST_DAY = 1000;
 export const ABU: DriverPreset = {
   id: "abu",
-  name: "أبو بيسان",
+  name: "مادو",
   gender: "boy",
   perk: "من الصفر للأسطورة",
   fuelFactor: 1,
@@ -53,10 +53,10 @@ export const STAGES: Stage[] = [
   { id: "bicycle", icon: "🚲", name: "العجلة", rank: "طيار الحارة", place: "lane", ride: "bicycle", base: 260, target: 5000, drops: 60, next: "اشتري التروسيكل" },
   { id: "cargo", icon: "📦", name: "التروسيكل", rank: "نقّال الحي", place: "street", ride: "cargo", base: 400, target: 8000, drops: 70, next: "اشتري الاسكوتر" },
   { id: "scooter", icon: "🛵", name: "الاسكوتر", rank: "صاروخ البلد", place: "street", ride: "scooter", base: 460, target: 10000, drops: 80, next: "اشتري التوك توك" },
-  { id: "tuk", icon: "🛺", name: "التوك توك", rank: "الأسطى أبو بيسان", place: "street", ride: "tuk", base: 560, target: 14000, drops: 90, next: "اشتري العربية الألماني" },
+  { id: "tuk", icon: "🛺", name: "التوك توك", rank: "الأسطى مادو", place: "street", ride: "tuk", base: 560, target: 14000, drops: 90, next: "اشتري العربية الألماني" },
   { id: "german", icon: "🚘", name: "العربية الألماني", rank: "سواق كبار الزوار", place: "night", ride: "car", base: 800, target: 24000, drops: 100, next: "افتح معرض التأجير" },
   { id: "rental", icon: "🔑", name: "معرض تأجير العربيات", rank: "المعلم", place: "showroom", ...firm(0), next: "افتح معرض الزيرو", assets: assets("🚗 أسطول العربيات", "🧑‍💼 موظفين الحجز", "🔧 ورشة الصيانة", "📣 الدعاية") },
-  { id: "showroom", icon: "✨", name: "معرض العربيات الزيرو", rank: "الحاج أبو بيسان", place: "showroom", ...firm(1), next: "ابدأ الاستيراد", assets: assets("🏬 مساحة العرض", "🤝 فريق البيع", "🏦 التقسيط", "🎁 خدمة بعد البيع") },
+  { id: "showroom", icon: "✨", name: "معرض العربيات الزيرو", rank: "الحاج مادو", place: "showroom", ...firm(1), next: "ابدأ الاستيراد", assets: assets("🏬 مساحة العرض", "🤝 فريق البيع", "🏦 التقسيط", "🎁 خدمة بعد البيع") },
   { id: "import", icon: "🚢", name: "شركة الاستيراد", rank: "المستورد الكبير", place: "port", ...firm(2), next: "ابني مصنع التجميع", assets: assets("🚢 خطوط الشحن", "📦 المخازن", "📜 التوكيلات", "🚛 أسطول النقل") },
   { id: "assembly", icon: "🔩", name: "مصنع تجميع السيارات", rank: "صاحب المصنع", place: "factory", ...firm(3), next: "ابني مصنع التصنيع", assets: assets("🏭 خطوط التجميع", "🤖 روبوتات اللحام", "👷 تدريب العمال", "🔎 مراقبة الجودة") },
   { id: "maker", icon: "🏭", name: "مصنع تصنيع السيارات", rank: "رائد الصناعة", place: "factory", ...firm(4), next: "ابدأ التصدير", assets: assets("⚙️ مصنع الموتورات", "✏️ مركز التصميم", "🧪 معمل الاختبارات", "🛞 مصانع القطع") },
@@ -267,7 +267,7 @@ export const LEGEND_SCENES: LegendScene[] = [
   scene("s1", "تلات عجلات", "street", on(1),
     ["sayed", "عجلة زيادة يعني رزق زيادة. مبروك التروسيكل!"],
     ["abu", "كان نفسي أشيل طلبات، بقيت أشيل بيوت كاملة."],
-    ["om", "بس ضهرك يا أبو بيسان! الفلوس بتيجي والضهر لأ."]),
+    ["om", "بس ضهرك يا مادو! الفلوس بتيجي والضهر لأ."]),
   scene("s2", "أسرع من الزحمة", "street", on(2),
     ["bisan", "الاسكوتر ده لونه حلو يا بابا! أركب وراك؟"],
     ["abu", "بالخوذة وعلى مهلنا، وبعدها على الشغل."],
@@ -281,12 +281,12 @@ export const LEGEND_SCENES: LegendScene[] = [
     ["om", "افتكر العجلة وانت سايق، عشان متنساش الطريق."],
     ["raed", "سواقتك هادية وكلامك موزون. ليه متبقاش صاحب شغل؟"]),
   scene("s5", "أول يافطة", "showroom", on(5),
-    ["abu", "معرض أبو بيسان لتأجير العربيات. اقريها تاني يا بيسان!"],
-    ["bisan", "أبو بيسان! يعني اسمي على اليافطة؟"],
+    ["abu", "معرض مادو وبيسان لتأجير العربيات. اقريها تاني يا بيسان!"],
+    ["bisan", "مادو وبيسان! يعني اسمي على اليافطة؟"],
     ["om", "من النهارده انت بتدير، مش بتسوق بس. ركّز في الأرقام."]),
   scene("s6", "ريحة الجديد", "showroom", on(6),
     ["abu", "عربيات زيرو بالكيس بتاعها، محدش قعد فيها قبلك!"],
-    ["hamo", "انت سبقتني المرة دي يا أبو بيسان. بس السوق طويل."],
+    ["hamo", "انت سبقتني المرة دي يا مادو. بس السوق طويل."],
     ["abu", "السوق طويل، والنفس عندي أطول."]),
   scene("s7", "البحر بيجيب رزق", "port", on(7),
     ["fouad", "أول باخرة باسمك دخلت الميناء يا فندم."],
@@ -350,7 +350,7 @@ export const LEGEND_SCENES: LegendScene[] = [
     ["bisan", "يا بابا، فاكر لما سألتك هتبقى أغنى واحد في الدنيا؟"],
     ["abu", "كنت أغنى واحد من يومها يا بيسان، بس الدنيا لسه عارفة."]),
   scene("d1000", "اليوم الألف", "lane", after(LAST_DAY),
-    ["sayed", "ألف يوم يا أبو بيسان! تشرب شاي؟"],
+    ["sayed", "ألف يوم يا مادو! تشرب شاي؟"],
     ["abu", "أشرب، وبعدها ألف بالعجلة لفة، وأبدأ يوم ألف وواحد."]),
 ];
 

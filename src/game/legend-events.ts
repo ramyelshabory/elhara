@@ -1,5 +1,5 @@
 /**
- * What can happen on a day of "رحلة أبو بيسان الأسطورة", and what the player can do about it.
+ * What can happen on a day of "رحلة مادو الأسطورة", and what the player can do about it.
  * Money is counted in days of income, so the same event weighs the same on a bicycle and in a mine.
  */
 export type LegendChoice = {
@@ -119,7 +119,7 @@ export const STAGE_EVENTS: Record<string, LegendEvent[]> = {
   ]),
   egypt: deck("egypt", [
     { title: "سباق الصحرا", text: "أول سباق بعربيات مصرية بالكامل.", choices: [{ label: "سوق بنفسك", result: "كسبت المركز الأول والرمل في سنانك!", money: 2, rep: 6, risk: [0.4, -1, "غرزت في الرمل، والجمهور بيهتف لك."] }, { label: "ارعى السباق", result: "اسمك على كل خيمة.", money: -1.5, rep: 4 }] },
-    { title: "مدرسة أبو بيسان", text: "الحي القديم محتاج مدرسة صنايع.", choices: [{ label: "ابنيها كاملة", result: "أول دفعة ٣٠٠ طالب.", money: -4, rep: 10 }, { label: "جهّز الورش", result: "المعدات وصلت.", money: -1.5, rep: 4 }] },
+    { title: "مدرسة مادو", text: "الحي القديم محتاج مدرسة صنايع.", choices: [{ label: "ابنيها كاملة", result: "أول دفعة ٣٠٠ طالب.", money: -4, rep: 10 }, { label: "جهّز الورش", result: "المعدات وصلت.", money: -1.5, rep: 4 }] },
     { title: "فيلم عن حياتك", text: "مخرج كبير عايز يحكي الرحلة.", choices: [{ label: "وافق، والعجلة هي البطل", result: "السينمات كاملة العدد.", money: 2, rep: 5 }, { label: "لسه الرحلة ما خلصتش", result: "كتب: الراجل ده غريب.", rep: 2 }] },
   ]),
   africa: deck("africa", [

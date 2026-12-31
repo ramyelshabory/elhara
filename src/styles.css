@@ -786,7 +786,6 @@ button:not(:disabled),
 
 .service-sheet.is-hidden,
 .stop-hint.is-hidden,
-.ride-bubble.is-hidden,
 .ride-face.is-hidden {
   display: none;
 }
@@ -925,48 +924,12 @@ button:not(:disabled),
   pointer-events: none;
 }
 
-.ride-bubble,
 .ride-face {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 5;
   pointer-events: none;
-}
-
-.ride-bubble {
-  white-space: pre-line;
-  width: max-content;
-  max-width: 11rem;
-  box-sizing: border-box;
-  padding: 0.26rem 0.6rem;
-  border-radius: 0.75rem;
-  background: rgba(18, 20, 26, 0.84);
-  color: #fdf8ee;
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.35;
-  text-align: center;
-}
-
-.ride-bubble::after {
-  content: "";
-  position: absolute;
-  left: calc(50% - 0.4rem);
-  bottom: -0.38rem;
-  border: 0.4rem solid transparent;
-  border-top-color: rgba(18, 20, 26, 0.84);
-  border-bottom: 0;
-}
-
-/* The driver answers in gold, so it is clear who is talking. */
-.ride-bubble.is-driver {
-  background: rgba(242, 193, 78, 0.94);
-  color: #1b1611;
-}
-
-.ride-bubble.is-driver::after {
-  border-top-color: rgba(242, 193, 78, 0.94);
 }
 
 .ride-face {
