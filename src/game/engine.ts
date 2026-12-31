@@ -6,7 +6,7 @@ import { driveFactor, fuelCost, jobPace, fuelUse, repairCost, stageReward, wearU
 import { bumpCombo, breakCombo } from "./combo";
 import { DRIVERS, NAME_MAX, PROFILE_KEY, RIDES, SHIFT_CHOICES, activeDriver, checkTargetBonus, cleanName, createDefaultProfile, readProfile, shiftTargetFor, type RideAccountKey, type ShiftMinutes } from "./profile";
 import { buyUpgrade, shownParts, upgradeGains, upgradeMultipliers } from "./vehicle-upgrades";
-import { climb, lifeGains, readLife } from "./life";
+import { climb, lifeGains, nextLife, readLife } from "./life";
 import { CAST, CASUAL_SHIRT, HERO, STORY_CAR, STORY_KEY, STORY_MINUTES, dayPlan, endDay, endScene, newStory, nextScene, payDebt, readStory, storyGains, type StoryState } from "./story";
 import { drawHub, drawScene, storyCard } from "./story-panel";
 import { ABU, LEGEND_KEY, answer as answerEvent, buyLevel, driveDay, isFirm, legendGains, legendPlan, newLegend, nextLegendScene, passDays, readLegend, rise, stageOf, type LegendState } from "./legend";
@@ -463,12 +463,13 @@ export function mountRace(host: HTMLElement) {
   menu.innerHTML =
     "<div class='card'>" +
     "<div class='logo'><h1><span>كريزي</span> <em>توك</em></h1><p dir='ltr'>CRAZY TUK</p></div>" +
-    "<div id='story-card'></div><div id='legend-card'></div>" +
     "<div class='tabs'>" +
-    "<button type='button' class='choice selected' data-mode='taxi'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
-    "<button type='button' class='choice' data-mode='race'><b>سباق الحارة</b><small>٨ متسابقين</small></button>" +
+    "<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
+    "<button type='button' class='choice' data-tab='rise' aria-pressed='false'><b>رحلة صعود</b><small data-k='rise-note'></small></button>" +
+    // The race is off the menu, and waits here to come back inside a journey.
+    "<button type='button' class='is-hidden' data-mode='taxi'></button><button type='button' class='is-hidden' data-mode='race'></button>" +
     "</div>" +
-    "<div id='jobs'>" +
+    "<div id='jobs' data-on='shift'>" +
     "<p class='label'>اختار مركبتك</p>" +
     "<div class='choices rides'>" +
     "<button type='button' class='choice selected' data-job='tuk'><i aria-hidden='true'>🛺</i><b>توك توك</b><small>من راكب لـ ٣</small></button>" +
@@ -480,9 +481,11 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<p class='hint' data-k='job-hint'></p>" +
     "</div>" +
-    "<p class='label'>السواق</p>" +
+    "<p class='label' data-on='shift'>السواق</p>" +
+    "<p class='label' data-on='rise'>صعود سواق: اختار مين يكبر</p>" +
     "<div class='choices drivers' id='drivers'></div>" +
-    "<div id='life-card'></div>" +
+    "<div data-on='rise'><div id='life-card'></div><p class='label'>قصص كاملة</p><div id='story-card'></div><div id='legend-card'></div></div>" +
+    "<div data-on='shift'>" +
     "<label class='name-row'><span>اسمك في اللعبة</span><input id='driver-name' type='text' autocomplete='off' enterkeyhint='done' maxlength='" + NAME_MAX + "'></label>" +
     "<div id='shift-time'>" +
     "<p class='label'>وقت الوردية <small data-k='target-hint'></small></p>" +
@@ -511,6 +514,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice' data-gfx='high'><b>رسوم عالية</b><small>تفاصيل</small></button>" +
     "</div>" +
     "</details>" +
+    "</div>" +
     "<div id='race-only' class='is-hidden'>" +
     "<p class='label'>شروط السباق</p>" +
     "<div class='choices rules'>" +
@@ -533,17 +537,17 @@ export function mountRace(host: HTMLElement) {
     "<p class='label'>الشكل والسرعة</p>" +
     "<div class='choices variants' id='variants'></div>" +
     "</div>" +
-    "<div id='gearbox' class='is-hidden'>" +
+    "<div id='gearbox' class='is-hidden' data-on='shift'>" +
     "<p class='label'>ناقل العربية</p>" +
     "<div class='choices rules'>" +
     "<button type='button' class='choice selected' data-box='auto'><b>أوتوماتيك</b><small>الغيار لوحده</small></button>" +
     "<button type='button' class='choice' data-box='manual'><b>مانيوال</b><small>أنت اللي تغيّر</small></button>" +
     "</div>" +
     "</div>" +
-    "<button type='button' class='go' data-act='start'>يلا بينا</button>" +
-    "<p class='hint'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
+    "<button type='button' class='go' data-act='start' data-on='shift'>يلا بينا</button>" +
+    "<p class='hint' data-on='shift'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
     "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca و Kokoro · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0</p>" +
-    "<p class='best' data-k='best'></p>" +
+    "<p class='best is-hidden' data-k='best'></p>" +
     "</div>";
 
   const sheet = document.createElement("div");
@@ -7546,15 +7550,18 @@ export function mountRace(host: HTMLElement) {
     const box = menu.querySelector<HTMLElement>("#life-card")!;
     box.innerHTML = lifeCard(life, driverNow(), wallet);
     box.querySelector("button")!.addEventListener("click", openLife);
+    const ready = !!nextLife(life, profile.driverId, wallet)?.ready;
+    menu.querySelector("[data-k='rise-note']")!.textContent = ready ? `${driverNow().name} ${driverNow().gender === "girl" ? "جاهزة تطلع" : "جاهز يطلع"} خطوة!` : "ابدأ من الصفر واكبر";
   }
 
   function openLife() {
     lifeSheet.classList.remove("is-hidden");
-    drawLife(lifeSheet, life, driverNow(), wallet, (what) => {
-      if (what === "close") {
+    drawLife(lifeSheet, life, driverNow(), wallet, phase === "menu", (what) => {
+      if (what !== "climb") {
         lifeSheet.classList.add("is-hidden");
         lifeSheet.innerHTML = "";
         paintPlayer();
+        if (what === "work") showTab("shift");
         return;
       }
       const done = climb(life, profile.driverId, wallet);
@@ -7861,6 +7868,7 @@ export function mountRace(host: HTMLElement) {
       menu.querySelectorAll("[data-mode]").forEach((el) => el.classList.remove("selected"));
       button.classList.add("selected");
       menu.querySelector("#garage")?.classList.toggle("is-hidden", playMode !== "taxi");
+      bestEl.classList.toggle("is-hidden", playMode === "taxi");
       menu.querySelector("#race-only")?.classList.toggle("is-hidden", playMode === "taxi");
       menu.querySelector("#jobs")?.classList.toggle("is-hidden", playMode !== "taxi");
       menu.querySelector("#shift-time")?.classList.toggle("is-hidden", playMode !== "taxi");
@@ -7872,6 +7880,16 @@ export function mountRace(host: HTMLElement) {
     });
   });
   paintGarage();
+  /** One side of the menu is for a shift, the other for the journeys. */
+  const showTab = (tab: string) => {
+    menu.dataset.tab = tab;
+    menu.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.tab === tab);
+      el.setAttribute("aria-pressed", String(el.dataset.tab === tab));
+    });
+  };
+  menu.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((button) => button.addEventListener("click", () => showTab(button.dataset.tab!)));
+  showTab("shift");
   menu.querySelectorAll<HTMLButtonElement>("[data-time]").forEach((button) => {
     button.addEventListener("click", () => {
       const next = button.dataset.time;

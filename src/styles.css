@@ -1891,6 +1891,12 @@ button:not(:disabled),
   display: none;
 }
 
+/* Each side of the menu shows its own things. */
+.menu[data-tab="shift"] [data-on="rise"],
+.menu[data-tab="rise"] [data-on="shift"] {
+  display: none;
+}
+
 /* The driver's way up */
 .life-card {
   display: flex;
