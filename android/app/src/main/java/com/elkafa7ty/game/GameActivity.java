@@ -113,7 +113,8 @@ public class GameActivity extends Activity {
         });
     }
 
-    /** Phones before Android 13. */
+    /** Phones before Android 13. Newer ones use the callback registered in onCreate. */
+    @SuppressLint("GestureBackNavigation")
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
