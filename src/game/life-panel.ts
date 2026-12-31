@@ -41,7 +41,7 @@ function home(step: number, shirt: number) {
 const need = (state: LifeState, id: string, wallet: number) => {
   const next = nextLife(state, id, wallet);
   if (!next) return "وصل للقمة";
-  if (next.ready) return "جاهز يطلع خطوة!";
+  if (next.ready) return "الخطوة الجاية جاهزة!";
   return `ناقص ${[next.drops ? `${arabic(next.drops)} توصيلة` : "", next.money ? `${arabic(next.money)} ج` : ""].filter(Boolean).join(" و")}`;
 };
 
@@ -56,7 +56,7 @@ export function lifeCard(state: LifeState, driver: DriverPreset, wallet: number)
   );
 }
 
-export function drawLife(host: HTMLElement, state: LifeState, driver: DriverPreset, wallet: number, act: (what: "climb" | "close") => void) {
+export function drawLife(host: HTMLElement, state: LifeState, driver: DriverPreset, wallet: number, atMenu: boolean, act: (what: "climb" | "close" | "work") => void) {
   const mine = state[driver.id]!;
   const steps = LIFE[driver.id]!;
   const now = steps[mine.step]!;
@@ -72,8 +72,10 @@ export function drawLife(host: HTMLElement, state: LifeState, driver: DriverPres
     `<div class="garage-card life"><header><div><b>رحلة صعود ${driver.name}</b><small>المرحلة ${STAGES[mine.step]} · ${arabic(mine.drops)} توصيلة</small></div><strong>${arabic(wallet)} ج</strong></header>` +
     `<div class="garage-body">${home(mine.step, driver.shirt)}<p class="story">${now.icon} ${now.story}</p><ul>${rows}</ul></div>` +
     (next ? `<button type="button" class="collect" data-climb${next.ready ? "" : " disabled"}>${next.ready ? `اطلع خطوة: ${next.step.title} · ${arabic(next.step.price)} ج` : need(state, driver.id, wallet)}</button>` : "") +
+    (atMenu && next && !next.ready ? `<button type="button" class="collect" data-work>جهّز وردية مع ${driver.name}</button>` : "") +
     `<button type="button" class="close" data-close>تمام، ارجع</button></div>`;
   host.querySelector("[data-climb]")?.addEventListener("click", () => act("climb"));
+  host.querySelector("[data-work]")?.addEventListener("click", () => act("work"));
   host.querySelector("[data-close]")!.addEventListener("click", () => act("close"));
   // The picture of the home stays in view until the list is long.
   if (mine.step > 2) host.querySelector(".is-now")?.scrollIntoView({ block: "nearest" });
