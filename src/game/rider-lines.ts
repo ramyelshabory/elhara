@@ -60,13 +60,16 @@ export const LINE_BOOK: LineCard[] = [
 
 const BOOK = new Map(LINE_BOOK.map((card) => [card.id, card]));
 
-const WOMEN = ["أم علي", "نورا", "سلمى", "فاطمة", "دينا", "ياسمين", "هبة", "مروة", "شيماء", "رنا", "آية", "إيما", "صوفي", "نوف", "حصة"];
+const WOMEN = ["أم علي", "نورا", "سلمى", "فاطمة", "دينا", "ياسمين", "هبة", "مروة", "شيماء", "رنا", "آية", "إيما", "صوفي", "نوف", "حصة", "تهاني", "بلقيس", "هودن"];
 
 /** Where a rider comes from decides how they talk. */
-export type Origin = "egypt" | "foreign" | "gulf";
-const FOREIGN = ["جون", "مايك", "إيما", "صوفي"];
-const GULF = ["بو فهد", "سعود", "نوف", "حصة"];
-export const riderFrom = (name: string): Origin => (FOREIGN.includes(name) ? "foreign" : GULF.includes(name) ? "gulf" : "egypt");
+export type Origin = "egypt" | "foreign" | "gulf" | "sudan" | "yemen" | "somalia";
+const ABROAD: Record<string, Origin> = {
+  جون: "foreign", مايك: "foreign", إيما: "foreign", صوفي: "foreign",
+  "بو فهد": "gulf", سعود: "gulf", نوف: "gulf", حصة: "gulf",
+  عثمان: "sudan", تهاني: "sudan", قحطان: "yemen", بلقيس: "yemen", ليبان: "somalia", هودن: "somalia",
+};
+export const riderFrom = (name: string): Origin => ABROAD[name] ?? "egypt";
 
 export function riderVoice(name: string, haul = false): RiderVoice {
   if (haul) return "crate";

@@ -935,6 +935,7 @@ button:not(:disabled),
 }
 
 .ride-bubble {
+  white-space: pre-line;
   width: max-content;
   max-width: 11rem;
   box-sizing: border-box;

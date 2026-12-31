@@ -49,13 +49,18 @@ test("every horn is a real recording", () => {
   for (const id of files) assert.ok(existsSync(new URL(`../../public/voices/${hornFile(id)}.mp3`, import.meta.url)), id);
 });
 
-test("ten talks with visitors, ten with Gulf guests, each with a recorded answer", () => {
-  assert.deepEqual([BANTER.foreign.length, BANTER.gulf.length], [10, 10]);
+test("every guest has talks of their own, each with a recorded answer", () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(BANTER).map(([from, pairs]) => [from, pairs.length])), { foreign: 30, gulf: 10, sudan: 11, yemen: 11, somalia: 10, egypt: 32 });
+  assert.ok(BANTER.somalia.every((pair) => pair.mean));
+  for (const [from, pairs] of Object.entries(BANTER)) if (from !== "egypt") for (const when of ["board", "late", "ride", "scare", "thrill", "drop", "dropLate"]) assert.ok(pairs.some((pair) => pair.when === when && !pair.giza), `${from} ${when}`);
+  assert.match(pickBanter("جون", "drop", 0, new Set(), "man", "man", true)!.rider, /Pyramids/);
+  assert.doesNotMatch(pickBanter("جون", "drop", 5, new Set(), "man", "man")!.rider, /Pyramids/);
   assert.ok(BANTER.foreign.every((pair) => !/[\u0600-\u06ff]/.test(pair.rider + pair.driver)));
   for (const { voice, text } of BANTER_SPOKEN) assert.ok(CLIPS.has(clipName(voice, text)), `${voice}: ${text}`);
   const heard = new Set<string>();
-  for (let i = 0; i < 3; i++) heard.add(pickBanter("جون", "ride", 7, heard, "man", "man")!.key);
-  assert.equal(heard.size, 3);
+  const rides = BANTER.foreign.filter((pair) => pair.when === "ride" && !pair.giza).length;
+  for (let i = 0; i < rides; i++) heard.add(pickBanter("جون", "ride", 7, heard, "man", "man")!.key);
+  assert.equal(heard.size, rides);
   assert.equal(pickBanter("جون", "ride", 7, heard, "man", "man"), null);
   assert.match(pickBanter("نوف", "thrill", 0, new Set(), "man", "woman")!.driver, /يا هانم/);
 });

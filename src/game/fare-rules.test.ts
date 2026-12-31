@@ -1,7 +1,7 @@
 import { riderFrom, riderVoice } from "./rider-lines.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealOffers, dealScooter, perkMark, settleFare, shiftClock, trafficForStage, dealDelivery } from "./fare-rules.ts";
+import { GUEST_FARE, guestPays, sendToGiza, SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealOffers, dealScooter, perkMark, settleFare, shiftClock, trafficForStage, dealDelivery } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -78,9 +78,10 @@ test("on the scooter women ride with a woman and men with a man", () => {
   }
 });
 
-test("every deal has one visitor from abroad and one from the Gulf", () => {
+test("every deal has one visitor from abroad, one from the Gulf and one neighbour", () => {
   for (let seed = 1; seed < 60; seed++) for (const deal of [dealOffers(seed), dealScooter(seed, true), dealScooter(seed, false)]) {
     assert.deepEqual(["foreign", "gulf"].map((from) => deal.filter((offer) => riderFrom(offer.name) === from).length), [1, 1]);
+    assert.equal(deal.filter((offer) => ["sudan", "yemen", "somalia"].includes(riderFrom(offer.name))).length, 1);
     assert.equal(new Set(deal.map((offer) => offer.name)).size, 10);
   }
 });
@@ -93,4 +94,25 @@ test("long trips reach 359 metres, and every metre of them pays more", () => {
   for (const fare of [baseFare, cargoFare]) {
     assert.ok(fare(359) / 359 > fare(290) / 290 && fare(290) / 290 > fare(220) / 220);
   }
+});
+
+test("on the Pyramids street the four longest trips belong to guests, and visitors pay more", () => {
+  const met = new Set<string>();
+  for (let seed = 1; seed < 60; seed++) for (const deal of [dealOffers(seed, true), dealScooter(seed, true, true), dealScooter(seed, false, true)]) {
+    assert.equal(new Set(deal.map((offer) => offer.name)).size, 10);
+    for (const offer of deal) {
+      assert.equal(riderFrom(offer.name) !== "egypt", offer.meters >= 290, `${seed} ${offer.name}`);
+      met.add(riderFrom(offer.name));
+      assert.equal(guestPays(offer), riderFrom(offer.name) === "egypt" ? 1 : GUEST_FARE);
+    }
+    assert.equal(deal.filter((offer) => riderFrom(offer.name) === "foreign").length, 2);
+  }
+  assert.equal(met.size, 6);
+  const guest = dealOffers(3, true).find((offer) => offer.meters === 359)!;
+  const there = sendToGiza(guest, 640);
+  assert.deepEqual([there.meters, there.dest, there.giza], [640, "الأهرامات", true]);
+  assert.ok(baseFare(640) / 640 >= baseFare(359) / 359 && there.clock > guest.clock);
+  assert.equal(sendToGiza(guest, null).meters, 359);
+  const local = dealOffers(3, true).find((offer) => offer.meters === 60)!;
+  assert.equal(sendToGiza(local, 640), local);
 });

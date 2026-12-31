@@ -35,7 +35,7 @@ export const RIDERS: Rider[] = [
   { name: "مازن", dest: "الكافيه", color: 0x5a4a9c, perk: "drift", ask: "كل انجراف بخمسة جنيه يا معلم" },
 ];
 
-/** Guests of Egypt. Each deal has one visitor from abroad and one from the Gulf. */
+/** Guests of Egypt. Each deal has one visitor from abroad, one from the Gulf, and one from a neighbour. */
 export const TOURISTS: Rider[] = [
   { name: "جون", dest: "الأهرامات", color: 0x2f7fb5, perk: "none", ask: "سائح رايح الأهرامات" },
   { name: "إيما", dest: "المتحف", color: 0xe0705a, perk: "clean", ask: "سائحة · من غير خبطات وفيه بقشيش" },
@@ -45,16 +45,47 @@ export const TOURISTS: Rider[] = [
   { name: "نوف", dest: "المول", color: 0x2a9d8f, perk: "none", ask: "ضيفة من الخليج رايحة المول" },
   { name: "سعود", dest: "النيل", color: 0x5a6fb0, perk: "drift", ask: "ضيف من الخليج · كل انجراف بخمسة جنيه" },
   { name: "حصة", dest: "المتحف", color: 0xc2527f, perk: "clean", ask: "ضيفة من الخليج · من غير خبطات" },
+  { name: "عثمان", dest: "الحسين", color: 0x2f8f5b, perk: "none", ask: "ضيف من السودان رايح الحسين" },
+  { name: "تهاني", dest: "العتبة", color: 0xd87a2a, perk: "clean", ask: "ضيفة من السودان · من غير خبطات" },
+  { name: "قحطان", dest: "الدقي", color: 0x9a3f2f, perk: "quiet", ask: "ضيف من اليمن · من غير زمارة" },
+  { name: "بلقيس", dest: "الجامعة", color: 0x6a4fb0, perk: "none", ask: "ضيفة من اليمن رايحة الجامعة" },
+  { name: "ليبان", dest: "الفندق", color: 0x3f9fd8, perk: "none", ask: "ضيف من الصومال رايح الفندق" },
+  { name: "هودن", dest: "المول", color: 0x1f8f9a, perk: "clean", ask: "ضيفة من الصومال · من غير خبطات" },
 ];
 
-/** Puts one guest of each kind among the ten. */
-function withGuests(offers: Offer[], seed: number, woman?: boolean) {
+const NEIGHBOURS = ["sudan", "yemen", "somalia"] as const;
+
+/** Puts the guests among the ten. On the Pyramids street they take the four longest trips. */
+function withGuests(offers: Offer[], seed: number, woman?: boolean, toGiza = false) {
   const fits = shuffle(TOURISTS.filter((rider) => woman === undefined || (riderVoice(rider.name) === "woman") === woman), seed + 53);
-  (["foreign", "gulf"] as const).forEach((from, i) => {
-    const at = (Math.abs(seed) * 3 + i * 5) % offers.length;
+  const turn = Math.abs(seed);
+  if (toGiza) {
+    const arabs = ["gulf", ...NEIGHBOURS] as const;
+    const wanted = ["foreign", arabs[turn % 4]!, "foreign", arabs[(turn + 1 + (turn % 3)) % 4]!];
+    const spots = offers.flatMap((offer, at) => (offer.meters >= 290 ? [at] : []));
+    spots.slice(0, 4).forEach((at, i) => {
+      const [who] = fits.splice(fits.findIndex((rider) => riderFrom(rider.name) === wanted[i]), 1);
+      offers[at] = { ...offers[at]!, ...who! };
+    });
+    return offers;
+  }
+  (["foreign", "gulf", NEIGHBOURS[turn % 3]!] as const).forEach((from, i) => {
+    const at = (turn * 3 + i * 4) % offers.length;
     offers[at] = { ...offers[at]!, ...fits.find((rider) => riderFrom(rider.name) === from)! };
   });
   return offers;
+}
+
+/** Visitors pay half as much again. */
+export const GUEST_FARE = 1.5;
+export const guestPays = (offer: { name: string; haul?: boolean }) => (!offer.haul && riderFrom(offer.name) !== "egypt" ? GUEST_FARE : 1);
+
+/** On the Pyramids street a guest either goes all the way to the gate, or comes back from there to the hotel. */
+export function sendToGiza(offer: Offer, meters: number | null): Offer {
+  if (offer.haul || offer.meters < 290 || riderFrom(offer.name) === "egypt") return offer;
+  const promise = { clean: " · من غير خبطات", hurry: "", drift: " · كل انجراف بخمسة جنيه", quiet: " · من غير زمارة", none: "" }[offer.perk];
+  if (meters === null) return { ...offer, dest: "الفندق", ask: `راجع الفندق من الأهرامات${promise}` };
+  return { ...offer, meters, clock: longClock(meters), label: "للأهرامات", dest: "الأهرامات", ask: `🐫 للأهرامات${promise}`, giza: true };
 }
 
 export const TIERS = [
@@ -79,6 +110,8 @@ export type Offer = Rider & {
   vip?: boolean;
   /** Got in during the rush hour, so the fare is double however long the trip takes. */
   rush?: boolean;
+  /** Ends at the Pyramids gate. */
+  giza?: boolean;
 };
 
 /** A shift lasts ten minutes. The player can add another one when it ends. */
@@ -111,8 +144,8 @@ export function shuffle<T>(list: readonly T[], seed: number) {
 /** Up to ten customers at once. Near, mid, and far stay in the mix. */
 export const OFFER_OPEN = 10;
 
-export function dealOffers(seed: number): Offer[] {
-  return withGuests(dealLocals(seed), seed);
+export function dealOffers(seed: number, toGiza = false): Offer[] {
+  return withGuests(dealLocals(seed), seed, undefined, toGiza);
 }
 
 function dealLocals(seed: number): Offer[] {
@@ -126,10 +159,10 @@ function dealLocals(seed: number): Offer[] {
 }
 
 /** On a scooter a woman rides behind a woman and a man behind a man, one at a time. */
-export function dealScooter(seed: number, womanDriving: boolean): Offer[] {
+export function dealScooter(seed: number, womanDriving: boolean, toGiza = false): Offer[] {
   const pool = RIDERS.filter((rider) => !/^(أم|الحاج) /.test(rider.name) && (riderVoice(rider.name) === "woman") === womanDriving);
   const people = shuffle(pool, seed);
-  return withGuests(dealLocals(seed).map((offer, index) => ({ ...offer, ...people[index % people.length]!, party: 1 })), seed, womanDriving);
+  return withGuests(dealLocals(seed).map((offer, index) => ({ ...offer, ...people[index % people.length]!, party: 1 })), seed, womanDriving, toGiza);
 }
 
 /** Every extra head adds a third of the fare. */
@@ -188,8 +221,12 @@ export function baseFare(meters: number) {
   if (meters <= 120) return 55;
   if (meters <= 220) return 88;
   if (meters <= 290) return 135;
-  return 180;
+  if (meters <= 359) return 180;
+  return Math.round(180 + (meters - 359) * 0.55);
 }
+
+/** Time for a trip measured to the gate, a little kinder than an ordinary one, since the whole street is in the way. */
+export const longClock = (meters: number) => Math.round((meters * 95) / 359);
 
 const ORDERS: Rider[] = [
   { name: "كشري", dest: "المكتب", color: 0xd8301c, perk: "hurry", ask: "وهو سخن والأجرة دبل" },
