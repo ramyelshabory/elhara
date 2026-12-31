@@ -25,6 +25,8 @@ import { GAME_VERSION, NOTES_KEY, RUN_KEY, addNote, readNotes, reportText } from
 import { DETAIL, DETAIL_KEY, DETAIL_LOOK, DETAIL_START, newDetail, tuneDetail } from "./detail";
 import { GIFTS, GIFT_KEY, giftToday, readGift, takeGift } from "./daily-gift";
 import { DEAL_MOOD, HAGGLE_KEY, TEMPERS, driverSays, haggleOver, pickTemper, riderSays, settleHaggle, type Move, type Outcome, type Temper } from "./haggle";
+import { CALLER_SPOT, MICRO_DOOR, buildMicroModel, microSeat } from "./micro-model";
+import { MICRO_SEATS, callerSays, microDoor, microGoal, microSays, newMicro, rollOn, waitForMicro, wantOff, wantOn, type Micro } from "./micro";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
@@ -143,6 +145,7 @@ type Variant = {
   stats: Stats;
 };
 
+const MICRO_KIT = "micro-line";
 const VARIANTS: Variant[] = [
   { id: "tuk-balad", family: "tuktuk", name: "توك البلد", paint: 0xe36a1c, accent: 0xd45312, trim: 0x1d4e89, sx: 1, sy: 1, sz: 1, spoiler: false, stats: { accel: 8.4, brake: 15, max: 10.2, drag: 3.3, turn: 1.7, radius: 1.2 } },
   { id: "tuk-race", family: "tuktuk", name: "توك سباق", paint: 0xf0c014, accent: 0x1a1c20, trim: 0xc23b5a, sx: 0.96, sy: 0.9, sz: 1.12, spoiler: false, stats: { accel: 10.6, brake: 16, max: 13.4, drag: 2.8, turn: 1.85, radius: 1.15 } },
@@ -171,6 +174,7 @@ const VARIANTS: Variant[] = [
   { id: "moto-light", family: "moto", name: "تروسيكل خفيف", paint: 0xf4f6f8, accent: 0xd22525, trim: 0x1a1a1a, sx: 0.86, sy: 0.92, sz: 0.94, spoiler: false, stats: { accel: 15, brake: 15, max: 23.6, drag: 2, turn: 2.25, radius: 0.78 } },
   { id: "moto-heavy", family: "moto", name: "تروسيكل ثقيل", paint: 0x0826a0, accent: 0xf0c014, trim: 0x1a1a1a, sx: 1.16, sy: 1.08, sz: 1.1, spoiler: false, stats: { accel: 10.4, brake: 16, max: 16.4, drag: 2.7, turn: 1.7, radius: 1.05 } },
   { id: "bus-line", family: "bus", name: "أتوبيس الخط", paint: 0x0b5d6b, accent: 0xf2c14e, trim: 0xf3f0e8, sx: 1, sy: 1, sz: 1, spoiler: false, stats: { accel: 7.6, brake: 15, max: 15, drag: 2.4, turn: 1.65, radius: 1.5 } },
+  { id: MICRO_KIT, family: "bus", name: "ميكروباص", paint: 0xf4f4f0, accent: 0x1d5fb0, trim: 0x1a1c20, sx: 1, sy: 1, sz: 1, spoiler: false, stats: { accel: 8.6, brake: 16, max: 16, drag: 2.4, turn: 1.7, radius: 1.4 } },
 ];
 
 function variantsOf(family: VehicleId) {
@@ -490,6 +494,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice selected' data-job='tuk'><i aria-hidden='true'>🛺</i><b>توك توك</b><small>من راكب لـ ٣</small></button>" +
     "<button type='button' class='choice' data-job='cargo'><i aria-hidden='true'>📦</i><b>تروسيكل</b><small>نقل بضاعة</small></button>" +
     "<button type='button' class='choice' data-job='bus'><i aria-hidden='true'>🚌</i><b>أتوبيس</b><small>١٠ ركاب ومحطات</small></button>" +
+    "<button type='button' class='choice' data-job='micro'><i aria-hidden='true'>🚐</i><b>ميكروباص</b><small>حمّل من أي حتة</small></button>" +
     "<button type='button' class='choice' data-job='car'><i aria-hidden='true'>🚕</i><b>تاكسي</b><small>عربية المدينة</small></button>" +
     "<button type='button' class='choice' data-job='scooter'><i aria-hidden='true'>🛵</i><b>سكوتر</b><small>راكب واحد وراك</small></button>" +
     "<button type='button' class='choice' data-job='bicycle'><i aria-hidden='true'>🚲</i><b>عجلة</b><small>من غير بنزين</small></button>" +
@@ -732,6 +737,8 @@ export function mountRace(host: HTMLElement) {
   let aiLevel: "easy" | "normal" | "hard" = "normal";
   let playMode: "race" | "taxi" = "taxi";
   let job: RideAccountKey = "tuk";
+  /** Work with many riders at once, in a big vehicle. */
+  const lineJob = () => job === "bus" || job === "micro";
   /** Driver, name, shift length, and one purse for each kind of vehicle. */
   let profile = readProfile(null);
   let career = readCareer(null, dayKey());
@@ -1175,6 +1182,43 @@ export function mountRace(host: HTMLElement) {
   let busGlass: THREE.MeshStandardMaterial | null = null;
   let busSign: THREE.MeshStandardMaterial | null = null;
 
+  function buildMicro(kit: Variant, who: RiderId) {
+    const root = new THREE.Group();
+    const visual = new THREE.Group();
+    root.add(visual);
+    const coat = (color: number) => {
+      let gloss = trikePaints.get(color);
+      if (!gloss) {
+        gloss = new THREE.MeshPhysicalMaterial({ color, roughness: 0.38, metalness: 0.1, clearcoat: 0.6, clearcoatRoughness: 0.22, envMapIntensity: 0.75 });
+        trikePaints.set(color, gloss);
+        disposables.push(gloss);
+      }
+      return gloss;
+    };
+    if (!busGlass) {
+      busGlass = new THREE.MeshStandardMaterial({ color: 0xbfe0ea, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.28 });
+      disposables.push(busGlass);
+    }
+    const { body, doors, wheels } = buildMicroModel(coat(kit.paint), coat(kit.accent), busGlass, mat);
+    mergeStatic(body, doors.map((door) => door.leaf));
+    visual.add(body);
+    for (const door of doors) visual.add(door.leaf);
+    for (const wheel of wheels) visual.add(wheel.pivot);
+    const person = makeRider(who);
+    person.root.position.set(-0.4, 0.72, -1.18);
+    person.root.scale.setScalar(0.66);
+    person.baseY = 0.72;
+    poseRider(person, "bus");
+    visual.add(person.root);
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(1.4, 18), contactMat);
+    blob.rotation.x = -Math.PI / 2;
+    blob.scale.set(0.8, 1.7, 1);
+    blob.position.y = 0.03;
+    root.add(blob);
+    root.userData.doors = doors;
+    return { root, visual, wheels, rider: person };
+  }
+
   function buildBus(kit: Variant, who: RiderId) {
     const root = new THREE.Group();
     const visual = new THREE.Group();
@@ -1394,6 +1438,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function buildVehicle(kind: VehicleId, who: RiderId, kit: Variant, close = false, still = false) {
+    if (kit.id === MICRO_KIT) return buildMicro(kit, who);
     const real = buildRide(kit, who, close, still);
     if (real) return real;
     if (kind === "bus") return buildBus(kit, who);
@@ -3619,7 +3664,7 @@ export function mountRace(host: HTMLElement) {
       bubbleLeft -= dt;
       if (bubbleLeft <= 0) hush();
     }
-    const riding = playMode === "taxi" && ((taxiStep === "drop" && passenger?.phase === "sit" && passenger.voice !== "crate") || (taxiStep === "line" && !!line?.riders.length));
+    const riding = playMode === "taxi" && ((taxiStep === "drop" && passenger?.phase === "sit" && passenger.voice !== "crate") || aboard().length > 0);
     face.classList.toggle("is-hidden", !riding);
     if (!player || !riding) return;
     camera.updateMatrixWorld();
@@ -3630,7 +3675,7 @@ export function mountRace(host: HTMLElement) {
       face.style.transform = `translate(${Math.round(viewW / 2 + 70)}px, ${Math.round(viewH * 0.5)}px)`;
       return;
     }
-    overTuk.set(player.x, job === "bus" && playMode === "taxi" ? 2.9 : 2.15, player.z).project(camera);
+    overTuk.set(player.x, lineJob() && playMode === "taxi" ? 2.9 : 2.15, player.z).project(camera);
     const x = (overTuk.x * 0.5 + 0.5) * viewW;
     const y = (0.5 - overTuk.y * 0.5) * viewH;
     const icon = moodFace(mood);
@@ -3650,10 +3695,11 @@ export function mountRace(host: HTMLElement) {
 
   /** Mood always reacts. Words wait for the last comment to settle. */
   function feelRide(event: RideEvent) {
-    const onLine = taxiStep === "line" && line && line.riders.length > 0 ? line : null;
+    const crowd = aboard();
+    const onLine = crowd.length > 0 ? crowd : null;
     if (!onLine && (!active || !passenger || passenger.phase !== "sit")) return;
     const type = onLine || !active ? "normal" : riderType(active.name, active.perk);
-    const voice = onLine ? (onLine.riders[Math.floor(Math.random() * onLine.riders.length)]!.woman ? "woman" : "man") : (passenger?.voice ?? "man");
+    const voice = onLine ? (onLine[Math.floor(Math.random() * onLine.length)]!.woman ? "woman" : "man") : (passenger?.voice ?? "man");
     const jolt = event === "brake" || event === "hit" || event === "bump";
     if (jolt || event === "turn") startle(event === "hit");
     const after = shiftMood(mood, type, event);
@@ -3738,12 +3784,13 @@ export function mountRace(host: HTMLElement) {
   /** Quick left and right. Some riders laugh and pay for more, others hold on and pray. */
   function feelSwerve() {
     if (swerveRest > 0) return;
-    const onLine = taxiStep === "line" && line && line.riders.length > 0 ? line : null;
+    const crowd = aboard();
+    const onLine = crowd.length > 0 ? crowd : null;
     if (!onLine && (!active || passenger?.phase !== "sit" || passenger.voice === "crate")) return;
     swerveRest = 4;
     const type = onLine || !active ? "normal" : riderType(active.name, active.perk);
     const kind = swerveMood(type, mood);
-    const voice: RiderVoice = onLine ? (onLine.riders[0]!.woman ? "woman" : "man") : passenger!.voice;
+    const voice: RiderVoice = onLine ? (onLine[0]!.woman ? "woman" : "man") : passenger!.voice;
     startle();
     if (kind === "thrill") {
       mood = Math.min(100, mood + 7);
@@ -5336,7 +5383,7 @@ export function mountRace(host: HTMLElement) {
     stopHeld = holdStop(stopHeld, !!ready, player.speed, dt);
     const atStop = !ready && !!line && stopHere() >= 0 && busyStop(line, stopHere());
     const atRider = !ready && !atStop && riderHint;
-    const hint = handling?.own ? "دوس بنزين عشان تخلّص أسرع" : atStop ? "فرمل تماماً عند المحطة" : atRider ? (taxiStep === "drop" ? (haulJob() ? "اقف تماماً عشان التسليم" : "اقف تماماً عشان ينزل") : haulJob() ? "اقف تماماً عشان الاستلام" : "اقف تماماً عشان يركب") : "فرمل تماماً للخدمة";
+    const hint = handling?.own ? "دوس بنزين عشان تخلّص أسرع" : atStop ? "فرمل تماماً عند المحطة" : atRider ? (micro ? (wantOff(micro).length ? "اقف تماماً عشان ينزل" : "اقف تماماً عشان يركب") : taxiStep === "drop" ? (haulJob() ? "اقف تماماً عشان التسليم" : "اقف تماماً عشان ينزل") : haulJob() ? "اقف تماماً عشان الاستلام" : "اقف تماماً عشان يركب") : "فرمل تماماً للخدمة";
     if (stopHint.textContent !== hint) stopHint.textContent = hint;
     stopHint.classList.toggle("is-hidden", learning() || (!handling?.own && ((!ready && !atStop && !atRider) || Math.abs(player.speed) * 3.6 < STOP_KMH)));
     if (ready && stopHeld >= STOP_HOLD) openService(ready);
@@ -5398,6 +5445,10 @@ export function mountRace(host: HTMLElement) {
       startLine();
       return;
     }
+    if (job === "micro") {
+      startMicro();
+      return;
+    }
     offerSeed += 1;
     const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl", trackId === "haram") : dealOffers(offerSeed, trackId === "haram"));
     // The first customer of all is alone in the street, close by, and going nowhere far.
@@ -5456,7 +5507,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function taxiKitFor(work: typeof job) {
-    const fixed = { tuk: "", car: inTale() ? STORY_CAR : "car-taxi", cargo: "moto-heavy", bus: "bus-line", bicycle: "bike-drop", scooter: "scoot-pink" }[work];
+    const fixed = { tuk: "", car: inTale() ? STORY_CAR : "car-taxi", cargo: "moto-heavy", bus: "bus-line", micro: MICRO_KIT, bicycle: "bike-drop", scooter: "scoot-pink" }[work];
     const speed = upgradeMultipliers(work, profile.accounts[work].upgrades).speed + ownGains().speed;
     const tuned = (stats: Variant["stats"]) => {
       const next = tuneStats(stats, workshop.parts);
@@ -5736,10 +5787,10 @@ export function mountRace(host: HTMLElement) {
     garageTurn += dt * 0.45;
     const spot = garageRide.root.position;
     const upright = viewH > viewW;
-    const far = (upright ? 5.4 : 4.6) + (job === "bus" ? 3.4 : job === "car" ? 1 : 0);
+    const far = (upright ? 5.4 : 4.6) + (lineJob() ? 3.4 : job === "car" ? 1 : 0);
     camera.up.set(0, 1, 0);
-    camera.position.set(spot.x + Math.sin(garageTurn) * far, job === "bus" ? 2.9 : 1.9, spot.z + Math.cos(garageTurn) * far);
-    camera.lookAt(spot.x, job === "bus" ? 1.3 : 0.8, spot.z);
+    camera.position.set(spot.x + Math.sin(garageTurn) * far, lineJob() ? 2.9 : 1.9, spot.z + Math.cos(garageTurn) * far);
+    camera.lookAt(spot.x, lineJob() ? 1.3 : 0.8, spot.z);
     if (upright) camera.setViewOffset(viewW, viewH, 0, viewH * 0.29, viewW, viewH);
     else camera.setViewOffset(viewW, viewH, viewW * 0.22, 0, viewW, viewH);
     updateSky(dt, spot.x, spot.z, garageRide.root.rotation.y, true);
@@ -5826,7 +5877,7 @@ export function mountRace(host: HTMLElement) {
       }
     }
     finishPlace.textContent = `${starText(stars)}  الرصيد ${arabic(wallet)} جنيه`;
-    finishTime.textContent = `مكسب الوردية ${arabic(taxiMoney)} جنيه من هدف ${arabic(shiftTarget)}. ${bonusPaid ? `بونص ${arabic(bonusMoney)} جنيه. ` : ""}${bestNote}الزباين ${arabic(taxiDrops)}. ${job === "bus" ? `أكبر حمولة ${arabic(lineMost)} ركاب` : `أعلى كومبو x${bestCombo}`}.${crewMoney ? ` السواقين جابوا ${arabic(crewMoney)} جنيه${inSafe(fleet) ? "، حصّلهم من الجراج" : ""}.` : ""}`;
+    finishTime.textContent = `مكسب الوردية ${arabic(taxiMoney)} جنيه من هدف ${arabic(shiftTarget)}. ${bonusPaid ? `بونص ${arabic(bonusMoney)} جنيه. ` : ""}${bestNote}الزباين ${arabic(taxiDrops)}. ${lineJob() ? `أكبر حمولة ${arabic(lineMost)} ركاب` : `أعلى كومبو x${bestCombo}`}.${crewMoney ? ` السواقين جابوا ${arabic(crewMoney)} جنيه${inSafe(fleet) ? "، حصّلهم من الجراج" : ""}.` : ""}`;
     const retry = sheet.querySelector<HTMLButtonElement>("[data-act='retry']");
     if (retry) retry.textContent = "وردية تانية";
     for (const act of ["garage", "life"]) sheet.querySelector(`[data-act='${act}']`)?.classList.remove("is-hidden");
@@ -5896,7 +5947,7 @@ export function mountRace(host: HTMLElement) {
     if (arrowDir.lengthSq() < 0.04) return;
     arrowDir.normalize();
     taxiArrow.visible = true;
-    taxiArrow.position.set(player.x, (job === "bus" ? 3.75 : 2.95) + Math.sin(raceTime * 6) * 0.12, player.z);
+    taxiArrow.position.set(player.x, (lineJob() ? 3.75 : 2.95) + Math.sin(raceTime * 6) * 0.12, player.z);
     taxiArrow.quaternion.setFromUnitVectors(arrowUp, arrowDir);
   }
 
@@ -6060,7 +6111,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function ensurePoacher() {
-    if (poacher || !player || playMode !== "taxi" || !dash.rival || job === "bus") return;
+    if (poacher || !player || playMode !== "taxi" || !dash.rival || lineJob()) return;
     const kit = job === "car" ? variantById("car-city") : job === "cargo" ? variantById("moto-work") : haulJob() || pillion() ? variantById("scoot-night") : variantById("tuk-night");
     const along = player.along - 14;
     const side = Math.min(ROAD_HALF - 1.1, 1.5);
@@ -6108,7 +6159,7 @@ export function mountRace(host: HTMLElement) {
 
   /** The fierce rival races for the riders ahead of the player. Half of those he reaches go with him. */
   function updatePoacher(dt: number) {
-    if (playMode !== "taxi" || job === "bus" || !dash.rival || learning()) return;
+    if (playMode !== "taxi" || lineJob() || !dash.rival || learning()) return;
     if (taxiStep !== "choose" && taxiStep !== "drop") return;
     if (taxiStep === "choose" && !lives.length) return;
     ensurePoacher();
@@ -6214,7 +6265,7 @@ export function mountRace(host: HTMLElement) {
 
   // The bus line: coloured stops, ten seats, and a door that opens at a full stop.
   const crowdOut = makePeople(56, 1.05, true);
-  const crowdIn = makePeople(SEATS, 0.88);
+  const crowdIn = makePeople(MICRO_SEATS + 1, 0.88);
   crowdOut.group.visible = false;
   scene.add(crowdOut.group);
   disposables.push(crowdOut, crowdIn);
@@ -6222,10 +6273,16 @@ export function mountRace(host: HTMLElement) {
   const busCount = hud.querySelector<HTMLElement>("[data-k='bus-count']")!;
   const busNext = hud.querySelector<HTMLElement>("[data-k='bus-next']")!;
   const seatDots = busSeats.querySelector("i")!;
-  seatDots.innerHTML = "<u></u>".repeat(SEATS);
+  const seatCount = (many: number) => {
+    if (seatDots.children.length !== many) seatDots.innerHTML = "<u></u>".repeat(many);
+  };
   type LineStop = { id: string; s: number; x: number; z: number; rx: number; rz: number; tx: number; tz: number; yaw: number; color: number };
+  type DoorLeaf = { leaf: THREE.Object3D; shut: number; way: number; x?: number; slide?: number };
   type Walker = { no: number; woman: boolean; id: number; from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; color: number; yaw: number };
   let line: BusLine | null = null;
+  let micro: Micro | null = null;
+  /** Everyone on board, whichever line it is. */
+  const aboard = (): ReadonlyArray<{ woman: boolean }> => (taxiStep === "line" ? (line?.riders ?? micro?.riders ?? []) : []);
   let lineStops: LineStop[] = [];
   let lineRoot: THREE.Group | null = null;
   let linePaint: ReturnType<typeof buildBayPaint> | null = null;
@@ -6249,6 +6306,7 @@ export function mountRace(host: HTMLElement) {
     busSeats.classList.add("is-hidden");
     hud.classList.remove("is-bus");
     line = null;
+    micro = null;
     lineStops = [];
     walkers = [];
     if (lineRoot) {
@@ -6303,6 +6361,7 @@ export function mountRace(host: HTMLElement) {
     mergeStatic(poles);
     lineRoot.add(poles);
     scene.add(lineRoot);
+    seatCount(SEATS);
     linePaint = buildBayPaint(lineStops, STOP_HALF);
     scene.add(linePaint.group);
     active = null;
@@ -6368,6 +6427,12 @@ export function mountRace(host: HTMLElement) {
 
   /** The shift is over: last stop, everyone pays and gets off. */
   function emptyBus() {
+    if (micro) {
+      stopCash = 0;
+      for (const rider of micro.riders) takeFare(rider.fare);
+      micro.riders = [];
+      saveRig();
+    }
     if (!line) return;
     stopCash = 0;
     for (const person of line.riders) takeFare(person.fare);
@@ -6424,7 +6489,216 @@ export function mountRace(host: HTMLElement) {
     return new THREE.Vector3(stop.x + stop.rx * out + stop.tx * along, 0, stop.z + stop.rz * out + stop.tz * along);
   }
 
+  /** Moves everyone between the curb and the door, and tells who is still on the way in. */
+  function stepWalkers(dt: number, people: Parameters<typeof crowdOut.draw>[0]) {
+    const boarding = new Set<number>();
+    walkers = walkers.filter((walker) => {
+      walker.t += dt / walker.time;
+      if (walker.t >= 1) return false;
+      if (walker.id > 0) boarding.add(walker.id);
+      if (cast?.shown.has(`go${walker.no}`)) return true;
+      const pos = walker.from.clone().lerp(walker.to, walker.t);
+      people.push({ x: pos.x, y: Math.max(0, pos.y) + Math.abs(Math.sin(walker.t * 12)) * 0.05, z: pos.z, yaw: walker.yaw, tiltX: 0, tiltZ: Math.sin(walker.t * 12) * 0.07, color: walker.color });
+      return true;
+    });
+    return boarding;
+  }
+
+  function slideDoors(me: Actor) {
+    const ease = doorOpen * doorOpen * (3 - 2 * doorOpen);
+    for (const door of (me.root.userData.doors ?? []) as DoorLeaf[]) {
+      door.leaf.position.z = door.shut + door.way * ease * (door.slide ?? 0.4);
+      door.leaf.position.x = (0.86 + Math.min(1, ease * 3) * 0.06) * (door.x ?? 1);
+    }
+  }
+
+  // --- The microbus: people anywhere along the curb, and a caller hanging at the door.
+  let microAlong = 0;
+  /** Metres to the next place worth stopping at. */
+  let microNear = Infinity;
+  let callerCd = 0;
+  let microTurn = 0;
+  const CALLER = "التبّاع";
+  const microFree = (s: number) => {
+    const len = COURSE.length;
+    const near = (a: number) => Math.abs(loopGap(a, s, len));
+    return !bays.some((bay) => near(bay.s) < BAY_HALF.long + 5) && !hazards.some((item) => item.side > 0 && item.kind !== "cat" && near(item.s) < 4);
+  };
+  const curbSpot = (s: number) => {
+    const at = sampleAt(((s % COURSE.length) + COURSE.length) % COURSE.length);
+    return { x: at.x + at.rx * (ROAD_HALF + 0.3), z: at.z + at.rz * (ROAD_HALF + 0.3), yaw: at.yaw, at };
+  };
+
+  function startMicro() {
+    clearLine();
+    if (!pitPads.length) buildStations();
+    microAlong = player?.along ?? 0;
+    micro = newMicro(COURSE.length, microAlong, microFree);
+    active = null;
+    lives = [];
+    taxiStep = "line";
+    mood = MOOD_START;
+    sense = newSense();
+    doorOpen = doorWait = stopTime = movedHere = stopCash = lineMost = 0;
+    callerCd = 2.5;
+    crowdOut.group.visible = true;
+    crowdIn.group.visible = true;
+    busSeats.classList.remove("is-hidden");
+    hud.classList.add("is-bus");
+    seatCount(MICRO_SEATS);
+    delete busNext.dataset.at;
+    showMicroSeats();
+  }
+
+  function showMicroSeats() {
+    if (!micro) return;
+    busCount.textContent = `${arabic(micro.riders.length)}/${arabic(MICRO_SEATS)} ركاب`;
+    const seats = new Map(micro.riders.map((rider) => [rider.seat, rider.color]));
+    [...seatDots.children].forEach((dot, i) => {
+      const color = seats.get(i);
+      (dot as HTMLElement).style.background = color === undefined ? "" : css(color);
+    });
+  }
+
+  function callerTalks(what: Parameters<typeof callerSays>[0]) {
+    if (bubbleLeft > 0) return;
+    const words = callerSays(what, microTurn++);
+    bubbleLeft = talkHold(words);
+    speak(words, "man", "talk", CALLER);
+  }
+
+  function microMove(me: Actor) {
+    if (!micro) return;
+    const move = microDoor(micro, me.along);
+    if (!move) {
+      if (movedHere > 0) {
+        if (stopCash > 0) saveRig();
+        if (stopCash > 0 && fresh > 0) fresh -= 1;
+        const full = micro.riders.length >= MICRO_SEATS;
+        if (full) shout("كامل العدد", 1.2);
+        callerTalks(full ? "full" : stopCash > 0 && microTurn % 3 === 0 ? "money" : "go");
+      }
+      movedHere = 0;
+      return;
+    }
+    doorWait = STEP_TIME;
+    movedHere += 1;
+    me.visual.localToWorld(doorSpot.set(...MICRO_DOOR));
+    const { rider } = move;
+    const voice: RiderVoice = rider.woman ? "woman" : "man";
+    if (move.way === "off") {
+      takeFare(move.pay);
+      const out = curbSpot(me.along + (Math.random() - 0.5) * 4);
+      fareWho.textContent = rider.missed ? "عدّيت مكانه · نص أجرة" : "نزل في مكانه";
+      fareWhere.textContent = `+${arabic(stopCash)} ج`;
+      fareChip.classList.remove("is-hidden");
+      farePop = 2.4;
+      tone(880, 0.08, "square", 0.045);
+      tone(1174, 0.14, "triangle", 0.04);
+      walkers.push({ no: walkerNo++, woman: rider.woman, id: -1, from: doorSpot.clone(), to: new THREE.Vector3(out.x + out.at.rx, 0, out.z + out.at.rz), t: 0, time: 1.4, color: rider.color, yaw: out.yaw - Math.PI / 2 });
+      if (!rider.missed && movedHere === 1 && microTurn % 2 === 0 && bubbleLeft <= 0) speakPassenger(microSays("thanks", rider.woman, 0), voice, 1.5, "glad");
+    } else {
+      const from = curbSpot(move.from.s);
+      walkers.push({ no: walkerNo++, woman: rider.woman, id: rider.id, from: new THREE.Vector3(from.x, 0, from.z), to: doorSpot.clone(), t: 0, time: 0.8, color: rider.color, yaw: from.yaw + Math.PI / 2 });
+      mood += (MOOD_START - mood) * 0.1;
+      tone(520, 0.05, "sine", 0.03);
+      if (bubbleLeft <= 0 && rider.id % 3 === 0) speakPassenger(microSays("board", rider.woman, microTurn++), voice, 1.6);
+    }
+    lineMost = Math.max(lineMost, micro.riders.length);
+    if (micro.riders.length >= MICRO_SEATS - 2) bestCombo = Math.max(bestCombo, 1.5);
+    showMicroSeats();
+  }
+
+  function updateMicro(dt: number) {
+    const me = player;
+    if (!micro || !me) return;
+    const len = COURSE.length;
+    waitForMicro(micro, dt, me.along, microFree);
+    const rolled = loopGap(microAlong, me.along, len);
+    microAlong = me.along;
+    // A jump means the vehicle was put somewhere else, not driven there.
+    const { calls, missed } = rollOn(micro, Math.abs(rolled) < 6 ? rolled : 0);
+    for (const rider of missed) {
+      mood = Math.max(0, mood - 9);
+      if (bubbleLeft <= 0) speakPassenger(microSays("missed", rider.woman, microTurn++), rider.woman ? "woman" : "man", 1.7, "mad");
+    }
+    const [caller] = calls;
+    if (caller) speakPassenger(microSays("call", caller.woman, microTurn++), caller.woman ? "woman" : "man", 1.8);
+
+    // People get on and off at the right, by the curb.
+    const byCurb = nearestCourse(me.x, me.z, me.along).side > -0.4;
+    const off = wantOff(micro).length;
+    const on = wantOn(micro, me.along);
+    const useful = off > 0 || !!on;
+    riderHint = useful && byCurb;
+    stopTime = holdStop(stopTime, useful && byCurb, me.speed, dt);
+    const serving = (useful && byCurb && stopTime >= STOP_HOLD) || ((doorWait > 0 || movedHere > 0) && Math.abs(me.speed) < STILL);
+    doorOpen = clamp(doorOpen + (serving ? dt : -dt) * 3.2, 0, 1);
+    doorWait = Math.max(0, doorWait - dt);
+    if (!serving) movedHere = stopCash = 0;
+    else if (doorOpen >= 1 && doorWait <= 0) microMove(me);
+    slideDoors(me);
+
+    callerCd -= dt;
+    const goal = microGoal(micro, me.along);
+    if (callerCd <= 0 && goal?.way === "on" && Math.abs(me.speed) > 2) {
+      callerCd = 9 + Math.random() * 6;
+      callerTalks("shout");
+    }
+
+    const people: Parameters<typeof crowdOut.draw>[0] = [];
+    for (const hail of micro.hails) {
+      const spot = curbSpot(hail.s);
+      const gap = Math.hypot(spot.x - me.x, spot.z - me.z);
+      if (gap > 75 || cast?.shown.has(`bus${hail.id}`)) continue;
+      people.push({ x: spot.x, y: gap < 34 ? Math.abs(Math.sin(raceTime * 8 + hail.id)) * 0.16 : 0, z: spot.z, yaw: spot.yaw + Math.PI / 2, tiltX: 0, tiltZ: Math.sin(raceTime * 2.2 + hail.id) * 0.05, color: hail.color });
+    }
+    const boarding = stepWalkers(dt, people);
+    crowdOut.draw(people);
+    if (crowdIn.group.parent !== me.visual) me.visual.add(crowdIn.group);
+    const lean = clamp(-steerNow * Math.abs(me.speed) * 0.02, -0.2, 0.2);
+    const inside = micro.riders
+      .filter((rider) => !boarding.has(rider.id) && !cast?.shown.has(`bus${rider.id}`))
+      .map((rider) => {
+        const [x, y, z] = microSeat(rider.seat);
+        return { x, y: y - 0.02, z, yaw: 0, tiltX: 0, tiltZ: lean, color: rider.color };
+      });
+    if (!cast?.shown.has("caller")) inside.push({ x: CALLER_SPOT[0], y: CALLER_SPOT[1] + 0.35, z: CALLER_SPOT[2], yaw: Math.PI / 2, tiltX: 0, tiltZ: 0.12 + lean, color: 0xff8a2b });
+    crowdIn.draw(inside);
+
+    let hint = "لف شوية، الناس جاية";
+    lineText = "—";
+    microNear = Infinity;
+    dropPad.visible = false;
+    if (goal) {
+      const spot = curbSpot(goal.s);
+      microNear = Math.hypot(spot.x - me.x, spot.z - me.z);
+      const late = micro.riders.some((rider) => rider.missed);
+      hint = goal.way === "off" ? (late ? "عدّيت مكانه، اقف على اليمين" : "على جنب! اقف عند العلامة") : "فيه حد بيشاور، حمّله";
+      lineText = `${arabic(Math.round(microNear))} م`;
+      gasAim.set(spot.x, 0, spot.z);
+      busNext.style.color = css(goal.color);
+      if (goal.way === "off") {
+        tintGroup(dropPad, goal.color);
+        parkFare(dropPad, goal.s, Math.max(1.2, ROAD_HALF - 1.7));
+        dropPad.visible = true;
+      }
+    }
+    if (busNext.textContent !== hint) busNext.textContent = hint;
+    const pads = pitPads.filter((pad) => pad.kind === "gas");
+    const pump = fuel < 22 ? pads[nextBay(me.along, pads.map((pad) => pad.s), len)] : undefined;
+    const cart = hungry ? nearestFood() : null;
+    if (pump) pointArrow(gasAim.set(pump.x, 0, pump.z), 0x2f6b3a);
+    else if (cart && Math.hypot(me.x - cart.x, me.z - cart.z) < 30) pointArrow(gasAim.set(cart.x, 0, cart.z), 0x9c2f2a);
+    else if (goal && microNear > 4) pointArrow(gasAim, goal.color);
+    else taxiArrow.visible = false;
+  }
+
   function updateLine(dt: number) {
+    if (micro) {
+      updateMicro(dt);
+      return;
+    }
     const me = player;
     if (!line || !me) return;
     passTime(line, dt);
@@ -6438,11 +6712,7 @@ export function mountRace(host: HTMLElement) {
       movedHere = 0;
       stopCash = 0;
     } else if (doorOpen >= 1 && doorWait <= 0) moveOne(at);
-    const ease = doorOpen * doorOpen * (3 - 2 * doorOpen);
-    for (const door of (me.root.userData.doors ?? []) as Array<{ leaf: THREE.Object3D; shut: number; way: number; x?: number }>) {
-      door.leaf.position.z = door.shut + door.way * ease * 0.4;
-      door.leaf.position.x = (0.86 + Math.min(1, ease * 3) * 0.06) * (door.x ?? 1);
-    }
+    slideDoors(me);
     linePaint?.update(at >= 0 ? lineStops[at]!.id : "", raceTime);
 
     const people: Parameters<typeof crowdOut.draw>[0] = [];
@@ -6457,16 +6727,7 @@ export function mountRace(host: HTMLElement) {
         people.push({ x: where.x, y: hail, z: where.z, yaw: spot.yaw + Math.PI / 2, tiltX: 0, tiltZ: Math.sin(raceTime * 2.2 + person.id) * 0.05, color: line!.stops[person.to]!.color });
       });
     });
-    const boarding = new Set<number>();
-    walkers = walkers.filter((walker) => {
-      walker.t += dt / walker.time;
-      if (walker.t >= 1) return false;
-      if (walker.id > 0) boarding.add(walker.id);
-      if (cast?.shown.has(`go${walker.no}`)) return true;
-      const pos = walker.from.clone().lerp(walker.to, walker.t);
-      people.push({ x: pos.x, y: Math.max(0, pos.y) + Math.abs(Math.sin(walker.t * 12)) * 0.05, z: pos.z, yaw: walker.yaw, tiltX: 0, tiltZ: Math.sin(walker.t * 12) * 0.07, color: walker.color });
-      return true;
-    });
+    const boarding = stepWalkers(dt, people);
     crowdOut.draw(people);
     if (crowdIn.group.parent !== me.visual) me.visual.add(crowdIn.group);
     const lean = clamp(-steerNow * Math.abs(me.speed) * 0.02, -0.2, 0.2);
@@ -6625,6 +6886,29 @@ export function mountRace(host: HTMLElement) {
         }
       }
     }
+    if (me && micro && taxiStep === "line") {
+      const onFoot = new Set(walkers.map((walker) => walker.id));
+      const [cx, cy, cz] = CALLER_SPOT;
+      wants.push({ key: "caller", kind: "man2", seat: me.visual, x: cx, y: cy, z: cz, yaw: -Math.PI / 2, clip: microNear < 34 || Math.abs(me.speed) < 1 ? "wave" : "idle", color: 0xff8a2b, size: 0.84, rank: -60 });
+      for (const rider of micro.riders) {
+        if (onFoot.has(rider.id)) continue;
+        const [x, y, z] = microSeat(rider.seat);
+        wants.push({ key: `bus${rider.id}`, kind: rider.woman ? "woman1" : kindOf(rider.id * 3 + (rider.id % 2 ? 2 : 0)), seat: me.visual, x, y: y - 0.3, z: z - 0.17, yaw: Math.PI, clip: seated(), color: rider.color, size: 0.8, rank: -20 - z });
+      }
+      for (const hail of micro.hails) {
+        const spot = curbSpot(hail.s);
+        const gap = far(spot.x, spot.z);
+        if (gap > 46) continue;
+        wants.push({ key: `bus${hail.id}`, kind: hail.woman ? "woman1" : kindOf(hail.id * 3 + (hail.id % 2 ? 2 : 0)), x: spot.x, y: 0, z: spot.z, yaw: facing(spot.x, spot.z), clip: gap > 5 ? "wave" : "idle", color: hail.color, size: 1, rank: gap - 25 });
+      }
+    }
+    if (me && taxiStep === "line")
+      for (const walker of walkers) {
+        const t = Math.min(1, walker.t);
+        const x = walker.from.x + (walker.to.x - walker.from.x) * t;
+        const z = walker.from.z + (walker.to.z - walker.from.z) * t;
+        wants.push({ key: `go${walker.no}`, kind: walker.woman ? "woman1" : "man1", x, y: Math.max(0, walker.from.y + (walker.to.y - walker.from.y) * t), z, yaw: Math.atan2(walker.to.x - walker.from.x, walker.to.z - walker.from.z), clip: "walk", color: walker.color, size: 0.98, rank: -40, pace: 1.3 });
+      }
     if (me && line && taxiStep === "line") {
       const current = line;
       const onFoot = new Set(walkers.map((walker) => walker.id));
@@ -6632,12 +6916,6 @@ export function mountRace(host: HTMLElement) {
         if (onFoot.has(person.id)) continue;
         const [x, y, z] = seatSpot(person.seat ?? 0);
         wants.push({ key: `bus${person.id}`, kind: person.woman ? "woman1" : kindOf(person.id * 3 + (person.id % 2 ? 2 : 0)), seat: me.visual, x, y: y - 0.3, z: z - 0.17, yaw: Math.PI, clip: seated(), color: current.stops[person.to]!.color, size: 0.84, rank: -20 - z });
-      }
-      for (const walker of walkers) {
-        const t = Math.min(1, walker.t);
-        const x = walker.from.x + (walker.to.x - walker.from.x) * t;
-        const z = walker.from.z + (walker.to.z - walker.from.z) * t;
-        wants.push({ key: `go${walker.no}`, kind: walker.woman ? "woman1" : "man1", x, y: Math.max(0, walker.from.y + (walker.to.y - walker.from.y) * t), z, yaw: Math.atan2(walker.to.x - walker.from.x, walker.to.z - walker.from.z), clip: "walk", color: walker.color, size: 0.98, rank: -40, pace: 1.3 });
       }
       current.stops.forEach((stop, i) => {
         const spot = lineStops[i]!;
@@ -6798,7 +7076,7 @@ export function mountRace(host: HTMLElement) {
       shout("الشبع قليل · وقف عند عربية أكل", 1.6);
     }
     hungerSign.visible = hungry;
-    if (hungry && player) hungerSign.position.set(player.x, (job === "bus" ? 3.1 : 2.25) + Math.sin(raceTime * 4) * 0.05, player.z);
+    if (hungry && player) hungerSign.position.set(player.x, (lineJob() ? 3.1 : 2.25) + Math.sin(raceTime * 4) * 0.05, player.z);
     if (hungry) {
       hungerNag -= dt;
       if (hungerNag <= 0) {
@@ -6969,7 +7247,7 @@ export function mountRace(host: HTMLElement) {
 
   /** A first shift, or a lesson asked for again. Stories have scenes of their own. */
   let wantLesson = false;
-  const teaches = () => playMode === "taxi" && !inTale() && !haulJob() && job !== "bus" && (wantLesson || (openStage() === 0 && !coachKnown()));
+  const teaches = () => playMode === "taxi" && !inTale() && !haulJob() && !lineJob() && (wantLesson || (openStage() === 0 && !coachKnown()));
 
   function begin() {
     ensureAudio();
@@ -7046,7 +7324,7 @@ export function mountRace(host: HTMLElement) {
       hud.classList.toggle("is-pedals", job === "bicycle");
       fuelFill.style.width = `${Math.round(fuel)}%`;
       bodyFill.style.width = `${Math.round(condition)}%`;
-      bodyLabel.textContent = { tuk: "حالة التوك", cargo: "حالة التروسيكل", bus: "حالة الأتوبيس", car: "حالة العربية", bicycle: "حالة العجلة", scooter: "حالة السكوتر" }[job];
+      bodyLabel.textContent = { tuk: "حالة التوك", cargo: "حالة التروسيكل", bus: "حالة الأتوبيس", micro: "حالة الميكروباص", car: "حالة العربية", bicycle: "حالة العجلة", scooter: "حالة السكوتر" }[job];
       shiftEl.textContent = "٠ زبون";
       comboEl.textContent = "x1";
     }
@@ -7091,7 +7369,7 @@ export function mountRace(host: HTMLElement) {
     camera.position.set(start.x - start.tx * 9, 3.4, start.z - start.tz * 9);
     placeLabel.textContent = playMode === "taxi" ? "الرصيد" : "المركز";
     if (playMode === "taxi") placeEl.textContent = `${arabic(wallet)} ج`;
-    distLabel.textContent = playMode !== "taxi" ? "المسافة" : job === "bus" ? "المحطة" : "الوقت";
+    distLabel.textContent = playMode !== "taxi" ? "المسافة" : job === "bus" ? "المحطة" : job === "micro" ? "الجاي" : "الوقت";
     phrase.textContent = playMode === "taxi" ? "3" : "5";
     phrase.classList.add("count", "show");
     phraseTimer = 1.1;
@@ -7161,6 +7439,12 @@ export function mountRace(host: HTMLElement) {
     if (line && player) {
       const next = nextStop(line, player.along);
       lineStops.forEach((stop, i) => mark(stop.x, stop.z, css(stop.color), i === next ? "ring" : "dot", i === next ? 9 : 7, i === next));
+    } else if (micro && player) {
+      for (const hail of micro.hails) {
+        const spot = curbSpot(hail.s);
+        mark(spot.x, spot.z, "#ffd84a", "dot", 6);
+      }
+      if (dropPad.visible) mark(dropPad.position.x, dropPad.position.z, "#ffffff", "ring", 9);
     } else if (taxiStep === "choose") {
       stands.forEach((stand, i) => {
         const offer = lives[i];
@@ -7291,7 +7575,7 @@ export function mountRace(host: HTMLElement) {
           rollOffers();
           if (fuel < 24 && !pedals()) shout("البنزين ناقص، ادخل البنزينة وكمل", 1.1);
           else if (condition < 42) shout("عدّي على الورشة والوردية مكملة", 1.1);
-          else shout(job === "bus" ? "حمّل من المحطات الملوّنة" : "اختار أول زبون", job === "bus" ? 1.4 : 0.6);
+          else shout(job === "bus" ? "حمّل من المحطات الملوّنة" : job === "micro" ? "حمّل من أي حتة في الشارع" : "اختار أول زبون", lineJob() ? 1.4 : 0.6);
         } else {
           shout("يلا بينا!");
           say("يلا بينا! السباق بدأ");
@@ -7331,7 +7615,7 @@ export function mountRace(host: HTMLElement) {
       if (playMode === "taxi") {
         placeLabel.textContent = "الرصيد";
         placeEl.textContent = `${arabic(wallet)} ج`;
-        distLabel.textContent = job === "bus" ? "المحطة" : "الوقت";
+        distLabel.textContent = job === "bus" ? "المحطة" : job === "micro" ? "الجاي" : "الوقت";
         distEl.textContent = `${Math.ceil(taxiClock)} ث`;
       } else {
         placeEl.textContent = "8";
@@ -7628,8 +7912,8 @@ export function mountRace(host: HTMLElement) {
         const stopping = Math.hypot(me.x - dropPad.position.x, me.z - dropPad.position.z) < 16 || !!bayHere();
         for (const event of senseRide(sense, { speed: me.speed, steer, braking: brake > 0, boosting, drifting, stopping }, dt)) feelRide(event);
       }
-      if (taxiStep === "line" && line?.riders.length) {
-        const stopping = stopHere(16) >= 0 || !!bayHere();
+      if (aboard().length > 0) {
+        const stopping = stopHere(16) >= 0 || (!!micro && microNear < 18) || !!bayHere();
         for (const event of senseRide(sense, { speed: me.speed, steer, braking: brake > 0, boosting, drifting, stopping }, dt)) feelRide(event);
       }
       updateTaxi(dt);
@@ -7677,8 +7961,8 @@ export function mountRace(host: HTMLElement) {
       foodFill.style.background = food >= FOOD_LOW ? "#e0a432" : "#c8402f";
       const bag = [workshop.tyres < 20 ? "⭕ كاوتش" : "", pedals() || oilState(workshop.oil) === "ok" ? "" : oilState(workshop.oil) === "due" ? "🛢️ زيت" : "🔥 المكنة سخنت", fresh > 0 ? `🌲 ×${arabic(fresh)}` : "", errand ? "🛍️ طلبات" : "", patience > 0 ? "☕" : ""].filter(Boolean).join(" · ");
       if (bagEl.textContent !== bag) bagEl.textContent = bag;
-      shiftEl.textContent = `${arabic(taxiDrops)} ${job === "bus" ? "وصلوا" : "زبون"}${hungry ? " · جعان" : ""}`;
-      comboEl.textContent = job === "bus" ? `كسبت ${arabic(taxiMoney)} ج` : `x${combo}`;
+      shiftEl.textContent = `${arabic(taxiDrops)} ${lineJob() ? "وصلوا" : "زبون"}${hungry ? " · جعان" : ""}`;
+      comboEl.textContent = lineJob() ? `كسبت ${arabic(taxiMoney)} ج` : `x${combo}`;
       const clock = `${rushNow ? `\u2066🔥×${arabic(RUSH_FARE)}\u2069 ` : ""}\u2066${shiftClock(Number.isFinite(shiftLeft) ? shiftLeft : shiftElapsed)}\u2069`;
       if (clockEl.textContent !== clock) clockEl.textContent = clock;
       clockEl.classList.toggle("is-low", shiftLeft < 60);
@@ -8330,6 +8614,7 @@ export function mountRace(host: HTMLElement) {
     tuk: "اقف جنب الزبون عشان يركب، ووصّله قبل ما وقته يخلص.",
     cargo: "حمّل البضاعة في الصندوق ووصّلها سليمة.",
     bus: "اقف تماماً في المحطة الملوّنة: الباب يفتح، والنازل يدفع، والواقف يركب. لون الراكب هو لون محطته.",
+    micro: "أي حد يشاورلك اقف جنبه وحمّله. ولما حد يقول «على جنب» اقف على اليمين عند العلامة ينزل ويدفع.",
     car: "زي التوكتوك بس أهدى وأتقل.",
     bicycle: "أوردرات خفيفة، من غير بنزين ولا زيت.",
     scooter: "راكب واحد يقعد وراك: السواقة توصّل بنات، والسواق يوصّل ولاد.",

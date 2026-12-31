@@ -48,6 +48,12 @@ export const RIDE_UPGRADES: Record<RideAccountKey, UpgradeItem[]> = {
     { id: "turbo", icon: "🚀", name: "تعديل موتور الديزل", price: 400, maxLevel: 5, speedBoost: 0.09, fareBoost: 0.05, visualKey: "bus_turbo" },
     ...shared(1.8),
   ],
+  micro: [
+    { id: "ac", icon: "❄️", name: "تكييف سقف", price: 300, maxLevel: 2, speedBoost: 0, fareBoost: 0.18, visualKey: "roof_ac" },
+    { id: "seats", icon: "💺", name: "فرش كراسي وستاير", price: 240, maxLevel: 2, speedBoost: 0, fareBoost: 0.15, visualKey: "vip_seats" },
+    { id: "turbo", icon: "🚀", name: "موتور بنزين معدّل", price: 340, maxLevel: 5, speedBoost: 0.09, fareBoost: 0.05, visualKey: "bus_turbo" },
+    ...shared(1.6),
+  ],
   car: [
     { id: "spoiler", icon: "🏁", name: "سبويلر وتظليل", price: 300, maxLevel: 2, speedBoost: 0.06, fareBoost: 0.12, visualKey: "sport_kit" },
     { id: "vip_ac", icon: "❄️", name: "تكييف VIP وعداد ديجيتال", price: 320, maxLevel: 2, speedBoost: 0, fareBoost: 0.22, visualKey: "vip_cabin" },

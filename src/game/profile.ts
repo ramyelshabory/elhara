@@ -1,6 +1,6 @@
 import { stageFor } from "./garage.ts";
 
-export const RIDES = ["tuk", "cargo", "bus", "car", "bicycle", "scooter"] as const;
+export const RIDES = ["tuk", "cargo", "bus", "micro", "car", "bicycle", "scooter"] as const;
 export type RideAccountKey = (typeof RIDES)[number];
 export const SHIFT_CHOICES = [3, 5, 10, 15, 0] as const;
 /** Minutes in a shift. 0 is an open shift, without an end. */
@@ -93,7 +93,7 @@ export function activeDriver(profile: PlayerProfile): DriverPreset {
 }
 
 /** About half of what a test driver earned in a minute on the finished game. An open shift aims for ten minutes of it. */
-const PER_MINUTE: Record<RideAccountKey, number> = { tuk: 100, cargo: 60, bus: 80, car: 75, bicycle: 60, scooter: 100 };
+const PER_MINUTE: Record<RideAccountKey, number> = { tuk: 100, cargo: 60, bus: 80, micro: 110, car: 75, bicycle: 60, scooter: 100 };
 
 export function shiftTargetFor(minutes: ShiftMinutes, ride: RideAccountKey, level: number): number {
   return Math.round(((minutes || 10) * PER_MINUTE[ride] * (1 + (level - 1) * 0.15)) / 10) * 10;
