@@ -1,6 +1,6 @@
 import type { RideAccountKey } from "./profile.ts";
 
-export type HornId = "tuk" | "cargo" | "bus" | "car" | "scooter" | "bicycle" | "double" | "air" | "telolet" | "zaffa";
+export type HornId = "tuk" | "cargo" | "bus" | "micro" | "car" | "scooter" | "bicycle" | "double" | "air" | "telolet" | "zaffa";
 
 /** Real recordings in public/voices. "" is the horn the vehicle came with. */
 export const HORNS: Array<{ id: "" | HornId; name: string; note: string; price: number }> = [
