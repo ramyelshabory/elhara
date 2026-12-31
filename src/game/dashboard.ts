@@ -1,0 +1,77 @@
+import { arabic } from "./service-menu.ts";
+
+export const CAMERAS = ["chase", "close", "hood"] as const;
+export type CameraMode = (typeof CAMERAS)[number];
+const CAMERA_NAMES: Record<CameraMode, string> = { chase: "خلفية", close: "قريبة", hood: "داخلية" };
+
+export type DashState = { camera: CameraMode; radio: boolean; lights: boolean; map: boolean };
+
+/** The quick buttons and the shift target, drawn from one state and reporting each tap back. */
+export function mountDashboard(hud: HTMLElement, state: DashState, changed: (what: keyof DashState, note: string) => void) {
+  const bar = document.createElement("div");
+  bar.className = "smart-dash";
+  bar.innerHTML =
+    `<div class="target-bar" role="img"><i><b data-k="t-fill"></b><u></u></i><small data-k="t-text"></small></div>` +
+    `<div class="dash-tools">` +
+    `<button type="button" data-d="camera">🎥</button>` +
+    `<button type="button" data-d="radio">📻</button>` +
+    `<button type="button" data-d="lights">💡</button>` +
+    `<button type="button" data-d="map">🗺️</button>` +
+    `</div>`;
+  hud.append(bar);
+  const target = bar.querySelector<HTMLElement>(".target-bar")!;
+  const fill = bar.querySelector<HTMLElement>("[data-k='t-fill']")!;
+  const text = bar.querySelector<HTMLElement>("[data-k='t-text']")!;
+  const button = (key: keyof DashState) => bar.querySelector<HTMLButtonElement>(`[data-d='${key}']`)!;
+
+  const paint = () => {
+    button("camera").setAttribute("aria-label", `الكاميرا: ${CAMERA_NAMES[state.camera]}`);
+    for (const [key, name] of [["radio", "الراديو"], ["lights", "الكشافات"], ["map", "الخريطة"]] as const) {
+      button(key).setAttribute("aria-label", name);
+      button(key).setAttribute("aria-pressed", String(state[key]));
+    }
+  };
+  const tap = (key: keyof DashState, act: () => string) =>
+    button(key).addEventListener("click", (event) => {
+      const note = act();
+      // A focused button would take the space bar, which is the horn.
+      (event.currentTarget as HTMLElement).blur();
+      paint();
+      changed(key, note);
+    });
+  tap("camera", () => {
+    state.camera = CAMERAS[(CAMERAS.indexOf(state.camera) + 1) % CAMERAS.length]!;
+    return `كاميرا ${CAMERA_NAMES[state.camera]}`;
+  });
+  tap("radio", () => {
+    state.radio = !state.radio;
+    return state.radio ? "الراديو شغال" : "الراديو مقفول";
+  });
+  tap("lights", () => {
+    state.lights = !state.lights;
+    return state.lights ? "النور شغال" : "النور أوتوماتيك";
+  });
+  tap("map", () => {
+    state.map = !state.map;
+    return state.map ? "الخريطة ظهرت" : "الخريطة اختفت";
+  });
+  paint();
+
+  let shown = "";
+  return {
+    paint,
+    updateTarget(earned: number, goal: number, paid: boolean) {
+      const percent = Math.round((earned / Math.max(1, goal)) * 100);
+      const words = `${paid ? "✓ بونص · " : "الهدف "}${arabic(earned)} / ${arabic(goal)} ج`;
+      if (shown === words) return;
+      shown = words;
+      fill.style.width = `${Math.min(100, percent)}%`;
+      target.classList.toggle("is-paid", paid);
+      target.setAttribute("aria-label", `هدف الوردية ${arabic(percent)}٪`);
+      text.textContent = words;
+    },
+    showTarget(show: boolean) {
+      target.classList.toggle("is-hidden", !show);
+    },
+  };
+}

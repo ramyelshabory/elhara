@@ -35,6 +35,10 @@ export type Offer = Rider & {
   haul?: boolean;
   /** How many ride together, one to three. */
   party?: number;
+  /** A light order on a scooter or a bicycle. */
+  light?: boolean;
+  /** Pays two and a half times as much. */
+  vip?: boolean;
 };
 
 /** A shift lasts ten minutes. The player can add another one when it ends. */
@@ -129,12 +133,37 @@ export function baseFare(meters: number) {
   return 88;
 }
 
+const ORDERS: Rider[] = [
+  { name: "كشري", dest: "المكتب", color: 0xd8301c, perk: "hurry", ask: "وهو سخن والأجرة دبل" },
+  { name: "دوا", dest: "البيت", color: 0x2f8f5b, perk: "hurry", ask: "الدوا بسرعة والأجرة دبل" },
+  { name: "ورد", dest: "الفرح", color: 0xd8347f, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
+  { name: "تورتة", dest: "عيد الميلاد", color: 0xf0a6c0, perk: "clean", ask: "التورتة سليمة وفي بقشيش" },
+  { name: "ورق", dest: "المحكمة", color: 0x2f68b4, perk: "none", ask: "الورق قبل المعاد" },
+  { name: "موبايل", dest: "الصيانة", color: 0x30363c, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
+  { name: "بيتزا", dest: "الشقة", color: 0xe07a32, perk: "hurry", ask: "وهي سخنة والأجرة دبل" },
+  { name: "هدية", dest: "المدرسة", color: 0x7a4a9a, perk: "quiet", ask: "من غير كلاكس، دي مفاجأة" },
+  { name: "عيش", dest: "المطعم", color: 0xc9945a, perk: "none", ask: "العيش للمطعم" },
+  { name: "كتاب", dest: "الجامعة", color: 0x1f6b6b, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
+];
+
+/** Light orders for the scooter and the bicycle. */
+export function dealDelivery(seed: number): Offer[] {
+  const orders = shuffle(ORDERS, seed);
+  return dealCargo(seed).map((job, index) => ({ ...job, ...orders[index % orders.length]!, light: true }));
+}
+
+/** The plain fare for one trip, before what the customer promised. */
+export function tripFare(offer: { meters: number; haul?: boolean; light?: boolean; party?: number }) {
+  if (offer.haul) return Math.round(cargoFare(offer.meters) * (offer.light ? 0.8 : 1));
+  return partyFare(baseFare(offer.meters), offer.party);
+}
+
 export function settleFare(
-  offer: { meters: number; clock: number; perk: Perk; haul?: boolean; party?: number },
+  offer: { meters: number; clock: number; perk: Perk; haul?: boolean; light?: boolean; party?: number },
   trip: { seconds: number; hits: number; drifts: number; horned: boolean },
   combo: number,
 ) {
-  let pay = offer.haul ? cargoFare(offer.meters) : partyFare(baseFare(offer.meters), offer.party);
+  let pay = tripFare(offer);
   if (offer.perk === "clean" && trip.hits === 0) pay = Math.round(pay * 1.5);
   if (offer.perk === "hurry" && trip.seconds < offer.clock / 2) pay *= 2;
   if (offer.perk === "drift") pay += trip.drifts * 5;

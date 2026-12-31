@@ -50,6 +50,17 @@ export const CAIRO_TRACKS: Track[] = [
   },
 ];
 
+CAIRO_TRACKS.push({
+  id: "alex-corniche",
+  theme: "alex",
+  name: "كورنيش إسكندرية",
+  detail: "بحر وستانلي",
+  half: 9.8,
+  stops: ["بحري", "محطة الرمل", "الشاطبي", "الإبراهيمية", "ستانلي", "سيدي جابر", "سان ستيفانو", "المنتزه"],
+  traffic: ["car-taxi", "car-city", "scoot-classic", "bike-hara"],
+  knots: loop([0, 0], [65, -18], [155, -26], [250, -10], [335, 28], [380, 95], [345, 158], [245, 175], [120, 155], [20, 102], [-18, 45]),
+});
+
 export type Spot = { x: number; z: number; tx: number; tz: number; rx: number; rz: number; yaw: number };
 export type Band = { from: number; to: number; y: number; color: number };
 export type Tree = { x: number; z: number; kind: "palm" | "ficus"; size: number };
@@ -304,6 +315,83 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     }
     nameplate(16, ["شارع ٩", "المعادي"]);
     nameplate(length * 0.45, ["شارع ٩", "ROAD 9"]);
+  } else if (theme === "alex") {
+    // The sea is on the left: a wide walk, a stone wall, sand, and the water beyond.
+    plan.lampTall = true;
+    plan.crowd.cap = 150;
+    plan.cartGap = 84;
+    plan.bands.push({ from: -half - 2.5, to: -half - 4.6, y: 0.12, color: 0xf1ebdc }, { from: -half - 4.9, to: -half - 11.5, y: 0.02, color: 0xe8c98a }, { from: -half - 10.9, to: -half - 11.9, y: 0.06, color: 0xf4fbff });
+    const WALL = 0xf6f0e0;
+    const bridge = length * 0.42;
+    for (let s = 0; s < length; s += 3) {
+      box(s + 1.5, -half - 4.75, 0.45, 0.34, 0.9, 3.12, WALL);
+      box(s + 1.5, -half - 4.75, 0.94, 0.46, 0.1, 3.12, 0xe2d6bb);
+    }
+    // Umbrellas on the sand, two chairs under each.
+    const cloths = [0xe0463a, 0x2a86c8, 0xf0b428, 0x2f9a6a, 0xe86aa0];
+    every(9, 4, (s, i) => {
+      if (Math.abs(s - bridge) < 34) return;
+      const off = -half - 7.4 - wobble(i) * 2.6;
+      post(s, off, 1.1, 0.06, 2.2, 0xf4f1ea);
+      post(s, off, 2.14, 2.1, 0.08, cloths[i % 5]!);
+      post(s, off, 2.24, 1.3, 0.12, i % 2 ? 0xffffff : cloths[(i + 2) % 5]!);
+      for (const slide of [-0.7, 0.7]) {
+        box(s, off + 0.2, 0.3, 0.7, 0.07, 0.5, 0xf7f4ea, 0, slide);
+        box(s, off + 0.52, 0.52, 0.07, 0.5, 0.5, cloths[(i + 1) % 5]!, 0, slide);
+      }
+    });
+    // Benches and palms on the walk.
+    every(18, 9, (s, i) => {
+      box(s, -half - 3.9, 0.46, 0.5, 0.1, 2, 0x2f7fa8);
+      box(s, -half - 4.16, 0.78, 0.08, 0.5, 2, 0x2f7fa8);
+      tree(s + 7, -half - 3.4, "palm", 1 + wobble(i) * 0.2);
+      if (!taken(s)) tree(s, half + 2, "palm", 0.8);
+    });
+    // Fishing boats: a hull, a cabin, and a striped side.
+    every(74, 30, (s, i) => {
+      const off = -half - 24 - wobble(i) * 22;
+      const color = [0x2a6aa3, 0xd23c2a, 0x2f8f5b][i % 3]!;
+      box(s, off, 0.45, 1.9, 0.8, 5.2, 0xf7f4ea, 0.3);
+      box(s, off, 0.72, 2, 0.2, 5.3, color, 0.3);
+      box(s, off, 1.35, 1.2, 1, 1.5, color, 0.3, 0.6);
+      post(s, off, 2.6, 0.08, 3, 0x8a5a34);
+    });
+    // Concrete blocks that break the waves, along the edge of the sand.
+    every(26, 13, (s, i) => {
+      for (let k = 0; k < 4; k++) box(s, -half - 12.2 - (k % 2) * 0.9, 0.4, 1, 0.9, 1, 0xb7b2a6, 0.4 + k * 0.7 + i, (k - 1.5) * 1.05);
+    });
+    // Stanley bridge: cream towers in pairs with green caps, arches between them, and lamps along the rails.
+    for (const at0 of [-30, 0, 30]) for (const side of [-1, 1]) {
+      const s = bridge + at0;
+      const off = side * (half + 1.5);
+      box(s, off, 4.2, 2, 8.4, 2, 0xf0e2c2);
+      for (const y of [1.6, 5.4, 8.5]) box(s, off, y, 2.35, 0.24, 2.35, 0xc8a878);
+      for (const slide of [-1.02, 1.02]) box(s, off, 3.4, 0.7, 2.2, 0.06, 0x3a4a52, 0, slide);
+      box(s, off - side * 1.02, 6.9, 0.06, 1.3, 0.8, 0x3a4a52);
+      for (let k = 0; k < 5; k++) box(s, off, 8.8 + k * 0.4, 2.1 - k * 0.42, 0.42, 2.1 - k * 0.42, 0x2f7a5a);
+      post(s, off, 11.2, 0.09, 1, 0xe8b23a);
+    }
+    for (let k = -14; k < 14; k++) for (const side of [-1, 1]) {
+      const s = bridge + k * 2.14 + 1.07;
+      if ([-30, 0, 30].some((tower) => Math.abs(s - bridge - tower) < 1.6)) continue;
+      box(s, side * (half + 0.95), 1.02, 0.22, 0.12, 2.2, 0xf0e2c2);
+      for (const slide of [-0.7, 0, 0.7]) post(s, side * (half + 0.95), 0.52, 0.12, 0.9, 0xf0e2c2, slide);
+    }
+    plan.avoid.push(lotAt(point(bridge, half + 3), 8, 66));
+    // The old fort far out on the water.
+    const fort = length * 0.12;
+    box(fort, -half - 46, 0.8, 24, 2, 26, 0xc9ab74);
+    box(fort, -half - 46, 4.6, 15, 7, 15, 0xe3cb98);
+    box(fort, -half - 46, 9.4, 8.5, 3.4, 8.5, 0xe9d4a6);
+    for (const x of [-7.6, 7.6]) for (const slide of [-7.6, 7.6]) {
+      post(fort, -half - 46 + x, 4.9, 3.4, 8.2, 0xdcc18a, slide);
+      post(fort, -half - 46 + x, 9.2, 3.8, 0.5, 0xf0dfb6, slide);
+    }
+    for (let k = -5; k <= 5; k++) box(fort, -half - 38.4, 8.35, 0.5, 0.6, 0.8, 0xf0dfb6, 0, k * 1.35);
+    gantry(length * 0.07, [["المنتزه"], ["ستانلي", "سيدي جابر"], ["محطة الرمل"]]);
+    gantry(length * 0.7, [["محطة الرمل"], ["سان ستيفانو"], ["بحري", "القلعة"]]);
+    nameplate(22, ["طريق الجيش", "كورنيش إسكندرية"]);
+    nameplate(bridge - 40, ["كوبري ستانلي"]);
   } else if (theme === "shubra") {
     plan.crowd.cap = 180;
     plan.cartGap = 50;
