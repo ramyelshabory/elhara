@@ -19,15 +19,17 @@ export type DriverPreset = {
   /** Which figure sits at the wheel, and in what color. */
   person: "driver" | "man1" | "man2" | "woman1";
   shirt: number;
+  /** The voice: how high, how quick, and whose it sounds like. */
+  voice: { pitch: number; pace: number; kind: string };
 };
 
 export const DRIVERS: readonly DriverPreset[] = [
-  { id: "d1", name: "الأسطى كريم", gender: "boy", perk: "توفير بنزين ١٠٪", fuelFactor: 0.9, tipBonus: 1, swerveGrip: 1, person: "driver", shirt: 0x2457a6 },
-  { id: "d2", name: "الأسطى ميدو", gender: "boy", perk: "ملك الغرز، تحكم +١٥٪", fuelFactor: 1, tipBonus: 1.05, swerveGrip: 1.15, person: "man1", shirt: 0xc8302b },
-  { id: "d3", name: "عم عبده", gender: "boy", perk: "بقشيش +١٥٪", fuelFactor: 1, tipBonus: 1.15, swerveGrip: 1, person: "man2", shirt: 0x3f7a4b },
-  { id: "d4", name: "الأسطى ندى", gender: "girl", perk: "سواقة هادية، بقشيش +١٥٪", fuelFactor: 0.95, tipBonus: 1.15, swerveGrip: 1, person: "woman1", shirt: 0xf2c14e },
-  { id: "d5", name: "سارة التربو", gender: "girl", perk: "تحكم +١٥٪ في اللفات", fuelFactor: 1, tipBonus: 1.05, swerveGrip: 1.15, person: "woman1", shirt: 0xd8347f },
-  { id: "d6", name: "مريم السريعة", gender: "girl", perk: "بنزين أقل وبقشيش أعلى", fuelFactor: 0.92, tipBonus: 1.1, swerveGrip: 1.05, person: "woman1", shirt: 0x1f9a94 },
+  { id: "d1", name: "الأسطى كريم", gender: "boy", perk: "توفير بنزين ١٠٪", fuelFactor: 0.9, tipBonus: 1, swerveGrip: 1, person: "driver", shirt: 0x2457a6, voice: { pitch: 0.92, pace: 1, kind: "صوت شاب" } },
+  { id: "d2", name: "الأسطى ميدو", gender: "boy", perk: "ملك الغرز، تحكم +١٥٪", fuelFactor: 1, tipBonus: 1.05, swerveGrip: 1.15, person: "man1", shirt: 0xc8302b, voice: { pitch: 1.13, pace: 1.05, kind: "صوت ولد" } },
+  { id: "d3", name: "عم عبده", gender: "boy", perk: "بقشيش +١٥٪", fuelFactor: 1, tipBonus: 1.15, swerveGrip: 1, person: "man2", shirt: 0x3f7a4b, voice: { pitch: 0.8, pace: 0.93, kind: "صوت راجل كبير" } },
+  { id: "d4", name: "الأسطى ندى", gender: "girl", perk: "سواقة هادية، بقشيش +١٥٪", fuelFactor: 0.95, tipBonus: 1.15, swerveGrip: 1, person: "woman1", shirt: 0xf2c14e, voice: { pitch: 0.87, pace: 0.98, kind: "صوت ست" } },
+  { id: "d5", name: "سارة التربو", gender: "girl", perk: "تحكم +١٥٪ في اللفات", fuelFactor: 1, tipBonus: 1.05, swerveGrip: 1.15, person: "woman1", shirt: 0xd8347f, voice: { pitch: 1.2, pace: 1.05, kind: "صوت بنت" } },
+  { id: "d6", name: "مريم السريعة", gender: "girl", perk: "بنزين أقل وبقشيش أعلى", fuelFactor: 0.92, tipBonus: 1.1, swerveGrip: 1.05, person: "woman1", shirt: 0x1f9a94, voice: { pitch: 1.12, pace: 1.02, kind: "صوت بنت" } },
 ];
 
 export type RideAccount = { wallet: number; earned: number; level: number; upgrades: Record<string, number> };

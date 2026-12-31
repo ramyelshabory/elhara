@@ -1,3 +1,4 @@
+import type { RiderVoice } from "./rider-lines.ts";
 import type { RiderType } from "./rider-mood.ts";
 
 export type SwerveTracker = { lastSign: number; flips: number; timer: number };
@@ -23,14 +24,18 @@ export function detectSwerve(tracker: SwerveTracker, steer: number, speed: numbe
   return true;
 }
 
-export type TalkKind = "thrill" | "fear" | "question";
-/** `said` is the recorded line. A name typed by the player can't be recorded, so the voice says "ya osta" instead. */
+export type TalkKind = "thrill" | "fear" | "question" | "sorry" | "welcome";
+/**
+ * `said` is the recorded line. A name typed by the player can't be recorded, so the voice says "ya osta" instead.
+ * {d:...|...} is for a man or a woman driving, and {r:...|...} for a man or a woman riding.
+ */
 type Line = { text: string; said: string };
+const same = (text: string): Line => ({ text, said: text });
 
 const THRILL: Line[] = [
-  { text: "هاهاها! يا ابن اللعيبة يا {name}!", said: "يا ابن اللعيبة يا أسطى!" },
+  { text: "هاهاها! يا {d:ابن|بنت} اللعيبة يا {name}!", said: "يا {d:ابن|بنت} اللعيبة يا أسطى!" },
   { text: "الله عليك! كمان غرزة يا {name}، هاهاها!", said: "الله عليك! كمان غرزة يا أسطى!" },
-  { text: "إيه الجمال ده يا {name}، سواق عالمي!", said: "إيه الجمال ده يا أسطى، سواق عالمي!" },
+  { text: "إيه الجمال ده يا {name}، {d:سواق عالمي|سواقة عالمية}!", said: "إيه الجمال ده يا أسطى، {d:سواق عالمي|سواقة عالمية}!" },
 ];
 const FEAR: Line[] = [
   { text: "يا ساتر استر! هتموتنا يا {name}!", said: "يا ساتر استر! هتموتنا يا أسطى!" },
@@ -38,33 +43,37 @@ const FEAR: Line[] = [
   { text: "يا لهوي! امسك الدركسيون كويس يا {name}!", said: "يا لهوي! امسك الدركسيون كويس يا أسطى!" },
 ];
 const REPLIES: Record<TalkKind, Line[]> = {
-  thrill: [
-    { text: "ده لسه التقيل جاي، استمتع بالرحلة!", said: "ده لسه التقيل جاي، استمتع بالرحلة!" },
-    { text: "ملك الشارع يا باشا!", said: "ملك الشارع يا باشا!" },
-  ],
+  thrill: [same("ده لسه التقيل جاي، {r:استمتع|استمتعي} بالرحلة!"), same("{d:ملك|ملكة} الشارع يا {r:باشا|هانم}!")],
   fear: [
-    { text: "متخافش، معاك {Name}، إنت في أمان!", said: "متخافش، معاك الأسطى، إنت في أمان!" },
-    { text: "حقك عليا، ههدّي السرعة حالاً!", said: "حقك عليا، ههدّي السرعة حالاً!" },
+    { text: "{r:متخافش، معاك|متخافيش، معاكي} {Name}، {r:إنت|إنتي} في أمان!", said: "{r:متخافش، معاك|متخافيش، معاكي} الأسطى، {r:إنت|إنتي} في أمان!" },
+    same("حقك عليا، ههدّي السرعة حالاً!"),
   ],
   question: [
-    { text: "ثواني وهنكون هناك، الطريق سالك!", said: "ثواني وهنكون هناك، الطريق سالك!" },
-    { text: "متقلقش، {Name} عارف كل اختصارات الحارة!", said: "متقلقش، أنا عارف كل اختصارات الحارة!" },
+    same("ثواني وهنكون هناك، الطريق سالك!"),
+    { text: "{r:متقلقش|متقلقيش}، {Name} {d:عارف|عارفة} كل اختصارات الحارة!", said: "{r:متقلقش|متقلقيش}، أنا {d:عارف|عارفة} كل اختصارات الحارة!" },
   ],
+  sorry: [same("معلش يا {r:باشا|هانم}، الزحمة صعبة!"), same("حاضر، من عينيا!")],
+  welcome: [same("{r:اتفضل يا باشا، نوّرت|اتفضلي يا هانم، نوّرتي}!"), same("على الله، يلا بينا!")],
 };
+
+/** What the driver says to the rival and to himself. */
+export const DRIVER_LINES = { beat: "مش هتلحقني يا نجم!", climb: "الحمد لله، خطوة لقدام!" };
+export const RIVAL_LINES = { steal: "الزبون ده بتاعي يا نجم!", start: "الشارع ده بتاعي يا أسطى!" };
+export const LOYAL = { man: "لأ، أنا مستني الأسطى!", woman: "لأ، أنا مستنية الأسطى!" };
 
 /** "المعلم" is called "يا معلم". */
 export const callName = (name: string) => (/^ال.{3}/.test(name) ? name.slice(2) : name);
 
+const gendered = (text: string, driver: RiderVoice, rider: RiderVoice) =>
+  text.replace(/\{([dr]):([^|}]*)\|([^}]*)\}/g, (_, who: string, man: string, woman: string) => ((who === "d" ? driver : rider) === "woman" ? woman : man));
 const fill = (text: string, name: string) => text.replace("{name}", callName(name)).replace("{Name}", name);
 
-export function pickDialogue(kind: TalkKind, playerName: string, seed: number) {
+export function pickDialogue(kind: TalkKind, playerName: string, seed: number, driver: RiderVoice = "man", rider: RiderVoice = "man") {
   const at = Math.abs(Math.trunc(seed));
-  const asked = kind === "question" ? null : (kind === "thrill" ? THRILL : FEAR)[at % 3]!;
-  const reply = REPLIES[kind][at % REPLIES[kind].length]!;
-  return {
-    rider: asked ? { text: fill(asked.text, playerName), said: asked.said } : null,
-    driver: { text: `${playerName}: ${fill(reply.text, playerName)}`, said: reply.said },
-  };
+  const say = (line: Line) => ({ text: fill(gendered(line.text, driver, rider), playerName), said: gendered(line.said, driver, rider) });
+  const asked = kind === "thrill" ? THRILL[at % 3]! : kind === "fear" ? FEAR[at % 3]! : null;
+  const reply = say(REPLIES[kind][at % REPLIES[kind].length]!);
+  return { rider: asked ? say(asked) : null, driver: { text: `${playerName}: ${reply.text}`, said: reply.said } };
 }
 
 /** Young and hurried riders love a weave, calm ones hate it, and the rest go by how the trip feels so far. */
@@ -73,8 +82,13 @@ export const swerveMood = (type: RiderType, mood: number): "thrill" | "fear" => 
 export const THRILL_TIP = 4;
 export const THRILL_TIP_MAX = 20;
 
-/** Every recorded line, for the recording script and the test. */
-export const SPOKEN = {
-  riders: [...THRILL, ...FEAR].map((line) => line.said),
-  driver: Object.values(REPLIES).flat().map((line) => line.said),
-};
+const BOTH = ["man", "woman"] as const;
+/** Every recorded line with the voice that says it, for the recording script and the test. */
+export const SPOKEN: Array<{ voice: "man" | "woman"; text: string }> = [
+  ...BOTH.flatMap((driver) => BOTH.flatMap((rider) => [
+    ...[...THRILL, ...FEAR].map((line) => ({ voice: rider, text: gendered(line.said, driver, rider) })),
+    ...Object.values(REPLIES).flat().map((line) => ({ voice: driver, text: gendered(line.said, driver, rider) })),
+  ])),
+  ...BOTH.flatMap((voice) => [...Object.values(DRIVER_LINES), LOYAL[voice]].map((text) => ({ voice, text }))),
+  ...Object.values(RIVAL_LINES).map((text) => ({ voice: "man" as const, text })),
+];

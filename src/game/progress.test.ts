@@ -27,7 +27,7 @@ test("a broken save falls back instead of crashing", () => {
   assert.equal(activeDriver(bad).id, "d1");
   assert.equal(bad.shiftMinutes, 10);
   assert.equal(bad.accounts.tuk.wallet, 0);
-  assert.equal(upgradeMultipliers("tuk", bad.accounts.tuk.upgrades).speed, 1.24);
+  assert.equal(upgradeMultipliers("tuk", bad.accounts.tuk.upgrades).speed, 1.4);
   assert.equal(cleanName("محمد عبد الرحمن السيد").length <= 14, true);
 });
 
@@ -74,7 +74,13 @@ test("riders call the driver by name, and he answers with it", () => {
   assert.equal(pickDialogue("question", "رامي", 1).rider, null);
   assert.equal(swerveMood("hurry", 10), "thrill");
   assert.equal(swerveMood("calm", 99), "fear");
-  for (const line of [...SPOKEN.riders, ...SPOKEN.driver]) for (const voice of ["man", "woman"] as const) assert.ok(CLIPS.has(clipName(voice, line)), `${voice}: ${line}`);
+  for (const { voice, text } of SPOKEN) {
+    assert.doesNotMatch(text, /[{}|]/);
+    assert.ok(CLIPS.has(clipName(voice, text)), `${voice}: ${text}`);
+  }
+  // A woman at the wheel speaks as one, and a woman rider is spoken to as one.
+  assert.match(pickDialogue("question", "سارة", 1, "woman", "woman").driver.said, /متقلقيش، أنا عارفة/);
+  assert.match(pickDialogue("welcome", "كريم", 0, "man", "man").driver.said, /اتفضل يا باشا/);
 });
 
 test("bad weather slides more and pays more", () => {

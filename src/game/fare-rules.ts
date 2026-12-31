@@ -202,25 +202,6 @@ export function closePassPay(gap: number, speed: number) {
   return 0;
 }
 
-/** Rival only takes a fare it reached first, and never one the player is already on. */
-export function canSteal(rivalGap: number, playerGap: number) {
-  if (playerGap < 3.2) return false;
-  return rivalGap < 2.5 && playerGap > rivalGap;
-}
-
-/** The rival races the farthest fare so the nearer ones stay a fair chance for the player. */
-export function farthestIndex(distances: number[]) {
-  let index = 0;
-  let far = -Infinity;
-  distances.forEach((distance, i) => {
-    if (distance > far) {
-      far = distance;
-      index = i;
-    }
-  });
-  return index;
-}
-
 export function perkMark(perk: Perk) {
   if (perk === "clean") return "ن";
   if (perk === "hurry") return "د";

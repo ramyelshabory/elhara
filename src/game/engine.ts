@@ -5,18 +5,23 @@ import { crossedStage, stageFor, TUK_LADDER } from "./garage";
 import { driveFactor, fuelCost, jobPace, fuelUse, repairCost, stageReward, wearUse } from "./service";
 import { bumpCombo, breakCombo } from "./combo";
 import { DRIVERS, NAME_MAX, PROFILE_KEY, RIDES, SHIFT_CHOICES, activeDriver, checkTargetBonus, cleanName, readProfile, shiftTargetFor, type RideAccountKey, type ShiftMinutes } from "./profile";
-import { buyUpgrade, shownParts, upgradeMultipliers } from "./vehicle-upgrades";
+import { buyUpgrade, shownParts, upgradeGains, upgradeMultipliers } from "./vehicle-upgrades";
+import { climb, lifeGains, readLife } from "./life";
+import { drawLife, lifeCard } from "./life-panel";
+import { hornFile, hornFor, hornReach, type HornId } from "./horns";
+import { BEAT_PAY, TALK_TIME, pickPrey, rivalPace, rivalWins } from "./rival";
+import { personPitch, stretchVoice } from "./voice-shift";
 import { upgradeParts } from "./upgrade-look";
-import { THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDialogue, swerveMood, type TalkKind } from "./dialogue";
+import { DRIVER_LINES, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDialogue, swerveMood, type TalkKind } from "./dialogue";
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
-import { canSteal, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, farthestIndex, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
+import { closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
-import { CLIPS, clipName, voicePitch } from "./voice-clips";
+import { CLIPS, clipName } from "./voice-clips";
 import { collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn, type Fleet } from "./fleet";
 import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type Store } from "./store";
 import { drawGarage, type GarageTab } from "./garage-panel";
@@ -481,6 +486,7 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<p class='label'>السواق</p>" +
     "<div class='choices drivers' id='drivers'></div>" +
+    "<div id='life-card'></div>" +
     "<label class='name-row'><span>اسمك في اللعبة</span><input id='driver-name' type='text' autocomplete='off' enterkeyhint='done' maxlength='" + NAME_MAX + "'></label>" +
     "<div id='shift-time'>" +
     "<p class='label'>وقت الوردية <small data-k='target-hint'></small></p>" +
@@ -540,7 +546,7 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<button type='button' class='go' data-act='start'>يلا بينا</button>" +
     "<p class='hint'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
-    "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca · Apache 2.0</p>" +
+    "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0</p>" +
     "<p class='best' data-k='best'></p>" +
     "</div>";
 
@@ -556,6 +562,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='row'>" +
     "<button type='button' data-act='retry'>مرة تانية</button>" +
     "<button type='button' class='ghost is-hidden' data-act='garage'>الجراج</button>" +
+    "<button type='button' class='ghost is-hidden' data-act='life'>رحلة الصعود</button>" +
     "<button type='button' class='ghost' data-act='menu'>القائمة</button>" +
     "</div></div>";
 
@@ -595,14 +602,22 @@ export function mountRace(host: HTMLElement) {
   garageSheet.className = "garage-sheet is-hidden";
   garageSheet.setAttribute("role", "dialog");
   garageSheet.setAttribute("aria-label", "الجراج");
-  host.append(bubble, face, stopHint, serviceSheet, garageSheet);
+  const lifeSheet = document.createElement("div");
+  lifeSheet.className = "garage-sheet life-sheet is-hidden";
+  lifeSheet.setAttribute("role", "dialog");
+  lifeSheet.setAttribute("aria-label", "رحلة الصعود");
+  host.append(bubble, face, stopHint, serviceSheet, garageSheet, lifeSheet);
   const perf = document.createElement("div");
   perf.className = "perf is-hidden";
   host.append(perf);
   let showPerf = false;
-  const dash: DashState = { camera: "chase", radio: false, lights: false, map: true };
+  const dash: DashState = { camera: "chase", radio: false, lights: false, map: true, rival: true };
   const dashboard = mountDashboard(hud, dash, (what, note) => {
     shout(note, 0.9);
+    if (what === "rival") {
+      saveRig();
+      if (!dash.rival) clearPoacher();
+    }
     if (what === "map") hud.querySelector(".radar-wrap")?.classList.toggle("is-hidden", !dash.map);
     if (what === "lights") applyAtmosphere();
     if (what === "radio") playRadio();
@@ -656,6 +671,7 @@ export function mountRace(host: HTMLElement) {
   /** Driver, name, shift length, and one purse for each kind of vehicle. */
   let profile = readProfile(null);
   let career = readCareer(null, dayKey());
+  let life = readLife(null);
   let rider: RiderId = "boy";
   let weatherId: WeatherId = "sunny";
   let shiftTarget = 0;
@@ -672,9 +688,14 @@ export function mountRace(host: HTMLElement) {
   const pillion = () => playMode === "taxi" && job === "scooter";
   /** A bicycle has no engine, so it needs no petrol and no oil. */
   const pedals = () => playMode === "taxi" && job === "bicycle";
-  const boost = () => upgradeMultipliers(job, profile.accounts[job].upgrades);
+  /** What the bought parts and the driver's own life add together. */
+  const gains = () => {
+    const parts = upgradeGains(job, profile.accounts[job].upgrades);
+    const own = lifeGains(life, profile.driverId);
+    return { speed: parts.speed + own.speed, fare: parts.fare + own.fare, tip: parts.tip + own.tip, fuel: Math.min(0.6, parts.fuel + own.fuel), nitro: parts.nitro + own.nitro, armor: Math.min(0.75, parts.armor + own.armor) };
+  };
   /** What the weather and the bought upgrades add to every fare. */
-  const fareScale = () => boost().fare * WEATHERS[weatherId].fareBonus;
+  const fareScale = () => (1 + gains().fare) * WEATHERS[weatherId].fareBonus;
   let gearbox: "auto" | "manual" = "auto";
   let gear = 1;
   let taxiClock = 0;
@@ -718,6 +739,8 @@ export function mountRace(host: HTMLElement) {
   try {
     profile = readProfile(localStorage.getItem(PROFILE_KEY), { wallet: Number(localStorage.getItem("hara-wallet")) || 0, earned: Number(localStorage.getItem("hara-earned")) || 0 });
     career = readCareer(localStorage.getItem("hara-career-v1"), dayKey());
+    life = readLife(localStorage.getItem("hara-life-v1"));
+    dash.rival = localStorage.getItem("hara-rival") !== "off";
     ({ wallet, earned } = profile.accounts[job]);
     rider = activeDriver(profile).gender;
     workshop = readWorkshop(localStorage.getItem("hara-workshop"));
@@ -3218,9 +3241,13 @@ export function mountRace(host: HTMLElement) {
   // Shared by all street traffic. Its colors are on the vertices.
   disposables.push(bakedMat);
   let poacher: Actor | null = null;
-  let poachIndex = 0;
   let poachCd = 0;
   let poacherHitCd = 0;
+  /** Riders who told the rival no. */
+  const loyal = new Set<LiveOffer>();
+  let poacherTalk = 0;
+  let poacherPrey: LiveOffer | null = null;
+  let poacherHonk = 3;
   const TRAFFIC_IDS = ["car-city", "car-taxi", "moto-work"];
   const trafficIds = () => RACE_TRACKS.find((track) => track.id === trackId)?.traffic ?? TRAFFIC_IDS;
   let showcase: { root: THREE.Group; wheels: Wheel[]; live?: CharacterAnimator; kind: VehicleId; who: RiderId; variant: string } | null = null;
@@ -3372,18 +3399,25 @@ export function mountRace(host: HTMLElement) {
     if (bubbleLeft > 0) return;
     const voice = driverVoice();
     // Some lines were only recorded by the men. A woman at the wheel then leaves them to the screen.
-    if (voice === "man" || CLIPS.has(clipName(voice, text))) speak(text, voice, "talk");
+    if (voice === "man" || CLIPS.has(clipName(voice, text))) speak(text, voice, "talk", "driver");
   }
 
   const driverVoice = (): RiderVoice => (activeDriver(profile).gender === "girl" ? "woman" : "man");
 
+  /** Every person has a voice of their own, and whoever talks to the driver never sounds like the driver. */
+  function voiceOf(voice: RiderVoice, who: string) {
+    const own = activeDriver(profile).voice;
+    if (who === "driver") return own;
+    return { pitch: personPitch(who, voice === driverVoice() ? own.pitch : null), pace: 1 };
+  }
+
   /** A recorded line when there is one. Otherwise the phone reads it, spelled the way Cairo says it. */
-  function speak(text: string, voice: RiderVoice, mood: "talk" | "mad" | "glad" | "rush", own = false) {
+  function speak(text: string, voice: RiderVoice, mood: "talk" | "mad" | "glad" | "rush", who: "driver" | "other" | (string & {}) = "other") {
     if (voice === "crate") return;
     const clip = clipName(voice, text);
     try {
       if (CLIPS.has(clip)) {
-        void playClip(clip, active && !own ? voicePitch(active.name) : 1);
+        void playClip(clip, voiceOf(voice, who));
         return;
       }
       if (typeof speechSynthesis === "undefined") return;
@@ -3393,7 +3427,7 @@ export function mountRace(host: HTMLElement) {
       const uttered = new SpeechSynthesisUtterance(masri(text));
       uttered.voice = picked;
       uttered.lang = picked.lang;
-      uttered.pitch = (woman ? 1.16 : 0.9) + (mood === "mad" ? 0.06 : 0);
+      uttered.pitch = clamp((woman ? 1.16 : 0.9) * voiceOf(voice, who).pitch + (mood === "mad" ? 0.06 : 0), 0.3, 1.9);
       uttered.rate = mood === "rush" || mood === "mad" ? 1.15 : 1.04;
       speechSynthesis.cancel();
       speechSynthesis.speak(uttered);
@@ -3406,11 +3440,7 @@ export function mountRace(host: HTMLElement) {
   let clipNow: AudioBufferSourceNode | null = null;
   let clipTurn = 0;
 
-  async function playClip(name: string, pitch: number) {
-    ensureAudio();
-    const ctx = audioCtx;
-    if (!ctx) return;
-    const turn = ++clipTurn;
+  function loadClip(ctx: AudioContext, name: string) {
     let sound = clipSounds.get(name);
     if (!sound) {
       sound = fetch(`/voices/${name}.mp3`)
@@ -3422,7 +3452,15 @@ export function mountRace(host: HTMLElement) {
         });
       clipSounds.set(name, sound);
     }
-    const buffer = await sound;
+    return sound;
+  }
+
+  async function playClip(name: string, person: { pitch: number; pace: number }) {
+    ensureAudio();
+    const ctx = audioCtx;
+    if (!ctx) return;
+    const turn = ++clipTurn;
+    const buffer = await loadClip(ctx, name);
     // A newer line, or a slow connection, makes this one pointless.
     if (!buffer || turn !== clipTurn || ctx.state === "closed") return;
     try {
@@ -3431,8 +3469,11 @@ export function mountRace(host: HTMLElement) {
       /* already over */
     }
     const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.playbackRate.value = pitch;
+    const spoken = stretchVoice(buffer.getChannelData(0), buffer.sampleRate, person.pitch / person.pace);
+    const shaped = ctx.createBuffer(1, spoken.length, buffer.sampleRate);
+    shaped.getChannelData(0).set(spoken);
+    source.buffer = shaped;
+    source.playbackRate.value = person.pitch;
     const gain = ctx.createGain();
     gain.gain.value = 1.1;
     source.connect(gain);
@@ -3519,6 +3560,7 @@ export function mountRace(host: HTMLElement) {
     if (!words) return;
     const glad = event === "smooth" || (event === "nitro" && type === "hurry");
     speakPassenger(words, voice, COMMENT_HOLD, glad ? "glad" : "mad");
+    if (!glad && Math.random() < 0.6) answer("sorry", voice);
   }
 
   function speakPassenger(text: string, voice: RiderVoice, hold = 1.7, mood: "talk" | "mad" | "glad" | "rush" = "talk", said = text) {
@@ -3532,14 +3574,20 @@ export function mountRace(host: HTMLElement) {
       tone(mood === "mad" ? 140 : 220, 0.12, "square", 0.04);
       return;
     }
-    speak(said, voice, mood);
+    speak(said, voice, mood, taxiStep === "line" ? `${voice}${offerSeed + taxiDrops}` : (active?.name ?? voice));
   }
 
   /** The rider speaks first, and the driver answers when that line is over. */
   function chat(kind: TalkKind, voice: RiderVoice) {
-    const talk = pickDialogue(kind, profile.customName, Math.floor(Math.random() * 60));
+    const talk = pickDialogue(kind, profile.customName, Math.floor(Math.random() * 60), driverVoice(), voice);
     if (talk.rider) speakPassenger(talk.rider.text, voice, COMMENT_HOLD, kind === "thrill" ? "glad" : "mad", talk.rider.said);
-    reply = { ...talk.driver, left: COMMENT_HOLD + 0.1 };
+    reply = { ...talk.driver, left: talk.rider ? COMMENT_HOLD + 0.1 : 0.1 };
+  }
+
+  /** The driver answers what the rider has just said. */
+  function answer(kind: TalkKind, voice: RiderVoice, wait = COMMENT_HOLD + 0.1) {
+    if (voice === "crate") return;
+    reply = { ...pickDialogue(kind, profile.customName, Math.floor(Math.random() * 60), driverVoice(), voice).driver, left: wait };
   }
 
   function runReply(dt: number) {
@@ -3553,7 +3601,7 @@ export function mountRace(host: HTMLElement) {
     bubble.classList.remove("is-hidden");
     bubbleLeft = COMMENT_HOLD;
     commentCd = Math.max(commentCd, COMMENT_HOLD + 1);
-    speak(said, driverVoice(), "talk", true);
+    speak(said, driverVoice(), "talk", "driver");
   }
 
   /** Quick left and right. Some riders laugh and pay for more, others hold on and pray. */
@@ -3729,18 +3777,37 @@ export function mountRace(host: HTMLElement) {
     if (audioCtx.state === "suspended") void audioCtx.resume();
   }
 
-  function hornSound() {
+  /** The nodes of the player's own horn, so a new press cuts the old one. */
+  let hornNow: AudioBufferSourceNode | null = null;
+
+  /** A real recorded horn. Someone else's is quieter with distance. */
+  async function playHorn(id: HornId, volume = 0.85, mine = true) {
     ensureAudio();
-    if (!audioCtx) return;
-    const kind = player?.kind ?? "tuktuk";
-    if (kind === "bicycle") {
-      tone(880, 0.12, "sine", 0.16);
-      tone(1320, 0.18, "sine", 0.1);
-    } else {
-      const freq = kind === "bus" ? 230 : kind === "car" ? 280 : kind === "moto" ? 520 : kind === "scooter" ? 460 : 370;
-      tone(freq, 0.34, "square", 0.16);
-      tone(freq * 0.5, 0.34, "sawtooth", 0.08);
+    const ctx = audioCtx;
+    if (!ctx) return;
+    const buffer = await loadClip(ctx, hornFile(id));
+    if (!buffer || ctx.state !== "running") return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    if (mine) {
+      try {
+        hornNow?.stop();
+      } catch {
+        /* already over */
+      }
+      hornNow = source;
+      hornCd = Math.max(hornCd, buffer.duration * 0.9);
     }
+    source.start();
+  }
+
+  function hornSound() {
+    const ride = { tuktuk: "tuk", moto: "cargo", bus: "bus", car: "car", scooter: "scooter", bicycle: "bicycle" } as const;
+    void playHorn(hornFor(ride[player?.kind ?? "tuktuk"], playMode === "taxi" ? workshop.horn : ""));
     crowdEnergy = Math.max(crowdEnergy, 1.15);
   }
 
@@ -3918,6 +3985,8 @@ export function mountRace(host: HTMLElement) {
   }
 
   function clearPoacher() {
+    loyal.clear();
+    poacherPrey = null;
     if (!poacher) return;
     releaseRoot(poacher.root);
     poacher = null;
@@ -4304,6 +4373,8 @@ export function mountRace(host: HTMLElement) {
       profile.accounts[job] = { ...profile.accounts[job], wallet, earned, level: stageFor(earned).level };
       localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
       localStorage.setItem("hara-career-v1", JSON.stringify(career));
+      localStorage.setItem("hara-life-v1", JSON.stringify(life));
+      localStorage.setItem("hara-rival", dash.rival ? "on" : "off");
       localStorage.setItem("hara-workshop", JSON.stringify(workshop));
       localStorage.setItem("hara-fleet", JSON.stringify(fleet));
       localStorage.setItem("hara-store", JSON.stringify(store));
@@ -4326,12 +4397,13 @@ export function mountRace(host: HTMLElement) {
     wallet += reward;
     saveRig();
     shout(`مهمة خلصت: ${done!.title} · +${arabic(reward)} ج`, 2.4);
-    if (bubbleLeft <= 0) speak("مبروك! خلّصت المهمة", driverVoice(), "glad");
+    if (bubbleLeft <= 0) speak("مبروك! خلّصت المهمة", driverVoice(), "glad", "driver");
   }
 
   /** After every payment: the 70 percent bonus and whatever the missions count. */
   function countMoney(money: number, tip: number, trip: { clean: boolean; far: boolean; vip: boolean }) {
     career.totalDrops += 1;
+    life[profile.driverId]!.drops += 1;
     career.reputation += trip.vip ? 5 : 1;
     mission("drops");
     mission("money", money);
@@ -4350,7 +4422,7 @@ export function mountRace(host: HTMLElement) {
     shout(`بونص الهدف! +${arabic(check.bonus)} ج`, 2.4);
     tone(988, 0.12, "square", 0.05);
     tone(1318, 0.24, "triangle", 0.05);
-    if (bubbleLeft <= 0) speak("بونص الهدف يا معلم! مبروك", driverVoice(), "glad");
+    if (bubbleLeft <= 0) speak("بونص الهدف يا معلم! مبروك", driverVoice(), "glad", "driver");
   }
 
   function startTarget() {
@@ -4364,7 +4436,7 @@ export function mountRace(host: HTMLElement) {
 
   function scratch(amount: number, bump = false) {
     if (playMode !== "taxi") return;
-    condition = Math.max(0, condition - amount);
+    condition = Math.max(0, condition - amount * (1 - gains().armor));
     if (taxiStep === "drop" || taxiStep === "choose" || taxiStep === "line") {
       tripHits += 1;
       combo = breakCombo();
@@ -4459,6 +4531,7 @@ export function mountRace(host: HTMLElement) {
     const loud = Math.random() < 0.6 && job === "tuk" && workshop.parts.speaker > 0 && voice !== "crate" && riderType(offer.name, offer.perk) === "calm";
     if (loud) mood -= 14;
     speakPassenger(loud ? linesFor(`loud-${voice}`)[0]! : boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late || loud ? "mad" : "glad");
+    answer(late || loud ? "sorry" : "welcome", voice, 2);
     if (offer.vip) shout("زبون VIP · الأجرة ×٢٫٥", 1.8);
   }
 
@@ -4477,7 +4550,7 @@ export function mountRace(host: HTMLElement) {
     const before = earned;
     const person = voice !== "crate";
     const cash = person ? tipFor(pay, mood, fresh > 0) : 0;
-    const tip = Math.round(tipWith(cash, workshop, riderType(offer.name, offer.perk)) * activeDriver(profile).tipBonus) + (person && !forcedLate ? thrillTips : 0);
+    const tip = Math.round(tipWith(cash, workshop, riderType(offer.name, offer.perk)) * activeDriver(profile).tipBonus * (1 + gains().tip)) + (person && !forcedLate ? thrillTips : 0);
     if (!pedals()) workshop.oil += 1;
     const goods = errand && person && !forcedLate ? ERRAND_PAYS : 0;
     if (person && fresh > 0) fresh -= 1;
@@ -4865,7 +4938,9 @@ export function mountRace(host: HTMLElement) {
       }
       return { ...offer, pickS, side: index % 2 === 0 ? 1 : -1, born: shiftElapsed, passed: false };
     });
-    poachIndex = farthestIndex(lives.map((offer) => offer.pickS));
+    loyal.clear();
+    poacherPrey = null;
+    poacherTalk = 0;
     poachCd = 1.6;
     parkPoacherBehind();
     active = null;
@@ -4890,7 +4965,7 @@ export function mountRace(host: HTMLElement) {
 
   function taxiKitFor(work: typeof job) {
     const fixed = { tuk: "", car: "car-taxi", cargo: "moto-heavy", bus: "bus-line", bicycle: "bike-drop", scooter: "scoot-pink" }[work];
-    const { speed } = upgradeMultipliers(work, profile.accounts[work].upgrades);
+    const speed = upgradeMultipliers(work, profile.accounts[work].upgrades).speed + lifeGains(life, profile.driverId).speed;
     const tuned = (stats: Variant["stats"]) => {
       const next = tuneStats(stats, workshop.parts);
       return { ...next, max: next.max * speed, accel: next.accel * speed };
@@ -5089,7 +5164,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function paintGaragePanel() {
-    drawGarage(garageSheet, garageTab, workshop, fleet, store, wallet, { ride: job, owned: profile.accounts[job].upgrades }, (event) => {
+    drawGarage(garageSheet, garageTab, workshop, fleet, store, wallet, { ride: job, owned: profile.accounts[job].upgrades, gains: gains(), top: taxiKit().stats.max, base: taxiKit().stats.max / (1 + gains().speed) }, (event) => {
       if ("close" in event) {
         closeGarage();
         return;
@@ -5145,8 +5220,9 @@ export function mountRace(host: HTMLElement) {
         if ("grow" in event) speak("مبروك الجراج يا معلم!", "man", "glad");
       } else {
         const done =
-          "part" in event ? buyPart(workshop, event.part, wallet) : "paint" in event ? wearLook(workshop, "paint", event.paint, wallet) : wearLook(workshop, "sticker", event.sticker, wallet);
+          "part" in event ? buyPart(workshop, event.part, wallet) : "paint" in event ? wearLook(workshop, "paint", event.paint, wallet) : "horn" in event ? wearLook(workshop, "horn", event.horn, wallet) : wearLook(workshop, "sticker", event.sticker, wallet);
         if (!done) return;
+        if ("horn" in event) void playHorn(hornFor(job, event.horn));
         workshop = done.shop;
         wallet = done.wallet;
         saveRig();
@@ -5244,7 +5320,7 @@ export function mountRace(host: HTMLElement) {
     finishTime.textContent = `مكسب الوردية ${arabic(taxiMoney)} جنيه من هدف ${arabic(shiftTarget)}. ${bonusPaid ? `بونص ${arabic(bonusMoney)} جنيه. ` : ""}${bestNote}الزباين ${arabic(taxiDrops)}. ${job === "bus" ? `أكبر حمولة ${arabic(lineMost)} ركاب` : `أعلى كومبو x${bestCombo}`}.${crewMoney ? ` السواقين جابوا ${arabic(crewMoney)} جنيه${inSafe(fleet) ? "، حصّلهم من الجراج" : ""}.` : ""}`;
     const retry = sheet.querySelector<HTMLButtonElement>("[data-act='retry']");
     if (retry) retry.textContent = "وردية تانية";
-    sheet.querySelector("[data-act='garage']")?.classList.remove("is-hidden");
+    for (const act of ["garage", "life"]) sheet.querySelector(`[data-act='${act}']`)?.classList.remove("is-hidden");
     reply = null;
     hush();
     saveRig();
@@ -5357,11 +5433,11 @@ export function mountRace(host: HTMLElement) {
   /** Waiting riders jump and wave, and whoever is ahead moves over for a moment. */
   function answerHorn(me: Actor) {
     for (const stand of stands) {
-      if (stand.group.visible && Math.hypot(me.x - stand.group.position.x, me.z - stand.group.position.z) < 18) stand.cheer = 1.6;
+      if (stand.group.visible && Math.hypot(me.x - stand.group.position.x, me.z - stand.group.position.z) < hornReach(workshop.horn)) stand.cheer = 1.6;
     }
     for (const car of traffic) {
       const ahead = car.along - me.along;
-      if (ahead > 0 && ahead < 18) {
+      if (ahead > 0 && ahead < hornReach(workshop.horn)) {
         car.yieldFor = 3;
         if (car.ours && bubbleLeft <= 0 && sayCd <= 0) {
           sayCd = 4;
@@ -5476,17 +5552,23 @@ export function mountRace(host: HTMLElement) {
   }
 
   function ensurePoacher() {
-    if (poacher || !player || playMode !== "taxi") return;
-    const kit = job === "car" || job === "bus" ? variantById("car-city") : job === "cargo" ? variantById("moto-work") : haulJob() || pillion() ? variantById("scoot-night") : variantById("tuk-night");
+    if (poacher || !player || playMode !== "taxi" || !dash.rival || job === "bus") return;
+    const kit = job === "car" ? variantById("car-city") : job === "cargo" ? variantById("moto-work") : haulJob() || pillion() ? variantById("scoot-night") : variantById("tuk-night");
     const along = player.along - 14;
     const side = Math.min(ROAD_HALF - 1.1, 1.5);
     const point = sampleAt(along);
-    const pace = Math.max(6.4, variantById(taxiKit().id).stats.max * 0.9);
+    const pace = rivalPace(taxiKit().stats.max);
     poacher = spawnActor(kit, "boy", point.x + point.rx * side, point.z + point.rz * side, pace);
     poacher.along = along;
     poacher.yaw = point.yaw;
     poacher.speed = pace;
     poacher.baseX = side;
+    const sign = pitSign("المنافس", "#d4251c");
+    sign.scale.set(1.7, 0.85, 1);
+    sign.position.y = job === "car" ? 2.5 : 2.75;
+    poacher.root.add(sign);
+    shout("المنافس الشرس نزل الشارع!", 1.4);
+    if (bubbleLeft <= 0) speak(RIVAL_LINES.start, "man", "mad", "المنافس");
   }
 
   /** The rival tuk blocks the player like any other vehicle, but never shoves a player who is ahead of it. */
@@ -5516,49 +5598,101 @@ export function mountRace(host: HTMLElement) {
     shout("خبطت المنافس!", 0.7);
   }
 
+  /** The fierce rival races for the riders ahead of the player. Half of those he reaches go with him. */
   function updatePoacher(dt: number) {
-    if (playMode !== "taxi" || taxiStep !== "choose" || !lives.length) return;
+    if (playMode !== "taxi" || job === "bus" || !dash.rival) return;
+    if (taxiStep !== "choose" && taxiStep !== "drop") return;
+    if (taxiStep === "choose" && !lives.length) return;
     ensurePoacher();
     if (!poacher || !player) return;
     const me = player;
-    poachCd = Math.max(0, poachCd - dt);
-    poachIndex = farthestIndex(lives.map((offer) => offer.pickS - me.along));
-    const offer = lives[poachIndex];
-    const stand = stands[poachIndex];
-    if (!offer || !stand) return;
+    const foe = poacher;
     const len = Math.max(1, COURSE.length);
-    const local = ((poacher.along % len) + len) % len;
-    const goal = ((offer.pickS % len) + len) % len;
-    let delta = goal - local;
-    if (delta > len * 0.5) delta -= len;
-    if (delta < -len * 0.5) delta += len;
-    poacher.speed = Math.max(6.4, variantById(taxiKit().id).stats.max * 0.9);
-    // Swing around the player instead of driving through.
-    const gapToMe = loopGap(poacher.along, me.along, len) * Math.sign(delta || 1);
+    const ahead = (s: number) => ((((s - me.along) % len) + len * 1.5) % len) - len * 0.5;
+    const lead = ahead(foe.along);
+    poachCd = Math.max(0, poachCd - dt);
+    const top = rivalPace(taxiKit().stats.max);
+    let goal: number;
+    let index = -1;
+    if (taxiStep === "choose") {
+      if (poacherPrey && !lives.includes(poacherPrey)) poacherPrey = null;
+      if (!poacherPrey && poachCd <= 0) {
+        poacherPrey = lives[pickPrey(lives.map((offer) => ahead(offer.pickS)), lives.map((offer) => loyal.has(offer)))] ?? null;
+        poacherTalk = 0;
+      }
+      index = poacherPrey ? lives.indexOf(poacherPrey) : -1;
+      goal = index >= 0 ? ahead(poacherPrey!.pickS) : 22;
+    } else {
+      poacherPrey = null;
+      // With a rider on board he only shows off in front of the player.
+      goal = 20;
+    }
+    const left = goal - lead;
+    let want = index >= 0 ? Math.min(top, Math.max(0, left * 2.2)) : clamp(Math.max(0, me.speed) + left * 0.5, 0, top);
+    // Too far behind to matter: he comes round the corner again.
+    if (lead < -40 || lead > 150) {
+      parkPoacherBehind();
+      return;
+    }
     const mySide = nearestCourse(me.x, me.z, me.along).side;
-    const room = (me.kind === "car" ? 0.72 : 0.58) + (poacher.kind === "car" ? 0.72 : 0.58) + 0.35;
-    const homeSide = Math.min(ROAD_HALF - 1.1, 1.5);
+    const room = (me.kind === "car" ? 0.72 : 0.58) + (foe.kind === "car" ? 0.72 : 0.58) + 0.35;
+    const homeSide = index >= 0 && left < 14 ? Math.sign(poacherPrey!.side) * Math.min(ROAD_HALF - 1.1, 1.4) : Math.sin(raceTime * 0.9) * Math.min(ROAD_HALF - 1.3, 1.5);
     let aimSide = homeSide;
     if (poacherYield > 0) {
       poacherYield -= dt;
-      aimSide = poacher.baseX >= mySide ? mySide + room + 0.8 : mySide - room - 0.8;
-      aimSide = clamp(aimSide, 1.1 - ROAD_HALF, ROAD_HALF - 1.1);
-    } else if (gapToMe > -2.6 && gapToMe < 9 && Math.abs(mySide - homeSide) < room) aimSide = mySide > 0 ? mySide - room : mySide + room;
-    poacher.baseX += clamp(aimSide - poacher.baseX, -3 * dt, 3 * dt);
-    if (gapToMe > 0 && gapToMe < 3.2 && Math.abs(mySide - poacher.baseX) < room - 0.2) poacher.speed = Math.min(poacher.speed, Math.max(0, me.speed));
-    poacher.along += Math.sign(delta || 1) * poacher.speed * dt;
-    const point = sampleAt(poacher.along);
-    poacher.x = point.x + point.rx * poacher.baseX;
-    poacher.z = point.z + point.rz * poacher.baseX;
-    poacher.yaw = point.yaw + (delta < 0 ? Math.PI : 0);
-    poacher.root.position.set(poacher.x, 0, poacher.z);
-    syncActor(poacher, dt, 0);
-    const playerGap = Math.hypot(me.x - stand.group.position.x, me.z - stand.group.position.z);
-    const rivalGap = Math.hypot(poacher.x - stand.group.position.x, poacher.z - stand.group.position.z);
-    if (poachCd > 0 || !canSteal(rivalGap, playerGap)) return;
-    shout(haulJob() ? "خطف الطلب!" : "خطف الزبون!", 0.9);
-    lives.splice(poachIndex, 1);
-    poachCd = 4;
+      aimSide = foe.baseX >= mySide ? mySide + room + 0.8 : mySide - room - 0.8;
+    } else if (lead < 2.6 && lead > -9 && Math.abs(mySide - homeSide) < room) aimSide = mySide > 0 ? mySide - room : mySide + room;
+    aimSide = clamp(aimSide, 1.1 - ROAD_HALF, ROAD_HALF - 1.1);
+    foe.baseX += clamp(aimSide - foe.baseX, -3.4 * dt, 3.4 * dt);
+    if (lead < 0 && lead > -3.2 && Math.abs(mySide - foe.baseX) < room - 0.2) want = Math.min(want, Math.max(0, me.speed));
+    foe.speed = THREE.MathUtils.damp(foe.speed, want, want < foe.speed ? 5 : 2.2, dt);
+    foe.along += foe.speed * dt;
+    const point = sampleAt(foe.along);
+    foe.x = point.x + point.rx * foe.baseX;
+    foe.z = point.z + point.rz * foe.baseX;
+    foe.yaw = point.yaw;
+    foe.root.position.set(foe.x, 0, foe.z);
+    syncActor(foe, dt, 0);
+    const near = Math.hypot(foe.x - me.x, foe.z - me.z);
+    poacherHonk -= dt;
+    if (poacherHonk <= 0) {
+      poacherHonk = 7 + Math.random() * 6;
+      if (near < 26) void playHorn("double", 0.5 * (1 - near / 30), false);
+    }
+    const stand = stands[index];
+    const offer = lives[index];
+    if (index < 0 || !stand || !offer || left > 2.4) return;
+    // The player got here first.
+    if (Math.hypot(me.x - stand.group.position.x, me.z - stand.group.position.z) < 3.2 && Math.abs(me.speed) < 3) {
+      loyal.add(offer);
+      poacherPrey = null;
+      poachCd = 2.5;
+      wallet += BEAT_PAY;
+      saveRig();
+      shout(`سبقت المنافس! +${arabic(BEAT_PAY)} ج`, 1.1);
+      if (bubbleLeft <= 0) speak(DRIVER_LINES.beat, driverVoice(), "glad", "driver");
+      return;
+    }
+    stand.cheer = Math.max(stand.cheer, 0.2);
+    poacherTalk += dt;
+    if (poacherTalk < TALK_TIME) return;
+    poacherPrey = null;
+    poacherTalk = 0;
+    if (!rivalWins()) {
+      loyal.add(offer);
+      poachCd = 2.2;
+      if (offer.haul) shout("صاحب الطلب رفض المنافس!", 1.1);
+      else {
+        const voice = riderVoice(offer.name) === "woman" ? "woman" : "man";
+        shout(`${offer.name}: ${LOYAL[voice]}`, 1.4);
+        if (bubbleLeft <= 0) speak(LOYAL[voice], voice, "glad", offer.name);
+      }
+      return;
+    }
+    poachCd = 5;
+    shout(offer.haul ? "المنافس خطف الطلب!" : `المنافس خطف ${offer.name}!`, 1.1);
+    if (bubbleLeft <= 0) speak(RIVAL_LINES.steal, "man", "glad", "المنافس");
+    lives.splice(index, 1);
     if (!lives.length) rollOffers();
     else showOffers();
   }
@@ -5703,7 +5837,7 @@ export function mountRace(host: HTMLElement) {
   function takeFare(fare: number) {
     const before = earned;
     const pay = Math.round(fareWith(fare, workshop, night) * fareScale());
-    const tip = Math.round(tipWith(tipFor(pay, mood, fresh > 0), workshop, "normal") * activeDriver(profile).tipBonus);
+    const tip = Math.round(tipWith(tipFor(pay, mood, fresh > 0), workshop, "normal") * activeDriver(profile).tipBonus * (1 + gains().tip));
     let total = pay + tip;
     earned += total;
     taxiMoney += total;
@@ -6106,7 +6240,7 @@ export function mountRace(host: HTMLElement) {
       updatePassenger(dt);
     }
     career.totalKm += (Math.abs(player.speed) * dt) / 1000;
-    if (!pedals()) fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * fuelSaving(workshop.parts) * activeDriver(profile).fuelFactor);
+    if (!pedals()) fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * fuelSaving(workshop.parts) * activeDriver(profile).fuelFactor * (1 - gains().fuel));
     condition = Math.max(0, condition - wearUse(player.speed, dt));
     if (fuel <= 0 && !fuelWarned && !pedals()) {
       fuelWarned = true;
@@ -6348,7 +6482,7 @@ export function mountRace(host: HTMLElement) {
     finishTime.textContent = `${raceTime.toFixed(2)} ثانية. ${bestLine}`;
     const retry = sheet.querySelector<HTMLButtonElement>("[data-act='retry']");
     if (retry) retry.textContent = "مرة تانية";
-    sheet.querySelector("[data-act='garage']")?.classList.add("is-hidden");
+    for (const act of ["garage", "life"]) sheet.querySelector(`[data-act='${act}']`)?.classList.add("is-hidden");
     sheet.classList.remove("is-hidden");
     touch.classList.add("is-hidden");
     gearBox.classList.add("is-hidden");
@@ -6445,6 +6579,13 @@ export function mountRace(host: HTMLElement) {
     ctx.fillStyle = "#f2c14e";
     ctx.fillRect(fin.x - 10, fin.y - 2, 20, 4);
     if (playMode === "taxi") drawPlaces(ctx, project, cx, cy, w / 2 - 12);
+    if (poacher && dash.rival) {
+      const p = project(poacher.x, poacher.z);
+      ctx.fillStyle = "#ff3b2a";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const rival of rivals) {
       const p = project(rival.x, rival.z);
       ctx.fillStyle = rival.kind === "car" ? "#f0c014" : rival.kind === "moto" ? "#1f8a4c" : rival.kind === "scooter" ? "#e4378b" : rival.kind === "bicycle" ? "#d22525" : "#1d4e89";
@@ -6613,7 +6754,7 @@ export function mountRace(host: HTMLElement) {
         if (passenger?.phase !== "sit") say("نيترو يا معلم!");
       }
       boosting = true;
-      nitro = Math.max(0, nitro - dt * 0.33);
+      nitro = Math.max(0, nitro - (dt * 0.33) / (mine ? 1 + gains().nitro : 1));
       player.speed += stats.accel * 0.85 * dt;
     } else boosting = false;
 
@@ -7261,7 +7402,36 @@ export function mountRace(host: HTMLElement) {
     paintCareer();
   }
 
+  function paintLife() {
+    const box = menu.querySelector<HTMLElement>("#life-card")!;
+    box.innerHTML = lifeCard(life, activeDriver(profile), wallet);
+    box.querySelector("button")!.addEventListener("click", openLife);
+  }
+
+  function openLife() {
+    lifeSheet.classList.remove("is-hidden");
+    drawLife(lifeSheet, life, activeDriver(profile), wallet, (what) => {
+      if (what === "close") {
+        lifeSheet.classList.add("is-hidden");
+        lifeSheet.innerHTML = "";
+        paintPlayer();
+        return;
+      }
+      const done = climb(life, profile.driverId, wallet);
+      if (!done) return;
+      life = done.life;
+      wallet = done.wallet;
+      saveRig();
+      ensureAudio();
+      finishCheer();
+      speak(DRIVER_LINES.climb, driverVoice(), "glad", "driver");
+      openLife();
+    });
+  }
+  sheet.querySelector("[data-act='life']")!.addEventListener("click", openLife);
+
   function paintCareer() {
+    paintLife();
     career = readCareer(JSON.stringify(career), dayKey());
     const fame = fameOf(career.reputation);
     const html =
