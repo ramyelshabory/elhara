@@ -1,0 +1,162 @@
+package com.elkafa7ty.game;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+
+/** Shows the game page that is packed inside the app. It never opens anything from the network. */
+public class GameActivity extends Activity {
+    /** A fixed address of our own, so what the player saves stays in one place from one version to the next. */
+    private static final String HOME = "https://game.elkafa7ty.invalid/";
+    private WebView web;
+    private long lastBack;
+
+    /** Its presence tells the page that this shell takes care of the back button. */
+    private static final class Shell {
+        @JavascriptInterface
+        public String version() {
+            return "1";
+        }
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        openGame();
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        }
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private void openGame() {
+        web = new WebView(this);
+        web.setBackgroundColor(0xFFF7F1E6);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        // The layout is made for the game's own text sizes.
+        settings.setTextZoom(100);
+        web.addJavascriptInterface(new Shell(), "KefahApp");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (HOME.equals(request.getUrl().toString())) {
+                    try {
+                        return new WebResourceResponse("text/html", "utf-8", getAssets().open("index.html"));
+                    } catch (IOException missing) {
+                        return nothing();
+                    }
+                }
+                String scheme = request.getUrl().getScheme();
+                return "blob".equals(scheme) || "data".equals(scheme) ? null : nothing();
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !HOME.equals(request.getUrl().toString());
+            }
+
+            /** Android may kill the drawing process when memory is short. The game starts again from its last save. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                view.destroy();
+                openGame();
+                return true;
+            }
+        });
+        setContentView(web);
+        web.loadUrl(HOME);
+    }
+
+    private static WebResourceResponse nothing() {
+        WebResourceResponse empty = new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        empty.setStatusCodeAndReasonPhrase(404, "Not Found");
+        return empty;
+    }
+
+    private void back() {
+        web.evaluateJavascript("window.kefahBack ? kefahBack() : false", handled -> {
+            if ("true".equals(handled)) return;
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastBack < 2500) finish();
+            else Toast.makeText(this, R.string.back_again, Toast.LENGTH_SHORT).show();
+            lastBack = now;
+        });
+    }
+
+    /** Phones before Android 13. */
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        back();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) hideBars();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars == null) return;
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        // The page hears this as "hidden": it pauses the shift, saves, and goes quiet.
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+}
