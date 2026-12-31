@@ -32,6 +32,8 @@ public class GameActivity extends Activity {
     private static final String PRIVACY = "https://ramyelshabory.github.io/elhara/privacy.html";
     private WebView web;
     private long lastBack;
+    /** Off while the player wants to see the clock and the battery. */
+    private boolean full = true;
 
     /** What the page may ask of the phone. Its presence also tells the page that this shell takes care of the back button. */
     private final class Shell {
@@ -40,6 +42,15 @@ public class GameActivity extends Activity {
         public void share(String text) {
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
             open(Intent.createChooser(send, null));
+        }
+
+        /** The button on the screen shows or hides the phone's own bars. */
+        @JavascriptInterface
+        public void full(boolean on) {
+            runOnUiThread(() -> {
+                full = on;
+                hideBars();
+            });
         }
 
         /** One fixed page, so the game can never send the player anywhere else. */
@@ -152,11 +163,14 @@ public class GameActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void hideBars() {
         if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setDecorFitsSystemWindows(!full);
             WindowInsetsController bars = getWindow().getInsetsController();
             if (bars == null) return;
             bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            bars.hide(WindowInsets.Type.systemBars());
+            if (full) bars.hide(WindowInsets.Type.systemBars());
+            else bars.show(WindowInsets.Type.systemBars());
+        } else if (!full) {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         } else {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
