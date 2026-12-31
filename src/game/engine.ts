@@ -464,7 +464,7 @@ export function mountRace(host: HTMLElement) {
   menu.className = "menu";
   menu.innerHTML =
     "<div class='card'>" +
-    "<div class='logo'><h1><span>كريزي</span> <em>توك</em></h1><p dir='ltr'>CRAZY TUK</p></div>" +
+    "<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p></div>" +
     "<div class='tabs'>" +
     "<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
     "<button type='button' class='choice' data-tab='rise' aria-pressed='false'><b>رحلة صعود</b><small data-k='rise-note'></small></button>" +
@@ -585,7 +585,7 @@ export function mountRace(host: HTMLElement) {
   const loading = document.createElement("div");
   loading.className = "loading";
   loading.setAttribute("role", "status");
-  loading.innerHTML = "<div class='logo'><h1><span>كريزي</span> <em>توك</em></h1></div><i><b></b></i><p>بنجهّز التوك توك والناس · <span></span></p>";
+  loading.innerHTML = "<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p></div><i><b></b></i><p>بنجهّز التوك توك والناس · <span></span></p>";
   const loadingFill = loading.querySelector<HTMLElement>("i b")!;
   const loadingText = loading.querySelector<HTMLElement>("p span")!;
   host.append(loading);

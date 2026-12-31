@@ -1389,7 +1389,7 @@ button:not(:disabled),
   }
 }
 
-/* Crazy Tuk start screen */
+/* Start screen */
 .logo {
   margin: -0.1rem 0 0.6rem;
   text-align: center;
@@ -1398,14 +1398,10 @@ button:not(:disabled),
 
 .logo h1 {
   margin: 0;
-  font-size: clamp(2.1rem, 9vw, 2.9rem);
+  font-size: clamp(2.4rem, 11vw, 3.3rem);
   font-weight: 800;
   line-height: 1.15;
   transform: rotate(-2.5deg);
-}
-
-.logo span {
-  color: var(--color-ink);
 }
 
 .logo em {
@@ -1423,7 +1419,7 @@ button:not(:disabled),
   color: #a8480d;
   font-weight: 800;
   font-size: 0.82rem;
-  letter-spacing: 0.32em;
+  letter-spacing: 0.2em;
 }
 
 .menu .tabs {
