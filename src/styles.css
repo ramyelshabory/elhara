@@ -3015,3 +3015,95 @@ a.download {
   border-color: var(--color-gold);
   background: var(--color-gold);
 }
+
+/* The gift of the day */
+.gift-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 3rem;
+  margin: 0 0 0.55rem;
+  padding: 0.4rem 0.8rem;
+  border: 0;
+  border-radius: 0.9rem;
+  background: #1f7a4d;
+  color: white;
+  text-align: start;
+}
+
+.gift-row i,
+.gift-sheet li i {
+  font-size: 1.4rem;
+  font-style: normal;
+}
+
+.gift-row small {
+  flex: 1;
+  text-align: end;
+}
+
+.gift-sheet .notes-card > b {
+  font-size: 1.3rem;
+}
+
+.gift-sheet .notes-card {
+  overflow: auto;
+}
+
+.gift-sheet ol {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.35rem;
+  margin: 0.2rem 0 0.9rem;
+  padding: 0;
+  list-style: none;
+}
+
+.gift-sheet li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.5rem 0.15rem;
+  border: 2px solid transparent;
+  border-radius: 0.8rem;
+  background: white;
+  text-align: center;
+}
+
+.gift-sheet li b {
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.gift-sheet li small {
+  color: #75604d;
+  font-size: 0.72rem;
+}
+
+.gift-sheet li.is-done {
+  background: #dcefe3;
+}
+
+.gift-sheet li.is-now {
+  border-color: var(--color-clay);
+  background: #fff3d6;
+}
+
+.gift-sheet .gift-take {
+  min-height: 3.2rem;
+  border-color: var(--color-gold);
+  background: var(--color-gold);
+  font-size: 1.05rem;
+}
+
+.menu [data-fold-body="set"] .rules {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+@media (max-width: 560px) and (orientation: portrait) {
+  .gift-sheet ol {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
