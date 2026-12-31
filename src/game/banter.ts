@@ -3,7 +3,7 @@ import { riderFrom, type Origin, type RiderVoice } from "./rider-lines.ts";
 
 export type TalkTime = "board" | "late" | "ride" | "scare" | "thrill" | "drop" | "dropLate";
 /** The rider says something and the driver answers. {d:..|..} and {r:..|..} are for a man or a woman driving or riding. */
-type Pair = { when: TalkTime; rider: string; driver: string; /** What a line in another language means, shown under it. */ mean?: string; /** Only on the way to the Pyramids. */ giza?: true };
+type Pair = { when: TalkTime; rider: string; driver: string; /** What a line in another language means, for whoever edits it. It is never shown. */ mean?: string; /** Only on the way to the Pyramids. */ giza?: true };
 
 /** Visitors speak English, and the driver answers in his own English. */
 const FOREIGN: Pair[] = [
@@ -83,7 +83,7 @@ const YEMEN: Pair[] = [
   { when: "dropLate", rider: "وصلنا؟ ظنيت بنروح صنعاء!", driver: "المرة الجاية نجيب جواز السفر!" },
 ];
 
-/** Somali riders speak Somali, with the meaning written under it. */
+/** Somali riders speak Somali. */
 const SOMALIA: Pair[] = [
   { when: "board", rider: "Iska warran, walaal?", mean: "إزيك يا أخويا؟", driver: "زي الفل! يا أهلاً بالصومال!" },
   { when: "board", giza: true, rider: "Ahraamta i gee, walaal!", mean: "خدني الأهرامات!", driver: "الأهرامات؟ دي أول كلمة أفهمها!" },
@@ -143,10 +143,10 @@ export function pickBanter(name: string, when: TalkTime, turn: number, heard: Re
   const fresh = about.length ? about : open;
   const pair = fresh[Math.abs(Math.trunc(turn)) % Math.max(1, fresh.length)];
   if (!pair) return null;
-  return { key: pair.rider, mean: pair.mean ?? "", rider: gendered(pair.rider, driver, rider), driver: gendered(pair.driver, driver, rider) };
+  return { key: pair.rider, rider: gendered(pair.rider, driver, rider), driver: gendered(pair.driver, driver, rider) };
 }
 
-/** Long enough to read, and to hear. */
+/** Long enough to hear. */
 export const talkHold = (text: string) => Math.max(1.9, 0.9 + text.length * 0.055);
 
 const BOTH = ["man", "woman"] as const;

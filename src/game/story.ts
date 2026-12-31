@@ -29,7 +29,7 @@ export const CAST: Record<PersonId, { name: string; voice: "man" | "woman" }> = 
   hala: { name: "هالة من التحصيل", voice: "woman" },
   hamo: { name: "حمو", voice: "man" },
   raed: { name: "رائد بيه", voice: "man" },
-  abu: { name: "أبو بيسان", voice: "man" },
+  abu: { name: "مادو", voice: "man" },
   om: { name: "أم بيسان", voice: "woman" },
   bisan: { name: "بيسان", voice: "woman" },
   sayed: { name: "الأسطى سيد", voice: "man" },

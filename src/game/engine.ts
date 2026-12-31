@@ -385,18 +385,6 @@ function advanceAlong(prev: number, s: number) {
 
 const TRACKS = ["يا سلام على السرعة", "ليل الحارة", "كلاكس وناس", "عدّي يا وحش", "قهوة على الرصيف", "السباق سخن"];
 
-const PHRASES = [
-  "يا سلام على السرعة يا معلم!",
-  "الناس كلها قامت!",
-  "زمّر يا بطل!",
-  "الحارة كلها بتتفرج عليك!",
-  "عدّي يا وحش!",
-  "خد بالك من الحيطة!",
-  "خبطت! ركّز يا معلم!",
-  "يلا بينا!",
-  "السباق سخن أوي!",
-];
-
 const PLACES = ["الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن"];
 
 declare global {
@@ -602,9 +590,6 @@ export function mountRace(host: HTMLElement) {
   const stopHint = document.createElement("div");
   stopHint.className = "stop-hint is-hidden";
   stopHint.textContent = "فرمل تماماً للخدمة";
-  const bubble = document.createElement("div");
-  bubble.dir = "auto";
-  bubble.className = "ride-bubble is-hidden";
   const face = document.createElement("div");
   face.className = "ride-face is-hidden";
   const garageSheet = document.createElement("div");
@@ -619,7 +604,7 @@ export function mountRace(host: HTMLElement) {
   storySheet.className = "story-sheet is-hidden";
   storySheet.setAttribute("role", "dialog");
   storySheet.setAttribute("aria-label", "القصة");
-  host.append(bubble, face, stopHint, serviceSheet, garageSheet, lifeSheet, storySheet);
+  host.append(face, stopHint, serviceSheet, garageSheet, lifeSheet, storySheet);
   const perf = document.createElement("div");
   perf.className = "perf is-hidden";
   host.append(perf);
@@ -698,7 +683,7 @@ export function mountRace(host: HTMLElement) {
   let swerve = createSwerveTracker();
   let swerveRest = 0;
   /** What the driver answers once the rider has finished talking. */
-  let reply: { text: string; said: string; left: number } | null = null;
+  let reply: { said: string; left: number } | null = null;
   /** The story keeps its own purse, car and days. Null while the free game is on. */
   let story: StoryState | null = null;
   /** The thousand days of Abu Bisan. Only one of the two stories runs at a time. */
@@ -3437,12 +3422,11 @@ export function mountRace(host: HTMLElement) {
   function say(text: string, hold = 1.35) {
     if (sayCd > 0) return;
     sayCd = 1.7;
-    shout(text, hold);
-    // The driver never talks over the rider.
-    if (bubbleLeft > 0) return;
     const voice = driverVoice();
-    // Some lines were only recorded by the men. A woman at the wheel then leaves them to the screen.
-    if (voice === "man" || CLIPS.has(clipName(voice, text))) speak(text, voice, "talk", "driver");
+    // What people say is heard and never written. Only news with a name or a place in it has no recording.
+    if (!CLIPS.has(clipName(voice, text))) shout(text, hold);
+    // The driver never talks over the rider.
+    else if (bubbleLeft <= 0) speak(text, voice, "talk", "driver");
   }
 
   const driverVoice = (): RiderVoice => (driverNow().gender === "girl" ? "woman" : "man");
@@ -3536,13 +3520,15 @@ export function mountRace(host: HTMLElement) {
     clipEnds = ctx.currentTime + shaped.duration / person.pitch;
   }
 
-  function shout(text?: string, hold = 1.35) {
+  /** A short notice on the screen. Spoken lines do not go here. */
+  function shout(text: string, hold = 1.35) {
     phrase.classList.remove("count");
-    phrase.textContent = text ?? PHRASES[Math.floor(Math.random() * PHRASES.length)]!;
+    phrase.textContent = text;
     phrase.classList.add("show");
     phraseTimer = hold;
   }
 
+  /** How long the line being spoken still has to run. */
   let bubbleLeft = 0;
   let commentCd = 0;
   let mood = MOOD_START;
@@ -3551,10 +3537,9 @@ export function mountRace(host: HTMLElement) {
 
   function hush() {
     bubbleLeft = 0;
-    bubble.classList.add("is-hidden");
   }
 
-  /** Keeps the speech bubble and the mood face on the tuk as it moves across the screen. */
+  /** Times the talk, and keeps the mood face on the tuk as it moves across the screen. */
   function placeTalk(dt: number) {
     commentCd = Math.max(0, commentCd - dt);
     if (bubbleLeft > 0) {
@@ -3563,11 +3548,10 @@ export function mountRace(host: HTMLElement) {
     }
     const riding = playMode === "taxi" && ((taxiStep === "drop" && passenger?.phase === "sit" && passenger.voice !== "crate") || (taxiStep === "line" && !!line?.riders.length));
     face.classList.toggle("is-hidden", !riding);
-    if (!player || (!riding && bubbleLeft <= 0)) return;
+    if (!player || !riding) return;
     camera.updateMatrixWorld();
     if (dash.camera === "hood") {
-      // The vehicle is behind this camera, so the talk stays in the middle of the screen.
-      bubble.style.transform = `translate(${Math.round(viewW / 2)}px, ${Math.round(viewH * 0.42)}px) translate(-50%, -100%)`;
+      // The vehicle is behind this camera, so the face stays in the middle of the screen.
       const icon = moodFace(mood);
       if (face.textContent !== icon) face.textContent = icon;
       face.style.transform = `translate(${Math.round(viewW / 2 + 70)}px, ${Math.round(viewH * 0.5)}px)`;
@@ -3576,16 +3560,9 @@ export function mountRace(host: HTMLElement) {
     overTuk.set(player.x, job === "bus" && playMode === "taxi" ? 2.9 : 2.15, player.z).project(camera);
     const x = (overTuk.x * 0.5 + 0.5) * viewW;
     const y = (0.5 - overTuk.y * 0.5) * viewH;
-    if (bubbleLeft > 0) {
-      const bx = Math.round(clamp(x, 122, viewW - 122));
-      const by = Math.round(Math.max(y, viewH * 0.34));
-      bubble.style.transform = `translate(${bx}px, ${by}px) translate(-50%, -100%)`;
-    }
-    if (riding) {
-      const icon = moodFace(mood);
-      if (face.textContent !== icon) face.textContent = icon;
-      face.style.transform = `translate(${Math.round(x + 48)}px, ${Math.round(y + 26)}px)`;
-    }
+    const icon = moodFace(mood);
+    if (face.textContent !== icon) face.textContent = icon;
+    face.style.transform = `translate(${Math.round(x + 48)}px, ${Math.round(y + 26)}px)`;
   }
 
   /** A hard brake or a bump: everyone grabs on once, then sits back. */
@@ -3623,18 +3600,15 @@ export function mountRace(host: HTMLElement) {
     if (!glad && Math.random() < 0.6) answer("sorry", voice);
   }
 
-  function speakPassenger(text: string, voice: RiderVoice, hold = 1.7, mood: "talk" | "mad" | "glad" | "rush" = "talk", said = text) {
-    bubble.textContent = text;
-    bubble.classList.remove("is-driver");
+  function speakPassenger(text: string, voice: RiderVoice, hold = 1.7, mood: "talk" | "mad" | "glad" | "rush" = "talk") {
     reply = null;
-    bubble.classList.remove("is-hidden");
     bubbleLeft = Math.max(hold, COMMENT_HOLD);
     commentCd = COMMENT_GAP;
     if (voice === "crate") {
       tone(mood === "mad" ? 140 : 220, 0.12, "square", 0.04);
       return;
     }
-    speak(said, voice, mood, taxiStep === "line" ? `${voice}${offerSeed + taxiDrops}` : (active?.name ?? voice));
+    speak(text, voice, mood, taxiStep === "line" ? `${voice}${offerSeed + taxiDrops}` : (active?.name ?? voice));
   }
 
   /** What was already said on this trip, and whose turn it is among the jokes. */
@@ -3650,9 +3624,9 @@ export function mountRace(host: HTMLElement) {
     banterTurn += 1;
     heard.add(talk.key);
     banterCd = 13;
-    const hold = talkHold(talk.rider + talk.mean);
-    speakPassenger(talk.mean ? `${talk.rider}\n(${talk.mean})` : talk.rider, voice, hold, mood, talk.rider);
-    reply = { text: riderFrom(name) === "foreign" ? talk.driver : `${profile.customName}: ${talk.driver}`, said: talk.driver, left: hold };
+    const hold = talkHold(talk.rider);
+    speakPassenger(talk.rider, voice, hold, mood);
+    reply = { said: talk.driver, left: hold };
     return true;
   }
   /** The guest on board, who does not speak Egyptian. */
@@ -3665,15 +3639,15 @@ export function mountRace(host: HTMLElement) {
       banter(visitor.name, kind === "thrill" ? "thrill" : kind === "fear" ? "scare" : "ride", voice, kind === "thrill" ? "glad" : "mad");
       return;
     }
-    const talk = pickDialogue(kind, profile.customName, Math.floor(Math.random() * 60), driverVoice(), voice);
-    if (talk.rider) speakPassenger(talk.rider.text, voice, COMMENT_HOLD, kind === "thrill" ? "glad" : "mad", talk.rider.said);
-    reply = { ...talk.driver, left: talk.rider ? COMMENT_HOLD + 0.1 : 0.1 };
+    const talk = pickDialogue(kind, Math.floor(Math.random() * 60), driverVoice(), voice);
+    if (talk.rider) speakPassenger(talk.rider, voice, COMMENT_HOLD, kind === "thrill" ? "glad" : "mad");
+    reply = { said: talk.driver, left: talk.rider ? COMMENT_HOLD + 0.1 : 0.1 };
   }
 
   /** The driver answers what the rider has just said. */
   function answer(kind: TalkKind, voice: RiderVoice, wait = COMMENT_HOLD + 0.1) {
     if (voice === "crate") return;
-    reply = { ...pickDialogue(kind, profile.customName, Math.floor(Math.random() * 60), driverVoice(), voice).driver, left: wait };
+    reply = { said: pickDialogue(kind, Math.floor(Math.random() * 60), driverVoice(), voice).driver, left: wait };
   }
 
   function runReply(dt: number) {
@@ -3681,11 +3655,8 @@ export function mountRace(host: HTMLElement) {
     reply.left -= dt;
     // Nobody is cut off in the middle of a sentence.
     if (reply.left > 0 || (audioCtx?.state === "running" && audioCtx.currentTime < clipEnds)) return;
-    const { text, said } = reply;
+    const { said } = reply;
     reply = null;
-    bubble.textContent = text;
-    bubble.classList.add("is-driver");
-    bubble.classList.remove("is-hidden");
     bubbleLeft = talkHold(said);
     commentCd = Math.max(commentCd, COMMENT_HOLD + 1);
     speak(said, driverVoice(), "talk", "driver");
@@ -4899,7 +4870,7 @@ export function mountRace(host: HTMLElement) {
     const title = bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
     usedBay = bay.id;
     if (!deals.length) {
-      shout(bay.kind === "gas" ? "التانك مليان" : bay.kind === "fix" ? "المكنة سليمة يا معلم" : "شبعان وزي الفل", 0.9);
+      shout(bay.kind === "gas" ? "التانك مليان" : bay.kind === "fix" ? "المكنة سليمة" : "الشبع كامل", 0.9);
       leaveService();
       return;
     }
@@ -5587,7 +5558,6 @@ export function mountRace(host: HTMLElement) {
         car.yieldFor = 3;
         if (car.ours && bubbleLeft <= 0 && sayCd <= 0) {
           sayCd = 4;
-          shout(`${car.ours}: تحت أمرك يا معلم!`, 1.4);
           speak("تحت أمرك يا معلم!", "man", "glad");
         }
       }
@@ -5830,7 +5800,7 @@ export function mountRace(host: HTMLElement) {
       if (offer.haul) shout("صاحب الطلب رفض المنافس!", 1.1);
       else {
         const voice = riderVoice(offer.name) === "woman" ? "woman" : "man";
-        shout(`${offer.name}: ${LOYAL[voice]}`, 1.4);
+        shout(`${offer.name} ${voice === "woman" ? "رفضت" : "رفض"} المنافس!`, 1.1);
         if (bubbleLeft <= 0) speak(LOYAL[voice], voice, "glad", offer.name);
       }
       return;
@@ -6023,7 +5993,7 @@ export function mountRace(host: HTMLElement) {
           saveRig();
           if (fresh > 0) fresh -= 1;
         }
-        shout(line.riders.length >= SEATS ? "كامل العدد · اطلع يا أسطى" : "تمام · اطلع يا أسطى", 1.2);
+        if (line.riders.length >= SEATS) shout("كامل العدد", 1.2);
         if (bubbleLeft <= 0) speak(line.riders.length >= SEATS ? "كامل العدد يا أسطى" : "اطلع يا أسطى", "man", "talk");
       }
       movedHere = 0;
@@ -6338,7 +6308,7 @@ export function mountRace(host: HTMLElement) {
     if (!hungry && food < FOOD_LOW) {
       hungry = true;
       hungerNag = 14;
-      shout("أنا جعان، وقف عند أي عربية أكل", 1.6);
+      shout("الشبع قليل · وقف عند عربية أكل", 1.6);
     }
     hungerSign.visible = hungry;
     if (hungry && player) hungerSign.position.set(player.x, (job === "bus" ? 3.1 : 2.25) + Math.sin(raceTime * 4) * 0.05, player.z);
@@ -6346,7 +6316,7 @@ export function mountRace(host: HTMLElement) {
       hungerNag -= dt;
       if (hungerNag <= 0) {
         hungerNag = 14;
-        if (phraseTimer <= 0) shout("أنا جعان", 1.1);
+        if (phraseTimer <= 0) shout("الشبع قليل", 1.1);
       }
     }
     updateTraffic(dt);
@@ -6810,7 +6780,7 @@ export function mountRace(host: HTMLElement) {
           rollOffers();
           if (fuel < 24 && !pedals()) shout("البنزين ناقص، ادخل البنزينة وكمل", 1.1);
           else if (condition < 42) shout("عدّي على الورشة والوردية مكملة", 1.1);
-          else shout(job === "bus" ? "حمّل من المحطات الملوّنة" : "أول مشوار يا معلم", job === "bus" ? 1.4 : 0.6);
+          else shout(job === "bus" ? "حمّل من المحطات الملوّنة" : "اختار أول زبون", job === "bus" ? 1.4 : 0.6);
         } else {
           shout("يلا بينا!");
           say("يلا بينا! السباق بدأ");
@@ -6973,7 +6943,7 @@ export function mountRace(host: HTMLElement) {
       shake = Math.max(shake, 0.16);
       if (sayCd <= 0 && intoWall > 0.25) {
         scratch(3);
-        shout("خد بالك من الحيطة!");
+        shout("حكّيت في الحيطة!", 0.7);
         sayCd = 1.4;
       }
     }
@@ -7118,7 +7088,7 @@ export function mountRace(host: HTMLElement) {
           b.speed *= 0.82;
           shake = Math.max(shake, 0.35);
           scratch(8);
-          shout("خبطت! ركّز يا معلم!");
+          shout("خبطة!", 0.7);
           thud();
           b.hit = true;
         }
