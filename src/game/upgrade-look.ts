@@ -28,6 +28,8 @@ export function upgradeParts(ride: RideAccountKey, owned: Record<string, number>
   const light = (w: number, h: number, d: number, hex: number, x: number, y: number, z: number) => put(new THREE.BoxGeometry(w, h, d), glow(hex), x, y, z);
   const pipe = (r: number, h: number, hex: number, x: number, y: number, z: number, turn: [number, number, number] = [Math.PI / 2, 0, 0]) =>
     put(new THREE.CylinderGeometry(r, r, h, 10), paint(hex, 0.2, 0.85), x, y, z, turn);
+  /** Two wheels leave no room at the sides. */
+  const thin = ride === "bicycle" || ride === "scooter";
   const CHROME = 0xd5dade;
   const BLACK = 0x17181b;
   const exhausts = (count: number, r: number, y: number) => {
@@ -38,7 +40,9 @@ export function upgradeParts(ride: RideAccountKey, owned: Record<string, number>
     }
   };
 
-  for (const { key, level } of shownParts(ride, owned)) {
+  for (const { key, level: bought } of shownParts(ride, owned)) {
+    // The last levels are inside the engine, so the outside stops at three.
+    const level = Math.min(3, bought);
     if (key === "twin_exhaust") exhausts(1 + level, 0.05, 0.34);
     else if (key === "curtains") {
       // A glass strip in the roof, and a fringe along both open sides.
@@ -130,6 +134,32 @@ export function upgradeParts(ride: RideAccountKey, owned: Record<string, number>
       box(0.3, 0.16, 0.34, 0x20262d, 0, 0.36, 0.12);
       for (let i = 0; i < 3; i++) light(0.31, 0.025, 0.05, i < level ? 0x57f08a : 0x2a3a30, 0, 0.36, 0.02 + i * 0.1);
       pipe(0.045, 0.4, CHROME, 0.17, 0.3, back - 0.3);
+    } else if (key === "sport_gear") {
+      // A polished gear case low on the left, one plate for each level.
+      for (let i = 0; i < level; i++) put(new THREE.CylinderGeometry(0.085 - i * 0.012, 0.085 - i * 0.012, 0.03, 12), paint(i % 2 ? 0xc9201c : CHROME, 0.25, 0.8), -(thin ? 0.09 : wide * 0.5) - i * 0.02, 0.36, long * 0.12, [0, 0, Math.PI / 2]);
+    } else if (key === "nos_tanks") {
+      for (let i = 0; i < level; i++) {
+        const x = thin ? -0.14 - i * 0.075 : (i - (level - 1) / 2) * 0.15;
+        const y = thin ? 0.5 : 0.52;
+        const z = thin ? back - long * 0.34 : back + 0.06;
+        put(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 12), paint(0x1a6fd0, 0.3, 0.4), x, y, z);
+        put(new THREE.CylinderGeometry(0.02, 0.02, 0.06, 8), paint(CHROME, 0.2, 0.85), x, y + 0.18, z);
+        put(new THREE.CylinderGeometry(0.052, 0.052, 0.05, 12), paint(0xf4f6f8, 0.4), x, y, z);
+      }
+    } else if (key === "bull_bar") {
+      const w = thin ? 0.3 : wide * 0.66;
+      const low = thin ? 0.5 : 0.3;
+      for (let i = 0; i < level; i++) pipe(0.025, w - i * 0.06, CHROME, 0, low + i * 0.12, front - 0.05, [0, 0, Math.PI / 2]);
+      for (const side of [-1, 1]) pipe(0.025, 0.12 + level * 0.1, CHROME, side * w * 0.36, low + (level - 1) * 0.06, front - 0.05, [0, 0, 0]);
+    } else if (key === "eco_kit") {
+      const x = thin ? 0.13 : wide * 0.5;
+      put(new THREE.CylinderGeometry(0.06, 0.06, 0.12 + level * 0.06, 12), paint(0x3fa34d, 0.45, 0.2), x, 0.4, back - long * 0.22, [Math.PI / 2, 0, 0]);
+      light(0.03, 0.03, 0.05 * level, 0x7dff8a, x + 0.055, 0.44, back - long * 0.22);
+    } else if (key === "rider_screen") {
+      const y = thin ? tall * 0.72 : tall * 0.62;
+      const z = thin ? front + long * 0.2 : front + long * 0.3;
+      box(0.13 + level * 0.03, 0.1 + level * 0.02, 0.02, BLACK, 0, y, z);
+      light(0.11 + level * 0.03, 0.08 + level * 0.02, 0.01, 0x7fd8ff, 0, y, z + 0.014);
     } else if (key === "scooter_neon") {
       for (const side of [-1, 1]) {
         light(0.02, 0.025, long * 0.4, 0xff3f9a, side * 0.17, 0.3, 0.1);

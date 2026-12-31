@@ -4,7 +4,7 @@ export const CAMERAS = ["chase", "close", "hood"] as const;
 export type CameraMode = (typeof CAMERAS)[number];
 const CAMERA_NAMES: Record<CameraMode, string> = { chase: "خلفية", close: "قريبة", hood: "داخلية" };
 
-export type DashState = { camera: CameraMode; radio: boolean; lights: boolean; map: boolean };
+export type DashState = { camera: CameraMode; radio: boolean; lights: boolean; map: boolean; rival: boolean };
 
 /** The quick buttons and the shift target, drawn from one state and reporting each tap back. */
 export function mountDashboard(hud: HTMLElement, state: DashState, changed: (what: keyof DashState, note: string) => void) {
@@ -17,6 +17,7 @@ export function mountDashboard(hud: HTMLElement, state: DashState, changed: (wha
     `<button type="button" data-d="radio">📻</button>` +
     `<button type="button" data-d="lights">💡</button>` +
     `<button type="button" data-d="map">🗺️</button>` +
+    `<button type="button" class="rival-key" data-d="rival">😈</button>` +
     `</div>`;
   hud.append(bar);
   const target = bar.querySelector<HTMLElement>(".target-bar")!;
@@ -26,7 +27,7 @@ export function mountDashboard(hud: HTMLElement, state: DashState, changed: (wha
 
   const paint = () => {
     button("camera").setAttribute("aria-label", `الكاميرا: ${CAMERA_NAMES[state.camera]}`);
-    for (const [key, name] of [["radio", "الراديو"], ["lights", "الكشافات"], ["map", "الخريطة"]] as const) {
+    for (const [key, name] of [["radio", "الراديو"], ["lights", "الكشافات"], ["map", "الخريطة"], ["rival", "المنافس الشرس"]] as const) {
       button(key).setAttribute("aria-label", name);
       button(key).setAttribute("aria-pressed", String(state[key]));
     }
@@ -54,6 +55,10 @@ export function mountDashboard(hud: HTMLElement, state: DashState, changed: (wha
   tap("map", () => {
     state.map = !state.map;
     return state.map ? "الخريطة ظهرت" : "الخريطة اختفت";
+  });
+  tap("rival", () => {
+    state.rival = !state.rival;
+    return state.rival ? "المنافس الشرس نازل الشارع" : "المنافس الشرس مشي";
   });
   paint();
 

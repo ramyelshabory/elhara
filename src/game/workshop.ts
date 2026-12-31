@@ -1,3 +1,4 @@
+import { HORNS } from "./horns.ts";
 import type { RiderType } from "./rider-mood.ts";
 
 export type PartId = "engine" | "tyres" | "brakes" | "tank" | "seat" | "lights" | "speaker";
@@ -63,6 +64,8 @@ export type Workshop = {
   parts: Parts;
   paint: string;
   sticker: string;
+  /** The horn on every ride. Empty is the one it came with. */
+  horn: string;
   /** Bought looks stay bought. */
   looks: string[];
   /** 100 is new, 0 is flat. */
@@ -72,7 +75,7 @@ export type Workshop = {
 };
 
 export function newWorkshop(): Workshop {
-  return { parts: { engine: 0, tyres: 0, brakes: 0, tank: 0, seat: 0, lights: 0, speaker: 0 }, paint: "", sticker: "", looks: [], tyres: 100, oil: 0 };
+  return { parts: { engine: 0, tyres: 0, brakes: 0, tank: 0, seat: 0, lights: 0, speaker: 0 }, paint: "", sticker: "", horn: "", looks: [], tyres: 100, oil: 0 };
 }
 
 const between = (value: unknown, low: number, high: number, fallback: number) =>
@@ -93,12 +96,13 @@ export function readWorkshop(text: string | null): Workshop {
   if (Array.isArray(raw.looks)) clean.looks = raw.looks.filter((id) => typeof id === "string" && LOOKS.has(id));
   if (PAINTS.some((item) => item.id === raw.paint) && (!raw.paint || clean.looks.includes(raw.paint))) clean.paint = raw.paint!;
   if (STICKERS.some((item) => item.id === raw.sticker) && (!raw.sticker || clean.looks.includes(raw.sticker))) clean.sticker = raw.sticker!;
+  if (HORNS.some((item) => item.id === raw.horn) && (!raw.horn || clean.looks.includes(raw.horn))) clean.horn = raw.horn!;
   clean.tyres = between(raw.tyres, 0, 100, 100);
   clean.oil = Math.trunc(between(raw.oil, 0, 99, 0));
   return clean;
 }
 
-const LOOKS = new Set<string>([...PAINTS, ...STICKERS].map((item) => item.id).filter(Boolean));
+const LOOKS = new Set<string>([...PAINTS, ...STICKERS, ...HORNS].map((item) => item.id).filter(Boolean));
 
 export function nextStep(shop: Workshop, id: PartId) {
   return PARTS.find((card) => card.id === id)?.steps[shop.parts[id] + 1] ?? null;
@@ -112,8 +116,8 @@ export function buyPart(shop: Workshop, id: PartId, wallet: number): { shop: Wor
   return { shop: { ...shop, parts, tyres: id === "tyres" ? 100 : shop.tyres }, wallet: wallet - step.price };
 }
 
-export function wearLook(shop: Workshop, kind: "paint" | "sticker", id: string, wallet: number): { shop: Workshop; wallet: number } | null {
-  const item = (kind === "paint" ? PAINTS : STICKERS).find((entry) => entry.id === id);
+export function wearLook(shop: Workshop, kind: "paint" | "sticker" | "horn", id: string, wallet: number): { shop: Workshop; wallet: number } | null {
+  const item = (kind === "paint" ? PAINTS : kind === "horn" ? HORNS : STICKERS).find((entry) => entry.id === id);
   if (!item) return null;
   if (!id || shop.looks.includes(id)) return { shop: { ...shop, [kind]: id }, wallet };
   if (item.price > wallet) return null;
