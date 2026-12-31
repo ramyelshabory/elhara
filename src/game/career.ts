@@ -67,6 +67,7 @@ const RANKS = [
   { from: 50, name: "معروف في الحتة" },
   { from: 150, name: "نجم الحارة" },
   { from: 350, name: "أشهر سواق في مصر" },
+  { from: 700, name: "الكفاحتي" },
 ];
 
 export function fameOf(reputation: number) {
