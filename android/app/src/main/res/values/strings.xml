@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">الكفاحتي</string>
     <string name="back_again">دوس رجوع تاني عشان تخرج</string>
+    <string name="no_app">مفيش تطبيق على الموبايل يفتح ده</string>
 </resources>

@@ -2,6 +2,9 @@ package com.elkafa7ty.game;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -26,14 +29,33 @@ import java.io.IOException;
 public class GameActivity extends Activity {
     /** A fixed address of our own, so what the player saves stays in one place from one version to the next. */
     private static final String HOME = "https://game.elkafa7ty.invalid/";
+    private static final String PRIVACY = "https://ramyelshabory.github.io/elhara/privacy.html";
     private WebView web;
     private long lastBack;
 
-    /** Its presence tells the page that this shell takes care of the back button. */
-    private static final class Shell {
+    /** What the page may ask of the phone. Its presence also tells the page that this shell takes care of the back button. */
+    private final class Shell {
+        /** Opens the phone's own share list. The player picks who gets the text, or nobody. */
         @JavascriptInterface
-        public String version() {
-            return "1";
+        public void share(String text) {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+            open(Intent.createChooser(send, null));
+        }
+
+        /** One fixed page, so the game can never send the player anywhere else. */
+        @JavascriptInterface
+        public void openPrivacy() {
+            open(new Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY)));
+        }
+
+        private void open(Intent intent) {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(intent);
+                } catch (ActivityNotFoundException none) {
+                    Toast.makeText(GameActivity.this, R.string.no_app, Toast.LENGTH_SHORT).show();
+                }
+            });
         }
     }
 

@@ -1567,6 +1567,11 @@ button:not(:disabled),
     right: 11rem;
   }
 
+  /* The seats take the place of the target. */
+  .hud.is-bus .target-bar {
+    display: none;
+  }
+
   .hud.is-taxi.is-bus .fare-chip {
     top: 4.15rem;
   }
@@ -2720,3 +2725,293 @@ button:not(:disabled),
   }
 }
 
+
+/* A phone on its side: the way the game is meant to be held */
+@media (max-height: 480px) and (orientation: landscape) {
+  .hud {
+    left: env(safe-area-inset-left);
+    right: env(safe-area-inset-right);
+  }
+
+  .touch {
+    padding-left: max(0.7rem, env(safe-area-inset-left));
+    padding-right: max(0.7rem, env(safe-area-inset-right));
+  }
+
+  .menu,
+  .sheet {
+    align-items: center;
+    justify-items: end;
+    padding: 0.5rem max(0.6rem, env(safe-area-inset-right)) 0.5rem max(0.6rem, env(safe-area-inset-left));
+  }
+
+  .menu .card,
+  .sheet .card {
+    box-sizing: border-box;
+    width: min(27rem, 54%);
+    max-height: calc(100dvh - 1rem);
+  }
+
+  .logo h1 {
+    font-size: 2rem;
+  }
+
+  .logo p {
+    margin-top: 0.4rem;
+  }
+
+  .menu .welcome {
+    margin: 0.7rem 0;
+  }
+
+  .menu .locked {
+    margin-top: 0.6rem;
+  }
+
+  .menu .go {
+    min-height: 3rem;
+  }
+
+  /* The way on is always in reach, however long the score is. */
+  .sheet .row {
+    position: sticky;
+    bottom: -0.75rem;
+    z-index: 2;
+    margin-bottom: -0.75rem;
+    padding: 0.5rem 0 0.75rem;
+    background: var(--color-paper);
+  }
+
+  .touch button.pedal {
+    width: 4.9rem;
+  }
+
+  .touch button.pedal.gas {
+    height: 6.8rem;
+  }
+
+  .touch button.pedal.brake {
+    height: 5.5rem;
+  }
+
+  /* Both thumbs reach these, and the middle of the road stays clear. */
+  .touch button.horn,
+  .touch button.nitro-btn {
+    align-self: flex-end;
+    width: 3.7rem;
+    height: 3.7rem;
+    margin: 0;
+    font-size: 0.8rem;
+  }
+
+  .touch button.horn {
+    margin-inline: 0.7rem auto;
+  }
+
+  .touch button.nitro-btn {
+    margin-inline: auto 0.7rem;
+  }
+
+  /* All the small buttons share one line, and the day's news gets the room. */
+  .story-hub.legend {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 0.5rem;
+    height: 100%;
+    box-sizing: border-box;
+  }
+
+  .story-hub.legend > * {
+    grid-column: 1 / -1;
+  }
+
+  .story-hub.legend .hub-row {
+    display: contents;
+  }
+
+  .story-hub.legend .hub-row button {
+    grid-column: span 3;
+  }
+
+  .story-hub.legend .hub-row button:first-child:nth-last-child(3),
+  .story-hub.legend .hub-row button:first-child:nth-last-child(3) ~ button {
+    grid-column: span 2;
+  }
+}
+
+/* Turning the phone */
+.turn {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  background: var(--color-gold);
+  color: var(--color-ink);
+}
+
+.turn.is-hidden {
+  display: none;
+}
+
+.turn button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.turn-go {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.8rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.turn-go i {
+  width: 4.2rem;
+  height: 7.4rem;
+  margin-bottom: 1.6rem;
+  border: 0.35rem solid var(--color-ink);
+  border-radius: 0.9rem;
+  background: var(--color-paper);
+  animation: turn-phone 2.6s ease-in-out infinite;
+}
+
+.turn-go b {
+  font-size: 1.5rem;
+}
+
+.turn-go span {
+  max-width: 20rem;
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+
+.turn .turn-skip {
+  min-height: 3.4rem;
+  padding-bottom: env(safe-area-inset-bottom);
+  font-size: 0.9rem;
+  text-decoration: underline;
+}
+
+@keyframes turn-phone {
+  0%,
+  25% {
+    transform: none;
+  }
+
+  60%,
+  100% {
+    transform: rotate(-90deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-go i {
+    animation: none;
+    transform: rotate(-90deg);
+  }
+}
+
+/* Trouble reports */
+.crash-card {
+  margin: 0 0 0.7rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.9rem;
+  background: #fff3d6;
+}
+
+.crash-card.is-hidden,
+.notes-sheet.is-hidden {
+  display: none;
+}
+
+.crash-card p {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.crash-card button {
+  min-height: 2.75rem;
+  padding: 0 0.8rem;
+  border: 0;
+  background: none;
+  color: #a8480d;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+a.download {
+  display: grid;
+  place-content: center;
+  box-sizing: border-box;
+}
+
+.notes-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 0.6rem;
+  background: rgba(18, 16, 14, 0.7);
+}
+
+.notes-card {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(36rem, 100%);
+  max-height: calc(100dvh - 1.2rem);
+  padding: 0.9rem;
+  border-radius: 1rem;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.notes-card p {
+  margin: 0.3rem 0 0.6rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.notes-card pre {
+  flex: 1;
+  min-height: 3rem;
+  margin: 0 0 0.7rem;
+  padding: 0.6rem;
+  overflow: auto;
+  border-radius: 0.6rem;
+  background: white;
+  font-size: 0.72rem;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notes-card > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+}
+
+.notes-card button {
+  min-height: 2.9rem;
+  border: 1px solid var(--color-sand);
+  border-radius: 0.8rem;
+  background: white;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.notes-card [data-n="send"] {
+  border-color: var(--color-gold);
+  background: var(--color-gold);
+}
