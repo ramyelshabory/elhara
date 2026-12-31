@@ -24,6 +24,7 @@ import { COACH_KEY, FULL_MENU_AT, LESSONS, coachHoldsClock, coachShare, coachSte
 import { GAME_VERSION, NOTES_KEY, RUN_KEY, addNote, readNotes, reportText } from "./crash-notes";
 import { DETAIL, DETAIL_KEY, DETAIL_LOOK, DETAIL_START, newDetail, tuneDetail } from "./detail";
 import { GIFTS, GIFT_KEY, giftToday, readGift, takeGift } from "./daily-gift";
+import { DEAL_MOOD, HAGGLE_KEY, TEMPERS, driverSays, haggleOver, pickTemper, riderSays, settleHaggle, type Move, type Outcome, type Temper } from "./haggle";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
@@ -525,6 +526,7 @@ export function mountRace(host: HTMLElement) {
     "<div data-fold-body='set'>" +
     "<button type='button' class='download' data-act='lesson'>إعادة شرح اللعب</button>" +
     "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم · لتجربة الموبايل</button>" +
+    "<button type='button' class='download' data-act='haggle'></button>" +
     "<button type='button' class='download' data-act='notes'>تقارير الأعطال</button>" +
     "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
     "<div class='choices times'>" +
@@ -641,7 +643,17 @@ export function mountRace(host: HTMLElement) {
   coachCard.className = "coach is-hidden";
   coachCard.setAttribute("role", "status");
   coachCard.innerHTML = "<i aria-hidden='true'></i><div><b></b><p></p><u><s></s></u></div><button type='button'>تخطي</button>";
-  host.append(face, stopHint, coachCard, serviceSheet, garageSheet, lifeSheet, storySheet);
+  const haggleCard = document.createElement("div");
+  haggleCard.className = "haggle is-hidden";
+  haggleCard.setAttribute("role", "dialog");
+  haggleCard.setAttribute("aria-label", "الفصال في الأجرة");
+  let haggling = true;
+  try {
+    haggling = localStorage.getItem(HAGGLE_KEY) !== "off";
+  } catch {
+    /* on by default */
+  }
+  host.append(haggleCard, face, stopHint, coachCard, serviceSheet, garageSheet, lifeSheet, storySheet);
   const perf = document.createElement("div");
   perf.className = "perf is-hidden";
   host.append(perf);
@@ -787,7 +799,7 @@ export function mountRace(host: HTMLElement) {
   let tripHorned = false;
   let driftHeld = false;
   let offerSeed = 1;
-  type LiveOffer = Offer & { pickS: number; side: number; born: number; passed: boolean };
+  type LiveOffer = Offer & { pickS: number; side: number; born: number; passed: boolean; temper?: Temper; /** The part of the fare that was agreed on. */ deal?: number; end?: Outcome["end"] };
   let lives: LiveOffer[] = [];
   let active: LiveOffer | null = null;
   let taxiMoney = 0;
@@ -4186,13 +4198,15 @@ export function mountRace(host: HTMLElement) {
     if (now) tone(1318, 0.25, "triangle", 0.05);
   }
 
+  const fareOnSign = (offer: LiveOffer) => Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (rushNow ? RUSH_FARE : 1));
+
   function paintSign(index: number, offer: LiveOffer) {
     const stand = stands[index];
     if (!stand) return;
     const ctx = stand.board.getContext("2d");
     if (!ctx) return;
     const party = offer.party ?? 1;
-    const fare = Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (rushNow ? RUSH_FARE : 1));
+    const fare = fareOnSign(offer);
     stand.label = `${offer.name} ${offer.meters}م ${fare}ج ${perkMark(offer.perk)}`;
     ctx.clearRect(0, 0, 512, 256);
     ctx.fillStyle = rushNow ? "rgba(122,24,14,0.95)" : offer.vip ? "rgba(74,48,6,0.95)" : "rgba(18,16,14,0.92)";
@@ -4684,6 +4698,7 @@ export function mountRace(host: HTMLElement) {
   const gasAim = new THREE.Vector3();
 
   function hideTaxi() {
+    closeHaggle();
     riderHint = false;
     taxiArrow.visible = false;
     hungerSign.visible = false;
@@ -4901,13 +4916,17 @@ export function mountRace(host: HTMLElement) {
     customer.rotation.y = player?.yaw ?? 0;
     passengerFrom.copy(from);
     passenger = { phase: "board", t: 0, voice, nag: 2.8, nagN: 0 };
-    mood = MOOD_START;
+    mood = MOOD_START + (offer.end ? DEAL_MOOD[offer.end] : 0);
     sense = newSense();
     const loud = Math.random() < 0.6 && job === "tuk" && workshop.parts.speaker > 0 && voice !== "crate" && riderType(offer.name, offer.perk) === "calm";
     if (loud) mood -= 14;
     heard.clear();
     banterCd = 4;
-    if (guest()) {
+    if (offer.end) {
+      // The bargain is closed with their own words, and that is the greeting.
+      const words = riderSays(offer.end, voice, offerSeed);
+      speakPassenger(words, voice, talkHold(words), offer.end === "full" ? "talk" : "glad");
+    } else if (guest()) {
       banter(offer.name, late ? "late" : "board", voice, late ? "mad" : "glad");
     } else {
       speakPassenger(loud ? linesFor(`loud-${voice}`)[0]! : boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late || loud ? "mad" : "glad");
@@ -4928,6 +4947,69 @@ export function mountRace(host: HTMLElement) {
     }
   }
 
+  /** The talk about the fare, at the curb. Nothing else moves on until it is over. */
+  let haggle: { offer: LiveOffer; temper: Temper; ask: number; out: Outcome | null; left: number } | null = null;
+
+  function openHaggle(offer: LiveOffer) {
+    const temper = offer.temper!;
+    const ask = fareOnSign(offer);
+    const { bid, middle } = haggleOver(ask, temper);
+    haggle = { offer, temper, ask, out: null, left: 0 };
+    dropKeys();
+    const voice = riderVoice(offer.name);
+    const words = riderSays(temper, voice, offerSeed);
+    reply = null;
+    bubbleLeft = talkHold(words);
+    speak(words, voice, temper === "proud" ? "mad" : "talk", offer.name);
+    haggleCard.innerHTML =
+      `<div class="haggle-head"><i aria-hidden="true">${TEMPERS[temper].face}</i><div><b>${offer.name}</b><small>${{ soft: "رايق وبيهزر", tight: "حريص على فلوسه", proud: "على آخره، وممكن يمشي" }[temper]}</small></div><p><small>سعرك</small><s>${arabic(ask)} ج</s></p><p><small>عارض</small><b>${arabic(bid)} ج</b></p></div>` +
+      `<div class="haggle-moves"><button type="button" data-move="agree"><b>موافق</b><small>${arabic(bid)} ج</small></button><button type="button" data-move="middle"><b>نص نص</b><small>${arabic(middle)} ج</small></button><button type="button" data-move="firm"><b>متمسك</b><small>${arabic(ask)} ج</small></button></div>`;
+    haggleCard.querySelectorAll<HTMLButtonElement>("[data-move]").forEach((button) => button.addEventListener("click", () => answerHaggle(button.dataset.move as Move)));
+    haggleCard.classList.remove("is-hidden");
+    touch.classList.add("is-talking");
+  }
+
+  function answerHaggle(move: Move) {
+    if (!haggle || haggle.out || phase !== "race") return;
+    haggle.out = settleHaggle(haggle.ask, haggle.temper, move, Math.random());
+    const words = driverSays(move, offerSeed + taxiDrops);
+    haggle.left = muted ? 0.4 : 1.3;
+    bubbleLeft = talkHold(words);
+    speak(words, driverVoice(), "talk", "driver");
+    haggleCard.classList.add("is-hidden");
+  }
+
+  function closeHaggle() {
+    haggle = null;
+    haggleCard.classList.add("is-hidden");
+    touch.classList.remove("is-talking");
+  }
+
+  function updateHaggle(dt: number) {
+    if (!haggle?.out) return;
+    haggle.left -= dt;
+    // The rider answers when the driver has finished, and a sound that hangs never holds up the shift.
+    if (haggle.left > 0 || (haggle.left > -5 && audioCtx?.state === "running" && audioCtx.currentTime < clipEnds)) return;
+    const { offer, ask, out } = haggle;
+    closeHaggle();
+    if (out.end !== "walk") {
+      offer.deal = out.price / ask;
+      offer.end = out.end;
+      shout(`اتفقنا على ${arabic(out.price)} ج`, 1.5);
+      board(offer);
+      return;
+    }
+    const voice = riderVoice(offer.name);
+    const words = riderSays("walk", voice, offerSeed);
+    bubbleLeft = talkHold(words);
+    speak(words, voice, "mad", offer.name);
+    shout(`${offer.name} ${voice === "woman" ? "مشيت" : "مشي"} · شوف غيره`, 1.6);
+    const index = lives.indexOf(offer);
+    if (index >= 0) lives.splice(index, 1);
+    if (!lives.length) rollOffers();
+    else showOffers();
+  }
+
   function payAndLeave(forcedLate: boolean) {
     if (!active || !player || taxiStep === "alight") return;
     const offer = active;
@@ -4939,7 +5021,7 @@ export function mountRace(host: HTMLElement) {
     bestCombo = Math.max(bestCombo, combo);
     // A rider who gave up before the destination pays nothing.
     const base = forcedLate ? 0 : settleFare(offer, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
-    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1));
+    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1) * (offer.deal ?? 1));
     const before = earned;
     const person = voice !== "crate";
     const cash = person ? tipFor(pay, mood, fresh > 0) : 0;
@@ -5343,6 +5425,11 @@ export function mountRace(host: HTMLElement) {
       }
       return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 ? 1 : -1, born: shiftElapsed, passed: false };
     });
+    if (haggling && !learning())
+      for (const offer of lives) {
+        const temper = !offer.haul && !offer.vip && riderFrom(offer.name) === "egypt" ? pickTemper(Math.random(), Math.random()) : null;
+        if (temper) offer.temper = temper;
+      }
     loyal.clear();
     poacherPrey = null;
     poacherTalk = 0;
@@ -6660,6 +6747,11 @@ export function mountRace(host: HTMLElement) {
 
   function updateTaxi(dt: number) {
     if (!player || phase !== "race") return;
+    if (haggle) {
+      updateHaggle(dt);
+      updateTraffic(dt);
+      return;
+    }
     updateCoach(dt);
     const lesson = learning();
     shiftElapsed += dt;
@@ -6836,7 +6928,10 @@ export function mountRace(host: HTMLElement) {
       updatePoacher(dt);
       if (taxiStep !== "choose") return;
       riderHint = !!nearestOffer && nearestGap < RIDER_REACH + 3;
-      if (nearestOffer && nearestGap < RIDER_REACH && Math.abs(me.speed) < STILL) board(nearestOffer);
+      if (nearestOffer && nearestGap < RIDER_REACH && Math.abs(me.speed) < STILL) {
+        if (nearestOffer.temper && nearestOffer.deal == null) openHaggle(nearestOffer);
+        else board(nearestOffer);
+      }
       return;
     }
     if ((taxiStep === "shop" || taxiStep === "gas") && loopGap(player.along, serviceS, COURSE.length) < -14) showService(taxiStep);
@@ -7320,7 +7415,7 @@ export function mountRace(host: HTMLElement) {
     }
     player.speed = clamp(player.speed, -4.2, nitroTop(stats.max, boosting));
     // Nobody drives off while the goods are being carried.
-    if (handling) player.speed = player.lat = 0;
+    if (handling || haggle) player.speed = player.lat = 0;
     if (playMode === "taxi") {
       // However bad things get, the tuk can still reach the next station.
       const pace = Math.max(0.4, driveFactor(pedals() ? 100 : fuel, condition) * jobPace(job, taxiStep === "drop") * (hungry ? 0.78 : 1) * wearPace(workshop.tyres, pedals() ? 0 : workshop.oil));
@@ -8073,6 +8168,18 @@ export function mountRace(host: HTMLElement) {
   }
   menu.querySelector("[data-act='perf']")!.addEventListener("click", togglePerf);
 
+  const haggleKey = menu.querySelector<HTMLButtonElement>("[data-act='haggle']")!;
+  const paintHaggleKey = () => {
+    haggleKey.textContent = haggling ? "الفصال مع الزباين: شغال" : "الفصال مع الزباين: مقفول";
+    haggleKey.setAttribute("aria-pressed", String(haggling));
+  };
+  haggleKey.addEventListener("click", () => {
+    haggling = !haggling;
+    writeLocal(HAGGLE_KEY, haggling ? "on" : "off");
+    paintHaggleKey();
+  });
+  paintHaggleKey();
+
   function onKeyDown(e: KeyboardEvent) {
     if (e.code === "F3") {
       e.preventDefault();
@@ -8090,6 +8197,10 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     if (e.code === "KeyM" && !e.repeat) setMuted(!muted);
+    if (haggle && !e.repeat) {
+      const move = ({ Digit1: "agree", Digit2: "middle", Digit3: "firm" } as const)[e.code as "Digit1"];
+      if (move) answerHaggle(move);
+    }
     if (e.code === "KeyQ" && !e.repeat) shiftBy(-1);
     if (e.code === "KeyE" && !e.repeat) shiftBy(1);
     if ((e.code === "Space" || e.code === "KeyH") && !e.repeat) hornLatch = true;
