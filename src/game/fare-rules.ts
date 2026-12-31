@@ -110,6 +110,9 @@ export type Offer = Rider & {
   vip?: boolean;
   /** Got in during the rush hour, so the fare is double however long the trip takes. */
   rush?: boolean;
+  /** Where the goods are picked up, and who gets them. */
+  shop?: string;
+  client?: string;
   /** Ends at the Pyramids gate. */
   giza?: boolean;
 };
@@ -213,6 +216,7 @@ export function dealCargo(seed: number): Offer[] {
     clock: tier.clock,
     label: tier.label,
     haul: true,
+    shop: CARGO_SHOPS[loads[index % loads.length]!.name],
   }));
 }
 
@@ -228,23 +232,39 @@ export function baseFare(meters: number) {
 /** Time for a trip measured to the gate, a little kinder than an ordinary one, since the whole street is in the way. */
 export const longClock = (meters: number) => Math.round((meters * 95) / 359);
 
-const ORDERS: Rider[] = [
-  { name: "كشري", dest: "المكتب", color: 0xd8301c, perk: "hurry", ask: "وهو سخن والأجرة دبل" },
-  { name: "دوا", dest: "البيت", color: 0x2f8f5b, perk: "hurry", ask: "الدوا بسرعة والأجرة دبل" },
-  { name: "ورد", dest: "الفرح", color: 0xd8347f, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
-  { name: "تورتة", dest: "عيد الميلاد", color: 0xf0a6c0, perk: "clean", ask: "التورتة سليمة وفي بقشيش" },
-  { name: "ورق", dest: "المحكمة", color: 0x2f68b4, perk: "none", ask: "الورق قبل المعاد" },
-  { name: "موبايل", dest: "الصيانة", color: 0x30363c, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
-  { name: "بيتزا", dest: "الشقة", color: 0xe07a32, perk: "hurry", ask: "وهي سخنة والأجرة دبل" },
-  { name: "هدية", dest: "المدرسة", color: 0x7a4a9a, perk: "quiet", ask: "من غير كلاكس، دي مفاجأة" },
-  { name: "عيش", dest: "المطعم", color: 0xc9945a, perk: "none", ask: "العيش للمطعم" },
-  { name: "كتاب", dest: "الجامعة", color: 0x1f6b6b, perk: "quiet", ask: "من غير كلاكس وفي بقشيش" },
+/** What people order from the restaurants, each with the place that cooks it. */
+const ORDERS: Array<Rider & { shop: string }> = [
+  { name: "كشري", shop: "كشري الحارة", dest: "المكتب", color: 0xd8301c, perk: "hurry", ask: "وهو سخن والأجرة دبل" },
+  { name: "بيتزا", shop: "بيتزا الفرن", dest: "الشقة", color: 0xe07a32, perk: "hurry", ask: "وهي سخنة والأجرة دبل" },
+  { name: "برجر", shop: "برجر الناصية", dest: "الجيم", color: 0x2f8f5b, perk: "none", ask: "طلب عادي، على مهلك" },
+  { name: "كفتة", shop: "حاتي الشارع", dest: "البيت", color: 0x8c2f2f, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
+  { name: "فطير", shop: "فطاطري البلد", dest: "القهوة", color: 0xd8a03c, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
+  { name: "فول وطعمية", shop: "فول الصبح", dest: "الورشة", color: 0x4f8a3c, perk: "none", ask: "طلب عادي، على مهلك" },
+  { name: "حواوشي", shop: "حواوشي المعلم", dest: "السنترال", color: 0xb5722a, perk: "hurry", ask: "وهو سخن والأجرة دبل" },
+  { name: "عصير", shop: "عصير القصب", dest: "الجامعة", color: 0xf0a020, perk: "clean", ask: "من غير خبطات عشان ما يدلقش" },
+  { name: "سمك", shop: "سمك البحر", dest: "العيادة", color: 0x2a6aa3, perk: "quiet", ask: "من غير كلاكس، البيبي نايم" },
+  { name: "حلويات", shop: "حلواني الفرح", dest: "عيد الميلاد", color: 0xd8347f, perk: "quiet", ask: "من غير كلاكس، دي مفاجأة" },
 ];
 
-/** Light orders for the scooter and the bicycle. */
+const CARGO_SHOPS: Record<string, string> = {
+  خضار: "خضار وفاكهة",
+  أسمنت: "مواد بناء",
+  أجهزة: "أجهزة كهربائية",
+  كراتين: "تجارة وتوزيع",
+  موبيليا: "معرض موبيليا",
+  مياه: "مياه معدنية",
+  حدايد: "حدايد وبويات",
+  قماش: "أقمشة وستاير",
+  فراخ: "فراخ طازة",
+  كتب: "مكتبة وأدوات",
+};
+
+/** Restaurant orders for the bicycle. */
 export function dealDelivery(seed: number): Offer[] {
   const orders = shuffle(ORDERS, seed);
-  return dealCargo(seed).map((job, index) => ({ ...job, ...orders[index % orders.length]!, light: true }));
+  // Whoever ordered waits at the door.
+  const clients = shuffle(RIDERS, seed + 71);
+  return dealCargo(seed).map((job, index) => ({ ...job, ...orders[index % orders.length]!, client: clients[index]!.name, light: true }));
 }
 
 /** The plain fare for one trip, before what the customer promised. */
