@@ -11,7 +11,7 @@ import { THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDial
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
-import { canSteal, closePassPay, dealCargo, dealDelivery, dealOffers, tripFare, farthestIndex, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
+import { canSteal, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, farthestIndex, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
@@ -474,7 +474,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice' data-job='cargo'><i aria-hidden='true'>📦</i><b>تروسيكل</b><small>نقل بضاعة</small></button>" +
     "<button type='button' class='choice' data-job='bus'><i aria-hidden='true'>🚌</i><b>أتوبيس</b><small>١٠ ركاب ومحطات</small></button>" +
     "<button type='button' class='choice' data-job='car'><i aria-hidden='true'>🚕</i><b>تاكسي</b><small>عربية المدينة</small></button>" +
-    "<button type='button' class='choice' data-job='scooter'><i aria-hidden='true'>🛵</i><b>سكوتر</b><small>أوردرات سريعة</small></button>" +
+    "<button type='button' class='choice' data-job='scooter'><i aria-hidden='true'>🛵</i><b>سكوتر</b><small>راكب واحد وراك</small></button>" +
     "<button type='button' class='choice' data-job='bicycle'><i aria-hidden='true'>🚲</i><b>عجلة</b><small>من غير بنزين</small></button>" +
     "</div>" +
     "<p class='hint' data-k='job-hint'></p>" +
@@ -667,7 +667,9 @@ export function mountRace(host: HTMLElement) {
   let swerveRest = 0;
   /** What the driver answers once the rider has finished talking. */
   let reply: { text: string; said: string; left: number } | null = null;
-  const haulJob = () => job === "cargo" || job === "bicycle" || job === "scooter";
+  const haulJob = () => job === "cargo" || job === "bicycle";
+  /** On a scooter the rider sits behind the driver, on the same seat. */
+  const pillion = () => playMode === "taxi" && job === "scooter";
   /** A bicycle has no engine, so it needs no petrol and no oil. */
   const pedals = () => playMode === "taxi" && job === "bicycle";
   const boost = () => upgradeMultipliers(job, profile.accounts[job].upgrades);
@@ -3851,6 +3853,18 @@ export function mountRace(host: HTMLElement) {
     if (skidGain) skidGain.gain.value = 0.0001;
   }
 
+  /** A call, the home button or another app: the shift stops and so does every sound. */
+  function onHide() {
+    if (document.hidden) {
+      if (phase === "race" || phase === "grid") togglePause();
+      saveRig();
+      if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+      void audioCtx?.suspend();
+    } else void audioCtx?.resume();
+  }
+  document.addEventListener("visibilitychange", onHide);
+  disposables.push({ dispose: () => document.removeEventListener("visibilitychange", onHide) });
+
   function bestKey() {
     return bestStorageKey(trackId, laps, variantId);
   }
@@ -4044,7 +4058,12 @@ export function mountRace(host: HTMLElement) {
     if (!skin) return;
     const { mesh } = skin.actor;
     const rig = rigNow();
-    if (rig) {
+    if (rig && pillion()) {
+      rig.driverSeat.add(mesh);
+      mesh.position.set(0, PILLION.up, PILLION.back);
+      mesh.rotation.set(0, 0, 0);
+      mesh.scale.setScalar(0.96);
+    } else if (rig) {
       rig.seat.add(mesh);
       mesh.position.set(benchPlace(0, 1 + (company?.extra ?? 0)), 0, 0);
       mesh.rotation.set(0, 0, 0);
@@ -4079,12 +4098,16 @@ export function mountRace(host: HTMLElement) {
     passenger = null;
   }
 
+  const PILLION = { up: 0.05, back: -0.36 };
+
   function seatLocal(out: THREE.Vector3) {
     const kind = player?.kind;
-    if (passenger?.voice === "crate") out.set(0, kind === "moto" ? BED_TOP - 0.1 : 0.78, kind === "moto" ? BED_MIDDLE : 0.55);
+    if (passenger?.voice === "crate") out.set(0, kind === "moto" ? BED_TOP - 0.1 : 0.68, kind === "moto" ? BED_MIDDLE : 0.64);
     else if (rigNow() && player) {
       player.visual.updateWorldMatrix(true, true);
-      player.visual.worldToLocal(rigNow()!.seat.getWorldPosition(out));
+      if (pillion()) rigNow()!.driverSeat.localToWorld(out.set(0, PILLION.up, PILLION.back));
+      else rigNow()!.seat.getWorldPosition(out);
+      player.visual.worldToLocal(out);
     } else if (kind === "car") out.set(0.42, 0.72, 0.22);
     else if (kind === "bicycle" || kind === "scooter") out.set(0.22, 0.78, 0.36);
     else out.set(0.46, 1.05, 0.42);
@@ -4153,7 +4176,7 @@ export function mountRace(host: HTMLElement) {
           const inward = Math.atan2(player.x - door.x, player.z - door.z);
           const ahead = player.yaw + Math.PI;
           customer.rotation.set(0, inward + Math.atan2(Math.sin(ahead - inward), Math.cos(ahead - inward)) * ease, 0);
-          skin.actor.play("sit", 0.35);
+          skin.actor.play(pillion() && skin.actor.has("scoot") ? "scoot" : "sit", 0.35);
         }
         customer.scale.setScalar(1.08 + ((rig ? 0.75 : 0.8) - 1.08) * u);
         if (u < 1) return;
@@ -4825,7 +4848,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     offerSeed += 1;
-    const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : dealOffers(offerSeed));
+    const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl") : dealOffers(offerSeed));
     // Fame brings one important customer into the mix.
     if (rollVipChance(career.reputation)) {
       const at = offerSeed % 4;
@@ -5454,7 +5477,7 @@ export function mountRace(host: HTMLElement) {
 
   function ensurePoacher() {
     if (poacher || !player || playMode !== "taxi") return;
-    const kit = job === "car" || job === "bus" ? variantById("car-city") : job === "cargo" ? variantById("moto-work") : haulJob() ? variantById("scoot-night") : variantById("tuk-night");
+    const kit = job === "car" || job === "bus" ? variantById("car-city") : job === "cargo" ? variantById("moto-work") : haulJob() || pillion() ? variantById("scoot-night") : variantById("tuk-night");
     const along = player.along - 14;
     const side = Math.min(ROAD_HALF - 1.1, 1.5);
     const point = sampleAt(along);
@@ -7182,7 +7205,7 @@ export function mountRace(host: HTMLElement) {
     bus: "اقف تماماً في المحطة الملوّنة: الباب يفتح، والنازل يدفع، والواقف يركب. لون الراكب هو لون محطته.",
     car: "زي التوكتوك بس أهدى وأتقل.",
     bicycle: "أوردرات خفيفة، من غير بنزين ولا زيت.",
-    scooter: "أوردرات سريعة بأجرة أعلى من العجلة.",
+    scooter: "راكب واحد يقعد وراك: السواقة توصّل بنات، والسواق يوصّل ولاد.",
   };
   const paintJob = () => {
     if (jobHint) jobHint.textContent = `${JOB_HINTS[job]} في المحفظة ${arabic(wallet)} ج · مستوى ${arabic(stageFor(earned).level)}.`;
