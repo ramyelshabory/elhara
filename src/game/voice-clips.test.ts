@@ -8,6 +8,7 @@ import { RIDES } from "./profile.ts";
 import { VOICE_GAP, personPitch, stretchVoice } from "./voice-shift.ts";
 import { BANTER, BANTER_SPOKEN, pickBanter } from "./banter.ts";
 import { readFileSync, readdirSync } from "node:fs";
+import { STORY_SPOKEN } from "./story.ts";
 import { CLIPS, clipName } from "./voice-clips.ts";
 
 test("every built-in rider line has its recording", () => {
@@ -65,4 +66,8 @@ test("no line in the game uses the holy name", () => {
     const text = readFileSync(new URL(file, here), "utf8").replace(/[\u064b-\u0652\u0640]/g, "");
     assert.doesNotMatch(text, /[او]?لله/, file);
   }
+});
+
+test("every line of the story is recorded", () => {
+  for (const { voice, text } of STORY_SPOKEN) assert.ok(CLIPS.has(clipName(voice, text)), `${voice}: ${text}`);
 });

@@ -4,9 +4,11 @@ import { bestStorageKey, nitroTop, personaAt, racePlace, chaseBoost, rivalCruise
 import { crossedStage, stageFor, TUK_LADDER } from "./garage";
 import { driveFactor, fuelCost, jobPace, fuelUse, repairCost, stageReward, wearUse } from "./service";
 import { bumpCombo, breakCombo } from "./combo";
-import { DRIVERS, NAME_MAX, PROFILE_KEY, RIDES, SHIFT_CHOICES, activeDriver, checkTargetBonus, cleanName, readProfile, shiftTargetFor, type RideAccountKey, type ShiftMinutes } from "./profile";
+import { DRIVERS, NAME_MAX, PROFILE_KEY, RIDES, SHIFT_CHOICES, activeDriver, checkTargetBonus, cleanName, createDefaultProfile, readProfile, shiftTargetFor, type RideAccountKey, type ShiftMinutes } from "./profile";
 import { buyUpgrade, shownParts, upgradeGains, upgradeMultipliers } from "./vehicle-upgrades";
 import { climb, lifeGains, readLife } from "./life";
+import { CAST, CASUAL_SHIRT, HERO, STORY_CAR, STORY_KEY, STORY_MINUTES, dayPlan, endDay, endScene, newStory, nextScene, payDebt, readStory, storyGains, type StoryState } from "./story";
+import { drawHub, drawScene, storyCard } from "./story-panel";
 import { drawLife, lifeCard } from "./life-panel";
 import { hornFile, hornFor, hornReach, type HornId } from "./horns";
 import { BEAT_PAY, TALK_TIME, pickPrey, rivalPace, rivalWins } from "./rival";
@@ -151,6 +153,7 @@ const VARIANTS: Variant[] = [
   { id: "car-muscle", family: "car", name: "عربية عضلات", paint: 0x1d4e89, accent: 0xf4f6f8, trim: 0xf0c014, sx: 1.16, sy: 0.96, sz: 1.08, spoiler: true, stats: { accel: 10.2, brake: 14, max: 19.4, drag: 2.2, turn: 1.28, radius: 1.55 } },
   { id: "car-taxi", family: "car", name: "عربية تاكسي", paint: 0xf0c014, accent: 0x1a1c20, trim: 0xf7f7f8, sx: 1.02, sy: 1.08, sz: 1.04, spoiler: false, stats: { accel: 8.6, brake: 16, max: 16.2, drag: 2.4, turn: 1.4, radius: 1.48 } },
   { id: "car-super", family: "car", name: "عربية سوبر", paint: 0x111111, accent: 0xe4378b, trim: 0xf0c014, sx: 1.08, sy: 0.8, sz: 1.18, spoiler: true, stats: { accel: 12.2, brake: 18, max: 23.4, drag: 1.9, turn: 1.48, radius: 1.4 } },
+  { id: "car-lux", family: "car", name: "الألماني ١٨٠", paint: 0x0d0f13, accent: 0xc9ced4, trim: 0x1a1c20, sx: 1.06, sy: 0.98, sz: 1.14, spoiler: false, stats: { accel: 9.4, brake: 17, max: 17.6, drag: 2.2, turn: 1.44, radius: 1.48 } },
   { id: "moto-work", family: "moto", name: "تروسيكل شغل", paint: 0x1f8a4c, accent: 0xf2c14e, trim: 0x1a1a1a, sx: 1.08, sy: 1, sz: 1.06, spoiler: false, stats: { accel: 11.2, brake: 14, max: 17.6, drag: 2.5, turn: 1.9, radius: 0.95 } },
   { id: "moto-race", family: "moto", name: "تروسيكل سباق", paint: 0xe36a1c, accent: 0x1d4e89, trim: 0x1a1a1a, sx: 0.94, sy: 0.9, sz: 1.12, spoiler: true, stats: { accel: 14.2, brake: 16, max: 22.2, drag: 2.1, turn: 2.15, radius: 0.84 } },
   { id: "moto-green", family: "moto", name: "تروسيكل أخضر", paint: 0xc6f135, accent: 0x243044, trim: 0xf7f7f8, sx: 1, sy: 1.04, sz: 1, spoiler: false, stats: { accel: 12.8, brake: 15, max: 19.6, drag: 2.3, turn: 2.05, radius: 0.88 } },
@@ -160,7 +163,7 @@ const VARIANTS: Variant[] = [
 ];
 
 function variantsOf(family: VehicleId) {
-  return VARIANTS.filter((item) => item.family === family);
+  return VARIANTS.filter((item) => item.family === family && item.id !== STORY_CAR);
 }
 
 function variantById(id: string) {
@@ -469,6 +472,7 @@ export function mountRace(host: HTMLElement) {
   menu.innerHTML =
     "<div class='card'>" +
     "<div class='logo'><h1><span>كريزي</span> <em>توك</em></h1><p dir='ltr'>CRAZY TUK</p></div>" +
+    "<div id='story-card'></div>" +
     "<div class='tabs'>" +
     "<button type='button' class='choice selected' data-mode='taxi'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
     "<button type='button' class='choice' data-mode='race'><b>سباق الحارة</b><small>٨ متسابقين</small></button>" +
@@ -608,7 +612,11 @@ export function mountRace(host: HTMLElement) {
   lifeSheet.className = "garage-sheet life-sheet is-hidden";
   lifeSheet.setAttribute("role", "dialog");
   lifeSheet.setAttribute("aria-label", "رحلة الصعود");
-  host.append(bubble, face, stopHint, serviceSheet, garageSheet, lifeSheet);
+  const storySheet = document.createElement("div");
+  storySheet.className = "story-sheet is-hidden";
+  storySheet.setAttribute("role", "dialog");
+  storySheet.setAttribute("aria-label", "القصة");
+  host.append(bubble, face, stopHint, serviceSheet, garageSheet, lifeSheet, storySheet);
   const perf = document.createElement("div");
   perf.className = "perf is-hidden";
   host.append(perf);
@@ -685,6 +693,14 @@ export function mountRace(host: HTMLElement) {
   let swerveRest = 0;
   /** What the driver answers once the rider has finished talking. */
   let reply: { text: string; said: string; left: number } | null = null;
+  /** The story keeps its own purse, car and days. Null while the free game is on. */
+  let story: StoryState | null = null;
+  /** What each day of the story counts. */
+  const tally = { drops: 0, money: 0, clean: 0, tip: 0 };
+  let goalShown = false;
+  const driverNow = () => (story ? { ...HERO, shirt: story.flags.includes("casual") ? CASUAL_SHIRT : HERO.shirt } : activeDriver(profile));
+  /** What the driver's own life or story adds. */
+  const ownGains = () => (story ? storyGains(story, !!active && riderFrom(active.name) === "foreign") : lifeGains(life, profile.driverId));
   const haulJob = () => job === "cargo" || job === "bicycle";
   /** On a scooter the rider sits behind the driver, on the same seat. */
   const pillion = () => playMode === "taxi" && job === "scooter";
@@ -693,7 +709,7 @@ export function mountRace(host: HTMLElement) {
   /** What the bought parts and the driver's own life add together. */
   const gains = () => {
     const parts = upgradeGains(job, profile.accounts[job].upgrades);
-    const own = lifeGains(life, profile.driverId);
+    const own = ownGains();
     return { speed: parts.speed + own.speed, fare: parts.fare + own.fare, tip: parts.tip + own.tip, fuel: Math.min(0.6, parts.fuel + own.fuel), nitro: parts.nitro + own.nitro, armor: Math.min(0.75, parts.armor + own.armor) };
   };
   /** What the weather and the bought upgrades add to every fare. */
@@ -744,7 +760,7 @@ export function mountRace(host: HTMLElement) {
     life = readLife(localStorage.getItem("hara-life-v1"));
     dash.rival = localStorage.getItem("hara-rival") !== "off";
     ({ wallet, earned } = profile.accounts[job]);
-    rider = activeDriver(profile).gender;
+    rider = driverNow().gender;
     workshop = readWorkshop(localStorage.getItem("hara-workshop"));
     fleet = readFleet(localStorage.getItem("hara-fleet"));
     store = readStore(localStorage.getItem("hara-store"));
@@ -1237,7 +1253,7 @@ export function mountRace(host: HTMLElement) {
       }
       return material;
     };
-    if (kit.id !== "car-taxi") model.getObjectByName("Taxi_Sign")?.removeFromParent();
+    if (kit.id !== "car-taxi" && kit.id !== STORY_CAR) model.getObjectByName("Taxi_Sign")?.removeFromParent();
     if (!kit.spoiler) model.getObjectByName("Spoiler")?.removeFromParent();
     model.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
@@ -1266,7 +1282,7 @@ export function mountRace(host: HTMLElement) {
     const wheels: Wheel[] = rig.wheels.map((pivot) => ({ pivot, radius: rig.wheelRadius * look.fit, roll: rig.facesPlusZ ? 1 : -1 }));
     // The simple figure stays as the driver's handle, and is shown only when the people files are missing.
     const person = makeRider(who);
-    const chosen = activeDriver(profile);
+    const chosen = driverNow();
     const kind: PersonKind = close ? chosen.person : who === "girl" ? "woman1" : "driver";
     const people = assets?.people.get(kind);
     const shirtColor = close ? chosen.shirt : kit.accent;
@@ -3277,7 +3293,7 @@ export function mountRace(host: HTMLElement) {
   function parkShowcase() {
     const working = playMode === "taxi";
     const kit = playMode === "taxi" ? taxiKit() : variantById(variantId);
-    const look = `${kit.id}/${profile.driverId}/${working ? `${workshop.paint}/${workshop.sticker}/${workshop.parts.speaker}/${workshop.parts.lights}/${JSON.stringify(profile.accounts[job].upgrades)}` : ""}`;
+    const look = `${kit.id}/${driverNow().id}/${driverNow().shirt}/${working ? `${workshop.paint}/${workshop.sticker}/${workshop.parts.speaker}/${workshop.parts.lights}/${JSON.stringify(profile.accounts[job].upgrades)}` : ""}`;
     if (!showcase || showcase.kind !== kit.family || showcase.who !== rider || showcase.variant !== look) {
       dropShowcase();
       const built = buildVehicle(kit.family, rider, kit, true);
@@ -3404,11 +3420,11 @@ export function mountRace(host: HTMLElement) {
     if (voice === "man" || CLIPS.has(clipName(voice, text))) speak(text, voice, "talk", "driver");
   }
 
-  const driverVoice = (): RiderVoice => (activeDriver(profile).gender === "girl" ? "woman" : "man");
+  const driverVoice = (): RiderVoice => (driverNow().gender === "girl" ? "woman" : "man");
 
   /** Every person has a voice of their own, and whoever talks to the driver never sounds like the driver. */
   function voiceOf(voice: RiderVoice, who: string) {
-    const own = activeDriver(profile).voice;
+    const own = driverNow().voice;
     if (who === "driver") return own;
     // These guests were recorded by other people, so they already sound like nobody else.
     if (riderFrom(who) === "foreign" || (riderFrom(who) === "gulf" && voice === "man")) return { pitch: who.length % 2 ? 1 : 1.05, pace: 1 };
@@ -3925,6 +3941,7 @@ export function mountRace(host: HTMLElement) {
 
   function returnToMenu() {
     phase = "menu";
+    if (story) unpackStory(story);
     saveRig();
     reply = null;
     pauseSheet.classList.add("is-hidden");
@@ -3943,6 +3960,7 @@ export function mountRace(host: HTMLElement) {
     showBest();
     paintGarage();
     paintPlayer();
+    if (story) playStory();
   }
 
   let pausedFrom: "grid" | "race" = "race";
@@ -4411,6 +4429,11 @@ export function mountRace(host: HTMLElement) {
   }
 
   function saveRig() {
+    if (story) {
+      // A day in the story counts only when it is over. Leaving in the middle starts the same day again.
+      if (phase === "menu") keepStory();
+      return;
+    }
     try {
       localStorage.setItem("hara-fuel", String(Math.round(fuel)));
       localStorage.setItem("hara-body", String(Math.round(condition)));
@@ -4435,6 +4458,15 @@ export function mountRace(host: HTMLElement) {
   }
 
   function mission(id: MissionId, amount = 1) {
+    if (story) {
+      if (id !== "drops" && id !== "money" && id !== "clean" && id !== "tip") return;
+      tally[id] += amount;
+      const { goal } = dayPlan(story);
+      if (goalShown || tally[goal.kind] < goal.amount) return;
+      goalShown = true;
+      shout("هدف اليوم اتحقق!", 2);
+      return;
+    }
     const done = career.missions.find((item) => item.id === id);
     const reward = advanceMission(career, id, amount);
     if (!reward) return;
@@ -4446,9 +4478,11 @@ export function mountRace(host: HTMLElement) {
 
   /** After every payment: the 70 percent bonus and whatever the missions count. */
   function countMoney(money: number, tip: number, trip: { clean: boolean; far: boolean; vip: boolean }) {
-    career.totalDrops += 1;
-    life[profile.driverId]!.drops += 1;
-    career.reputation += trip.vip ? 5 : 1;
+    if (!story) {
+      career.totalDrops += 1;
+      life[profile.driverId]!.drops += 1;
+      career.reputation += trip.vip ? 5 : 1;
+    }
     mission("drops");
     mission("money", money);
     mission("tip", tip);
@@ -4600,7 +4634,7 @@ export function mountRace(host: HTMLElement) {
     const before = earned;
     const person = voice !== "crate";
     const cash = person ? tipFor(pay, mood, fresh > 0) : 0;
-    const tip = Math.round(tipWith(cash, workshop, riderType(offer.name, offer.perk)) * activeDriver(profile).tipBonus * (1 + gains().tip)) + (person && !forcedLate ? thrillTips : 0);
+    const tip = Math.round(tipWith(cash, workshop, riderType(offer.name, offer.perk)) * driverNow().tipBonus * (1 + gains().tip)) + (person && !forcedLate ? thrillTips : 0);
     if (!pedals()) workshop.oil += 1;
     const goods = errand && person && !forcedLate ? ERRAND_PAYS : 0;
     if (person && fresh > 0) fresh -= 1;
@@ -5014,8 +5048,8 @@ export function mountRace(host: HTMLElement) {
   }
 
   function taxiKitFor(work: typeof job) {
-    const fixed = { tuk: "", car: "car-taxi", cargo: "moto-heavy", bus: "bus-line", bicycle: "bike-drop", scooter: "scoot-pink" }[work];
-    const speed = upgradeMultipliers(work, profile.accounts[work].upgrades).speed + lifeGains(life, profile.driverId).speed;
+    const fixed = { tuk: "", car: story ? STORY_CAR : "car-taxi", cargo: "moto-heavy", bus: "bus-line", bicycle: "bike-drop", scooter: "scoot-pink" }[work];
+    const speed = upgradeMultipliers(work, profile.accounts[work].upgrades).speed + ownGains().speed;
     const tuned = (stats: Variant["stats"]) => {
       const next = tuneStats(stats, workshop.parts);
       return { ...next, max: next.max * speed, accel: next.accel * speed };
@@ -5183,6 +5217,9 @@ export function mountRace(host: HTMLElement) {
   }
 
   function openGarage() {
+    storySheet.classList.add("is-hidden");
+    garageSheet.classList.toggle("is-story", !!story);
+    if (story && (garageTab === "fleet" || garageTab === "store")) garageTab = "ride";
     garageOpen = true;
     dropShowcase();
     if (player) player.root.visible = false;
@@ -5211,6 +5248,7 @@ export function mountRace(host: HTMLElement) {
       document.body.classList.remove("is-driving");
     }
     paintGarage();
+    if (story) playStory();
   }
 
   function paintGaragePanel() {
@@ -5349,6 +5387,16 @@ export function mountRace(host: HTMLElement) {
     finishedOnce = true;
     phase = "done";
     hideTaxi();
+    if (story) {
+      story = endDay(story, { wallet, earned, made: taxiMoney, fuel: Math.round(fuel), body: Math.round(condition), tally });
+      // The street is still moving in this frame, so it is cleared right after it.
+      queueMicrotask(() => {
+        if (!story || phase !== "done") return;
+        returnToMenu();
+        finishCheer();
+      });
+      return;
+    }
     // Stars compare shifts of any length by what ten minutes of them would be.
     const share = 600 / Math.max(120, profile.shiftMinutes ? profile.shiftMinutes * 60 : shiftElapsed);
     const stars = taxiDrops <= 0 ? 0 : shiftStars(taxiMoney * share, taxiDrops * share, bestCombo);
@@ -5613,7 +5661,7 @@ export function mountRace(host: HTMLElement) {
     poacher.yaw = point.yaw;
     poacher.speed = pace;
     poacher.baseX = side;
-    const sign = pitSign("المنافس", "#d4251c");
+    const sign = pitSign(story ? "حمو" : "المنافس", "#d4251c");
     sign.scale.set(1.7, 0.85, 1);
     sign.position.y = job === "car" ? 2.5 : 2.75;
     poacher.root.add(sign);
@@ -5887,7 +5935,7 @@ export function mountRace(host: HTMLElement) {
   function takeFare(fare: number) {
     const before = earned;
     const pay = Math.round(fareWith(fare, workshop, night) * fareScale());
-    const tip = Math.round(tipWith(tipFor(pay, mood, fresh > 0), workshop, "normal") * activeDriver(profile).tipBonus * (1 + gains().tip));
+    const tip = Math.round(tipWith(tipFor(pay, mood, fresh > 0), workshop, "normal") * driverNow().tipBonus * (1 + gains().tip));
     let total = pay + tip;
     earned += total;
     taxiMoney += total;
@@ -6300,7 +6348,7 @@ export function mountRace(host: HTMLElement) {
       updatePassenger(dt);
     }
     career.totalKm += (Math.abs(player.speed) * dt) / 1000;
-    if (!pedals()) fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * fuelSaving(workshop.parts) * activeDriver(profile).fuelFactor * (1 - gains().fuel));
+    if (!pedals()) fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * fuelSaving(workshop.parts) * driverNow().fuelFactor * (1 - gains().fuel));
     condition = Math.max(0, condition - wearUse(player.speed, dt));
     if (fuel <= 0 && !fuelWarned && !pedals()) {
       fuelWarned = true;
@@ -6841,7 +6889,7 @@ export function mountRace(host: HTMLElement) {
     }
 
     const speedFactor = clamp(Math.abs(player.speed) / 3.2, 0, 1);
-    const hold = activeDriver(profile).swerveGrip;
+    const hold = driverNow().swerveGrip;
     const grip = WEATHERS[weatherId].grip * hold;
     const reverse = player.speed >= 0 ? 1 : -1;
     player.yaw += steer * stats.turn * hold * (drifting ? 1.25 : 1) * speedFactor * reverse * dt;
@@ -7345,6 +7393,21 @@ export function mountRace(host: HTMLElement) {
     if (act === "gear-down") button.addEventListener("pointerdown", (event) => { event.preventDefault(); shiftBy(-1); });
   });
 
+  function loadRoad(id: string, sky: WeatherId) {
+    const next = RACE_TRACKS.find((track) => track.id === id) ?? RACE_TRACKS[0]!;
+    weatherId = sky;
+    if (next.id !== trackId) {
+      trackId = next.id;
+      ROAD_HALF = next.half;
+      COURSE = buildCourse(next.knots);
+      previewT = 0;
+      buildCity();
+    }
+    weather.set(weatherId, quality === "low");
+    soakRoad();
+    applyAtmosphere();
+  }
+
   function paintChoices() {
     const tracks = menu.querySelector<HTMLElement>("#tracks");
     const shapes = menu.querySelector<HTMLElement>("#variants");
@@ -7365,14 +7428,9 @@ export function mountRace(host: HTMLElement) {
       button.addEventListener("click", () => {
         const next = RACE_TRACKS.find((track) => track.id === button.dataset.track);
         if (!next) return;
-        trackId = next.id;
-        ROAD_HALF = next.half;
-        COURSE = buildCourse(next.knots);
-        previewT = 0;
-        buildCity();
+        loadRoad(next.id, weatherId);
         paintChoices();
         showBest();
-        applyAtmosphere();
       });
     });
     shapes.querySelectorAll<HTMLButtonElement>("[data-variant]").forEach((button) => {
@@ -7428,7 +7486,7 @@ export function mountRace(host: HTMLElement) {
       profile.driverId,
       (id) => {
         profile.driverId = id;
-        rider = activeDriver(profile).gender;
+        rider = driverNow().gender;
         saveRig();
         paintPlayer();
       },
@@ -7464,13 +7522,13 @@ export function mountRace(host: HTMLElement) {
 
   function paintLife() {
     const box = menu.querySelector<HTMLElement>("#life-card")!;
-    box.innerHTML = lifeCard(life, activeDriver(profile), wallet);
+    box.innerHTML = lifeCard(life, driverNow(), wallet);
     box.querySelector("button")!.addEventListener("click", openLife);
   }
 
   function openLife() {
     lifeSheet.classList.remove("is-hidden");
-    drawLife(lifeSheet, life, activeDriver(profile), wallet, (what) => {
+    drawLife(lifeSheet, life, driverNow(), wallet, (what) => {
       if (what === "close") {
         lifeSheet.classList.add("is-hidden");
         lifeSheet.innerHTML = "";
@@ -7490,7 +7548,134 @@ export function mountRace(host: HTMLElement) {
   }
   sheet.querySelector("[data-act='life']")!.addEventListener("click", openLife);
 
+  /** The free game, put aside while the story runs. */
+  let freeGame: (() => void) | null = null;
+
+  /** Puts the saved story in the game's own purse, workshop and tank. */
+  function unpackStory(state: StoryState) {
+    profile.accounts.car = { wallet: state.wallet, earned: state.earned, level: stageFor(state.earned).level, upgrades: { ...state.upgrades } };
+    ({ wallet, earned, fuel } = state);
+    condition = state.body;
+    workshop = readWorkshop(state.workshop || null);
+  }
+
+  function keepStory() {
+    if (!story) return;
+    story = { ...story, wallet, earned, upgrades: { ...profile.accounts.car.upgrades }, workshop: JSON.stringify(workshop), fuel: Math.round(fuel), body: Math.round(condition) };
+    try {
+      localStorage.setItem(STORY_KEY, JSON.stringify(story));
+    } catch {
+      /* ignore quota */
+    }
+  }
+
+  function savedStory() {
+    try {
+      return readStory(localStorage.getItem(STORY_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  function enterStory() {
+    ensureAudio();
+    saveRig();
+    const old = { profile, career: JSON.stringify(career), workshop, fleet, store, job, playMode, wallet, earned, fuel, condition, trackId, weatherId, rival: dash.rival };
+    freeGame = () => {
+      ({ profile, workshop, fleet, store, job, playMode, wallet, earned, fuel, condition } = old);
+      career = readCareer(old.career, dayKey());
+      dash.rival = old.rival;
+      rider = driverNow().gender;
+      loadRoad(old.trackId, old.weatherId);
+    };
+    story = savedStory() ?? newStory();
+    profile = createDefaultProfile();
+    profile.customName = HERO.name;
+    profile.shiftMinutes = STORY_MINUTES;
+    fleet = newFleet();
+    store = newStore();
+    playMode = "taxi";
+    job = "car";
+    rider = HERO.gender;
+    hud.classList.add("is-story");
+    unpackStory(story);
+    playStory();
+  }
+
+  function leaveStory() {
+    keepStory();
+    story = null;
+    freeGame?.();
+    freeGame = null;
+    hud.classList.remove("is-story");
+    storySheet.classList.add("is-hidden");
+    storySheet.innerHTML = "";
+    menu.inert = false;
+    hush();
+    paintChoices();
+    paintGarage();
+    paintPlayer();
+    syncGearMenu();
+  }
+
+  /** Whatever comes next: a scene, or the desk where the day starts. */
+  function playStory(line = 0) {
+    if (!story) return;
+    const now = story;
+    storySheet.classList.remove("is-hidden");
+    menu.inert = true;
+    const scene = nextScene(now);
+    if (scene) {
+      const { who, text } = scene.lines[line]!;
+      const say = () => speak(text, CAST[who].voice, "talk", who === "sharif" ? "driver" : CAST[who].name);
+      drawScene(storySheet, scene, line, now, {
+        next: () => playStory(line + 1),
+        skip: () => playStory(scene.lines.length - 1),
+        again: say,
+        choose: (choice) => {
+          hush();
+          story = endScene(now, scene, choice);
+          unpackStory(story);
+          keepStory();
+          playStory();
+        },
+      });
+      say();
+      return;
+    }
+    const plan = dayPlan(now);
+    drawHub(storySheet, now, RACE_TRACKS.find((track) => track.id === plan.track)?.name ?? "", `${WEATHERS[plan.weather].icon} ${WEATHERS[plan.weather].label}`, (what) => {
+      if (what === "garage") openGarage();
+      else if (what === "leave") leaveStory();
+      else if (what === "drive") {
+        storySheet.classList.add("is-hidden");
+        menu.inert = false;
+        loadRoad(plan.track, plan.weather);
+        dash.rival = plan.rival;
+        Object.assign(tally, { drops: 0, money: 0, clean: 0, tip: 0 });
+        goalShown = false;
+        syncGearMenu();
+        begin();
+        shout(`هدف اليوم: ${plan.goal.text}`, 3);
+      } else {
+        story = what === "reset" ? newStory() : payDebt(now, what.pay);
+        unpackStory(story);
+        keepStory();
+        if (what !== "reset") tone(1318, 0.2, "triangle", 0.04);
+        playStory();
+      }
+    });
+  }
+
+  function paintStory() {
+    const box = menu.querySelector<HTMLElement>("#story-card")!;
+    box.innerHTML = storyCard(story ?? savedStory());
+    box.querySelector("button")!.addEventListener("click", enterStory);
+  }
+
   function paintCareer() {
+    paintStory();
+    if (story) return;
     paintLife();
     career = readCareer(JSON.stringify(career), dayKey());
     const fame = fameOf(career.reputation);
