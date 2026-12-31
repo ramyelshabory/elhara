@@ -21,6 +21,8 @@ import { upgradeParts } from "./upgrade-look";
 import { DRIVER_LINES, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDialogue, swerveMood, type TalkKind } from "./dialogue";
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { COACH_KEY, FULL_MENU_AT, LESSONS, coachHoldsClock, coachShare, coachStep, menuStage, type CoachStep } from "./coach";
+import { GAME_VERSION, NOTES_KEY, RUN_KEY, addNote, readNotes, reportText } from "./crash-notes";
+import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
 import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, orderStars, pickFront, type Spot } from "./delivery";
@@ -470,6 +472,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='card'>" +
     "<button type='button' class='sound-key' data-sound></button>" +
     "<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p></div>" +
+    "<div class='crash-card is-hidden'><p>اللعبة وقفت فجأة المرة اللي فاتت. تحب تبعت تقرير يساعدنا نصلّحها؟</p><button type='button' data-act='notes'>شوف التقرير</button><button type='button' data-act='notes-no'>مش دلوقتي</button></div>" +
     "<p class='welcome' data-only='0'>توك توك وشارع وزباين. أول مشوار هنعلّمك فيه كل حاجة.</p>" +
     "<div class='tabs' data-from='1'>" +
     "<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
@@ -519,6 +522,8 @@ export function mountRace(host: HTMLElement) {
     "<div data-fold-body='set'>" +
     "<button type='button' class='download' data-act='lesson'>إعادة شرح اللعب</button>" +
     "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم · لتجربة الموبايل</button>" +
+    "<button type='button' class='download' data-act='notes'>تقارير الأعطال</button>" +
+    "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
     "<div class='choices times'>" +
     "<button type='button' class='choice selected' data-time='cycle'><b>يوم كامل</b><small>صبح وليل في دقيقتين</small></button>" +
     "<button type='button' class='choice' data-time='day'><b>نهار</b><small>سما صافية</small></button>" +
@@ -811,6 +816,8 @@ export function mountRace(host: HTMLElement) {
   const keys = new Set<string>();
   let probeKeys: string[] | null = null;
   let steerOverride: number | null = null;
+  /** The finish line, which only a race has. */
+  let raceGate: THREE.Group | null = null;
   const touchState: TouchState = { throttle: 0, brake: 0, left: false, right: false, horn: false, nitro: false };
 
   const rand = mulberry32(11);
@@ -3020,7 +3027,10 @@ export function mountRace(host: HTMLElement) {
     const bar = solidBox(ROAD_HALF * 2.1, 0.16, 0.16, 0xf2c14e, 0.4, 0.35);
     bar.position.set(gate.x, 4.15, gate.z);
     bar.rotation.y = gate.yaw;
-    city.add(banner, poleL, poleR, bar);
+    raceGate = new THREE.Group();
+    raceGate.add(banner, poleL, poleR, bar);
+    raceGate.visible = playMode === "race";
+    city.add(raceGate);
 
     const kinds = ["bump", "cat"] as const;
     let hazardNo = 0;
@@ -6844,6 +6854,7 @@ export function mountRace(host: HTMLElement) {
 
   function begin() {
     ensureAudio();
+    if (raceGate) raceGate.visible = playMode === "race";
     endCoach(false);
     if (teaches()) startCoach();
     wantLesson = false;
@@ -7722,6 +7733,10 @@ export function mountRace(host: HTMLElement) {
 
   /** One step back, the way the phone's back button means it. False when there is nowhere left to go but out. */
   function goBack() {
+    if (!notesSheet.classList.contains("is-hidden")) {
+      closeNotes();
+      return true;
+    }
     if (openBay) {
       serviceSheet.querySelector<HTMLButtonElement>("[data-act='cancel']")?.click();
       return true;
@@ -7779,6 +7794,134 @@ export function mountRace(host: HTMLElement) {
       host.removeEventListener("click", armBack);
     },
   });
+
+  type Shell = { share?: (text: string) => void; openPrivacy?: () => void };
+  const shell = (window as unknown as { KefahApp?: Shell }).KefahApp;
+  menu.querySelector(".privacy")!.addEventListener("click", (event) => {
+    if (!shell?.openPrivacy) return;
+    event.preventDefault();
+    shell.openPrivacy();
+  });
+
+  // --- Trouble is written down on the phone, and sent only by the player's own hand.
+  const readLocal = (key: string) => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
+  const writeLocal = (key: string, value: string | null) => {
+    try {
+      if (value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch {
+      /* ignore quota */
+    }
+  };
+  let notes = readNotes(readLocal(NOTES_KEY));
+  const doingNow = () => `${phase} ${job} ${trackId}`;
+  const note = (what: unknown, where: unknown, doing = doingNow()) => {
+    notes = addNote(notes, { what, where, doing });
+    writeLocal(NOTES_KEY, JSON.stringify(notes));
+  };
+  const onError = (event: ErrorEvent) => note(event.message, event.error instanceof Error ? event.error.stack : `${event.filename}:${event.lineno}`);
+  const onRejection = (event: PromiseRejectionEvent) => note(event.reason instanceof Error ? event.reason.message : event.reason, event.reason instanceof Error ? event.reason.stack : "");
+  const onLost = () => note("graphics context lost", "");
+  window.addEventListener("error", onError);
+  window.addEventListener("unhandledrejection", onRejection);
+  canvas.addEventListener("webglcontextlost", onLost);
+  disposables.push({
+    dispose: () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+      canvas.removeEventListener("webglcontextlost", onLost);
+    },
+  });
+  // The mark is up only while a shift is on the screen. Finding it at the start means the game was cut off in the middle.
+  const cutOff = readLocal(RUN_KEY);
+  if (cutOff) {
+    note("closed in the middle of a shift", "", cutOff);
+    menu.querySelector(".crash-card")!.classList.remove("is-hidden");
+  }
+  let marked = !!cutOff;
+  const markRun = () => {
+    const on = phase === "race" && !document.hidden;
+    if (on === marked) return;
+    marked = on;
+    writeLocal(RUN_KEY, on ? doingNow() : null);
+  };
+  const unmark = () => {
+    marked = false;
+    writeLocal(RUN_KEY, null);
+  };
+  document.addEventListener("visibilitychange", markRun);
+  window.addEventListener("pagehide", unmark);
+  const markTimer = window.setInterval(markRun, 1000);
+  disposables.push({
+    dispose: () => {
+      window.clearInterval(markTimer);
+      document.removeEventListener("visibilitychange", markRun);
+      window.removeEventListener("pagehide", unmark);
+      unmark();
+    },
+  });
+
+  const notesSheet = document.createElement("div");
+  notesSheet.className = "notes-sheet is-hidden";
+  notesSheet.setAttribute("role", "dialog");
+  notesSheet.setAttribute("aria-label", "تقارير الأعطال");
+  notesSheet.innerHTML =
+    "<div class='notes-card'><b>تقارير الأعطال</b><p>ده كل اللي هيتبعت، ومفيهوش اسمك ولا مكانك. مش هيخرج من الموبايل غير لما تدوس «ابعت» وتختار تبعته لمين.</p><pre dir='ltr'></pre>" +
+    "<div><button type='button' data-n='send'>ابعت التقرير</button><button type='button' data-n='clear'>امسح التقارير</button><button type='button' data-n='close'>ارجع</button></div></div>";
+  host.append(notesSheet);
+  const notesNow = () => {
+    const gl = renderer.getContext();
+    const chip = gl.getExtension("WEBGL_debug_renderer_info");
+    return reportText(notes, {
+      version: `${GAME_VERSION}${shell ? " app" : " web"}`,
+      phone: navigator.userAgent,
+      gpu: String(gl.getParameter(chip ? chip.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
+      screen: `${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}`,
+      drawing: `${quality}, ${Math.round(fps)} fps`,
+    });
+  };
+  function openNotes() {
+    notesSheet.querySelector("pre")!.textContent = notesNow();
+    notesSheet.classList.remove("is-hidden");
+  }
+  const closeNotes = () => notesSheet.classList.add("is-hidden");
+  const hideCrash = () => menu.querySelector(".crash-card")!.classList.add("is-hidden");
+  menu.querySelectorAll("[data-act='notes']").forEach((button) => button.addEventListener("click", openNotes));
+  menu.querySelector("[data-act='notes-no']")!.addEventListener("click", hideCrash);
+  notesSheet.querySelector("[data-n='close']")!.addEventListener("click", closeNotes);
+  notesSheet.querySelector("[data-n='clear']")!.addEventListener("click", () => {
+    notes = [];
+    writeLocal(NOTES_KEY, null);
+    hideCrash();
+    openNotes();
+  });
+  notesSheet.querySelector<HTMLButtonElement>("[data-n='send']")!.addEventListener("click", async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const text = notesSheet.querySelector("pre")!.textContent ?? "";
+    try {
+      if (shell?.share) shell.share(text);
+      else if (navigator.share) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        button.textContent = "اتنسخ. الزقه في رسالة";
+      }
+      hideCrash();
+    } catch {
+      /* the player changed their mind */
+    }
+  });
+
+  const wide = mountLandscape(host, () => {
+    if (phase === "race" || phase === "grid") togglePause();
+  });
+  disposables.push(wide);
+  menu.querySelector("[data-act='start']")!.addEventListener("click", wide.play);
 
   function shiftBy(dir: number) {
     if (!player || player.kind !== "car" || gearbox !== "manual") return;
