@@ -22,6 +22,8 @@ import { DRIVER_LINES, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwe
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
+import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, orderStars, pickFront, type Spot } from "./delivery";
+import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
 import { guestPays, sendToGiza, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
@@ -4035,6 +4037,7 @@ export function mountRace(host: HTMLElement) {
   function clearActors() {
     crowdIn.group.removeFromParent();
     parkPassenger();
+    clearDelivery();
     if (player) cast?.leave(player.root);
     if (player) releaseRoot(player.root);
     for (const rival of rivals) releaseRoot(rival.root);
@@ -4296,8 +4299,154 @@ export function mountRace(host: HTMLElement) {
     return voice;
   }
 
+  /** How far the camera has swung out to watch the loading, 0 to 1. */
+  let serveView = 0;
+  /** The shops, restaurants and doors of the delivery jobs. The last one is where the goods go. */
+  const fronts = Array.from({ length: 11 }, () => new Front(scene));
+  const goal = fronts[10]!;
+  const porters = new Map<PersonKind, Porter>();
+  /** Someone is loading or unloading, so the vehicle waits. */
+  let handling: { porter: Porter; own: boolean } | null = null;
+  const loaded = Array.from({ length: PIECES }, () => {
+    const mesh = new THREE.Mesh(undefined, goodsLook());
+    mesh.castShadow = true;
+    mesh.visible = false;
+    return mesh;
+  });
+  /** Real people do the work when their files are there. */
+  const realDelivery = () => haulJob() && !!assets?.people.size;
+  const curbOff = () => ROAD_HALF - (ROAD_HALF > 5 ? 1.7 : 1.35);
+
+  /** The next stretch of the right curb with no pump, workshop, market or food cart on it. */
+  function freeCurb(from: number) {
+    const len = Math.max(1, COURSE.length);
+    let s = from;
+    for (let guard = 0; guard < 14; guard++) {
+      const here = ((s % len) + len) % len;
+      const busy = bays.some((bay) => nearestCourse(bay.x, bay.z, bay.s).side > 0 && Math.abs(loopGap(here, bay.s, len)) < 6.5);
+      if (!busy && !onServiceBay(here, len)) break;
+      s += 4;
+    }
+    return s;
+  }
+
+  function placeFront(front: Front, offer: LiveOffer, s: number, end: boolean) {
+    const point = sampleAt(s);
+    const off = ROAD_HALF + 1.75;
+    const kind = end ? dropFrontOf(offer) : pickFront(offer);
+    const woman = end ? !!offer.client && riderVoice(offer.client) === "woman" : kind === "kitchen" && offer.name.length % 2 === 0;
+    const title = end ? (kind === "door" ? `${offer.dest} · ${offer.client}` : `استلام ${offer.name}`) : (offer.shop ?? offer.name);
+    front.set(kind, offer.name, title, offer.color, woman, { x: point.x + point.rx * off, z: point.z + point.rz * off, yaw: Math.atan2(-point.rx, -point.rz) }, !end);
+  }
+
+  function porterOf(kind: PersonKind) {
+    const file = assets?.people.get(kind);
+    if (!file) return null;
+    const made = porters.get(kind) ?? new Porter(file, scene);
+    porters.set(kind, made);
+    return made;
+  }
+
+  /** A point beside or behind the vehicle, on the ground. */
+  function nearRide(x: number, z: number): Spot {
+    const at = player!.visual.localToWorld(new THREE.Vector3(x, 0, z));
+    return { x: at.x, z: at.z };
+  }
+
+  function showLoad(offer: LiveOffer, count: number) {
+    const bike = job === "bicycle";
+    loaded.forEach((mesh, i) => {
+      if (mesh.parent !== player!.visual) player!.visual.add(mesh);
+      mesh.geometry = goodShape(offer.name, offer.color);
+      const [x, y, z] = bike ? [0, 0.78, 0.62] : [0, BED_TOP, BED_MIDDLE + (i ? 0.34 : -0.3)];
+      mesh.position.set(x!, y!, z!);
+      mesh.visible = i < count;
+    });
+  }
+
+  function dropLoad() {
+    for (const mesh of loaded) {
+      mesh.visible = false;
+      mesh.removeFromParent();
+    }
+  }
+
+  function endHandling() {
+    if (!handling) return;
+    if (handling.own) {
+      if (player?.rider.live) player.rider.live.mesh.visible = true;
+      handling.porter.stop();
+    }
+    handling = null;
+  }
+
+  const said = (id: keyof typeof DELIVERY_LINES, woman: boolean, mood: "talk" | "mad" | "glad", who: string) => speak(DELIVERY_LINES[id][woman ? "woman" : "man"], woman ? "woman" : "man", mood, who);
+
+  /** Moves the goods between the front and the vehicle. False when nobody can be drawn, and then the old way is used. */
+  function handOver(offer: LiveOffer, front: Front, loading: boolean, done: () => void) {
+    if (!player || !realDelivery()) return false;
+    const me = player;
+    me.speed = 0;
+    me.visual.updateWorldMatrix(true, true);
+    const good = goodShape(offer.name, offer.color);
+    const bike = job === "bicycle";
+    const total = bike ? 1 : PIECES;
+    let moved = 0;
+    showLoad(offer, loading ? 0 : total);
+    // On foot people stay on the side of the front.
+    const side = Math.sign((front.group.position.x - me.x) * Math.cos(me.yaw) - (front.group.position.z - me.z) * Math.sin(me.yaw)) || 1;
+    const act = (what: "take" | "put" | "free") => {
+      if (what === "take") {
+        if (loading) front.pieces[moved]!.visible = false;
+        else loaded[total - 1 - moved]!.visible = false;
+        tone(330, 0.06, "triangle", 0.03);
+      } else if (what === "put") {
+        if (loading) loaded[moved]!.visible = true;
+        else front.pieces[moved]!.visible = true;
+        moved += 1;
+        tone(196, 0.08, "triangle", 0.05);
+      } else {
+        endHandling();
+        done();
+      }
+    };
+    if (bike) {
+      const porter = porterOf(front.woman ? "woman1" : "man1");
+      if (!porter) return false;
+      const home = front.staff();
+      if (loading) front.pieces[0]!.visible = false;
+      porter.start(home, front.color, good, handPlan(home, nearRide(side * 0.75, 0.55), loading), act);
+      handling = { porter, own: false };
+      return true;
+    }
+    const driver = driverNow();
+    const porter = porterOf(driver.person);
+    if (!porter) return false;
+    const seat = nearRide(side * 0.95, -0.2);
+    const bed = [nearRide(side * 1.15, 1.75), nearRide(side * 0.25, 2.15)];
+    const shelf = front.point(0, 0.95);
+    const counter = [{ x: shelf.x, z: shelf.z }];
+    porter.start(seat, driver.shirt, good, loading ? carryPlan(seat, counter, bed) : carryPlan(seat, bed, counter), act);
+    if (me.rider.live) me.rider.live.mesh.visible = false;
+    handling = { porter, own: true };
+    return true;
+  }
+
+  function movePorters(dt: number) {
+    if (!player) return;
+    const quick = handling && (touchState.throttle > 0 || pressed("KeyW") || pressed("ArrowUp")) ? HURRY : 1;
+    for (const porter of porters.values()) porter.update(dt * quick, player);
+  }
+
+  function clearDelivery() {
+    endHandling();
+    dropLoad();
+    for (const porter of porters.values()) porter.stop();
+    for (const front of fronts) front.group.visible = false;
+  }
+
   function updatePassenger(dt: number) {
-    if (!passenger || !player) return;
+    if (!passenger || !player || handling) return;
     if (passenger.phase === "board") {
       passenger.t += dt / 1.15;
       const u = Math.min(1, passenger.t);
@@ -4428,6 +4577,7 @@ export function mountRace(host: HTMLElement) {
     shopPad.visible = false;
     gasPad.visible = false;
     parkPassenger();
+    clearDelivery();
     for (const stand of stands) {
       stand.pad.visible = false;
       stand.group.visible = false;
@@ -4554,20 +4704,25 @@ export function mountRace(host: HTMLElement) {
     parkPassenger();
     taxiArrow.visible = false;
     const side = Math.min(ROAD_HALF - 0.8, 2.2);
+    const real = realDelivery();
+    dropLoad();
+    for (const front of fronts.slice(0, 10)) front.group.visible = false;
     lives.forEach((offer, index) => {
       const stand = stands[index];
       if (!stand) return;
       stand.body.material.color.setHex(offer.color);
       tintGroup(stand.pad, offer.color);
-      const sideSign = index % 2 === 0 ? 1 : -1;
-      parkFare(stand.pad, offer.pickS, sideSign * side);
-      parkFare(stand.group, offer.pickS, sideSign * side);
-      offer.side = sideSign * side;
+      // Shops are on the right, at the curb.
+      const place = offer.haul && real ? curbOff() : (index % 2 === 0 ? 1 : -1) * side;
+      parkFare(stand.pad, offer.pickS, place);
+      parkFare(stand.group, offer.pickS, place);
+      offer.side = place;
+      if (offer.haul && real) placeFront(fronts[index]!, offer, offer.pickS, false);
       const haul = !!offer.haul;
       stand.body.visible = !haul;
       stand.head.visible = !haul;
       stand.arm.visible = !haul;
-      stand.crate.visible = haul;
+      stand.crate.visible = haul && !real;
       if (haul) stand.crate.material.color.setHex(offer.color);
       paintSign(index, offer);
       stand.pad.visible = true;
@@ -4580,8 +4735,8 @@ export function mountRace(host: HTMLElement) {
       stand.group.visible = false;
       stand.label = "";
     }
-    fareWho.textContent = "اختار زبون";
-    fareWhere.textContent = `${arabic(lives.length)} زباين على الطريق`;
+    fareWho.textContent = job === "bicycle" ? "اختار طلب" : job === "cargo" ? "اختار نقلة" : "اختار زبون";
+    fareWhere.textContent = `${arabic(lives.length)} ${job === "bicycle" ? "مطاعم" : job === "cargo" ? "محلات" : "زباين"} على الطريق`;
     fareChip.classList.remove("is-hidden");
     farePop = 1.5;
   }
@@ -4597,7 +4752,8 @@ export function mountRace(host: HTMLElement) {
     fareAge = 0;
     taxiClock = offer.clock + patience;
     patience = 0;
-    const from = stands[lives.indexOf(offer)]?.group.position.clone() ?? player?.root.position.clone() ?? new THREE.Vector3();
+    const index = lives.indexOf(offer);
+    const from = stands[index]?.group.position.clone() ?? player?.root.position.clone() ?? new THREE.Vector3();
     for (const stand of stands) {
       stand.pad.visible = false;
       stand.group.visible = false;
@@ -4605,12 +4761,18 @@ export function mountRace(host: HTMLElement) {
     tintGroup(dropPad, offer.color);
     (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(offer.color);
     // The gate is on the left, so that is where they get off.
-    parkFare(dropPad, offer.pickS + offer.meters, offer.giza ? -Math.abs(offer.side) : -offer.side);
+    const haulNow = !!offer.haul && realDelivery();
+    const dropS = haulNow ? freeCurb(offer.pickS + offer.meters) : offer.pickS + offer.meters;
+    if (haulNow) {
+      placeFront(goal, offer, dropS, true);
+    }
+    parkFare(dropPad, dropS, haulNow ? curbOff() : offer.giza ? -Math.abs(offer.side) : -offer.side);
     dropPad.visible = true;
     taxiArrow.visible = true;
     fareWho.textContent = offer.vip ? `⭐ VIP · ${offer.name}` : `${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`;
     const party = offer.party ?? 1;
     company = offer.haul ? null : { extra: party - 1, color: offer.color };
+    if (offer.client) fareWho.textContent = `${offer.name} · لـ${offer.client}`;
     fareWhere.textContent = party > 1 && !offer.haul ? `${arabic(party)} أنفار · ${offer.ask}` : offer.ask;
     if (offer.rush) fareWhere.textContent = `🔥 ذروة ×${arabic(RUSH_FARE)} · ${fareWhere.textContent}`;
     fareChip.classList.remove("is-hidden");
@@ -4637,6 +4799,18 @@ export function mountRace(host: HTMLElement) {
       answer(late || loud ? "sorry" : "welcome", voice, 2);
     }
     if (offer.vip) shout("زبون VIP · الأجرة ×٢٫٥", 1.8);
+    if (haulNow && index >= 0) {
+      const front = fronts[index]!;
+      const ready = handOver(offer, front, true, () => {
+        if (passenger) passenger.phase = "sit";
+        if (offer.light) said("hot", front.woman, "talk", offer.shop ?? "");
+      });
+      if (ready) {
+        customer.visible = false;
+        if (offer.light) said("ready", front.woman, "glad", offer.shop ?? "");
+        else said(offerSeed % 2 ? "goods" : "easy", false, "glad", offer.shop ?? "");
+      }
+    }
   }
 
   function payAndLeave(forcedLate: boolean) {
@@ -4677,7 +4851,8 @@ export function mountRace(host: HTMLElement) {
     }
     alightNext = shiftLeft <= 0 ? "done" : extra ? "shop" : "offers";
     fareWho.textContent = offer.name;
-    fareWhere.textContent = forcedLate ? "نزل قبل ما يوصل · من غير أجرة" : `+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
+    const stars = offer.light && !forcedLate ? `${"⭐".repeat(orderStars(late, tripHits))} · ` : "";
+    fareWhere.textContent = forcedLate ? (offer.haul ? "الطلب اتلغى · من غير أجرة" : "نزل قبل ما يوصل · من غير أجرة") : `${stars}+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.6;
     if (offer.giza && !forcedLate) shout("وصلت الأهرامات! 🐫", 2);
@@ -4685,7 +4860,8 @@ export function mountRace(host: HTMLElement) {
     if (!forcedLate) countMoney(pay + tip, tip, { clean: tripHits === 0, far: offer.meters >= 200, vip: !!offer.vip });
     if (!passenger) dressPassenger(offer);
     if (customer.parent !== scene) scene.attach(customer);
-    customer.visible = true;
+    customer.visible = !(offer.haul && realDelivery());
+    dropLoad();
     passengerFrom.copy(customer.position);
     passenger = { phase: "exit", t: 0, voice, nag: 0, nagN: 0 };
     active = null;
@@ -4963,9 +5139,9 @@ export function mountRace(host: HTMLElement) {
     stopHeld = holdStop(stopHeld, !!ready, player.speed, dt);
     const atStop = !ready && !!line && stopHere() >= 0 && busyStop(line, stopHere());
     const atRider = !ready && !atStop && riderHint;
-    const hint = atStop ? "فرمل تماماً عند المحطة" : atRider ? (taxiStep === "drop" ? "اقف تماماً عشان ينزل" : "اقف تماماً عشان يركب") : "فرمل تماماً للخدمة";
+    const hint = handling?.own ? "دوس بنزين عشان تخلّص أسرع" : atStop ? "فرمل تماماً عند المحطة" : atRider ? (taxiStep === "drop" ? (haulJob() ? "اقف تماماً عشان التسليم" : "اقف تماماً عشان ينزل") : haulJob() ? "اقف تماماً عشان الاستلام" : "اقف تماماً عشان يركب") : "فرمل تماماً للخدمة";
     if (stopHint.textContent !== hint) stopHint.textContent = hint;
-    stopHint.classList.toggle("is-hidden", (!ready && !atStop && !atRider) || Math.abs(player.speed) * 3.6 < STOP_KMH);
+    stopHint.classList.toggle("is-hidden", !handling?.own && ((!ready && !atStop && !atRider) || Math.abs(player.speed) * 3.6 < STOP_KMH));
     if (ready && stopHeld >= STOP_HOLD) openService(ready);
   }
 
@@ -5034,7 +5210,14 @@ export function mountRace(host: HTMLElement) {
     }
     const base = player?.along ?? 10;
     const len = Math.max(1, COURSE.length);
+    let lastS = -Infinity;
     lives = dealt.map((offer, index) => {
+      if (offer.haul && realDelivery()) {
+        // Shops need room between them.
+        const pickS = freeCurb(Math.max(base + 18 + index * 14, lastS + 9));
+        lastS = pickS;
+        return { ...offer, pickS, side: 1, born: shiftElapsed, passed: false };
+      }
       let pickS = base + 18 + index * 14;
       let guard = 0;
       while (onServiceBay(((pickS % len) + len) % len, len) && guard < 6) {
@@ -6207,6 +6390,21 @@ export function mountRace(host: HTMLElement) {
         }
       });
     }
+    if (me && playMode === "taxi" && realDelivery()) {
+      const staff = (front: Front, key: string, hands: boolean) => {
+        if (!front.group.visible) return;
+        const { x, z } = front.staff();
+        const gap = far(x, z);
+        if (gap > 42) return;
+        wants.push({ key, kind: front.woman ? "woman1" : front.kind === "shop" ? "man2" : "man1", x, y: 0.08, z, yaw: facing(x, z), clip: hands && gap < 30 && gap > 5 ? "wave" : "idle", color: front.color, size: 1, rank: gap - 14 });
+      };
+      // The one who is walking to the bicycle is not also standing at the counter.
+      const out = job === "bicycle" && [...porters.values()].some((porter) => porter.busy);
+      lives.forEach((offer, i) => {
+        if (!(out && offer === active)) staff(fronts[i]!, `front${i}`, taxiStep === "choose");
+      });
+      if (!(out && (handling ? fareAge > 0 : taxiStep !== "drop"))) staff(goal, "goal", taxiStep === "drop");
+    }
     const seated = (): Clip => (castJolt > 0 ? "react" : "sit");
     if (me && company?.extra && passenger) {
       const rig = rigNow();
@@ -6295,8 +6493,12 @@ export function mountRace(host: HTMLElement) {
         if (guest && bubbleLeft <= 0) speak(`معاك ${goodOf(guest.good).one} يا معلم؟`, "man", "talk");
       }
     }
-    shiftLeft = Math.max(0, shiftLeft - dt);
-    updateRush(dt);
+    movePorters(dt);
+    // Loading takes no time out of the shift.
+    if (!handling) {
+      shiftLeft = Math.max(0, shiftLeft - dt);
+      updateRush(dt);
+    }
     // Time is up: whoever is on board still gets home, then the shift closes.
     if (shiftLeft <= 0) {
       if (taxiStep === "line") emptyBus();
@@ -6307,7 +6509,7 @@ export function mountRace(host: HTMLElement) {
       if (!lastCall && taxiStep === "drop") shout("الوردية خلصت · وصّل آخر زبون", 1.6);
       lastCall = true;
     }
-    food = Math.max(0, food - FOOD_USE * dt);
+    if (!handling) food = Math.max(0, food - FOOD_USE * dt);
     if (food >= FOOD_LOW) hungry = false;
     if (!hungry && food < FOOD_LOW) {
       hungry = true;
@@ -6464,7 +6666,20 @@ export function mountRace(host: HTMLElement) {
     const gap = Math.hypot(player.x - target.x, player.z - target.z);
     riderHint = taxiStep === "drop" && !!active && gap < RIDER_REACH + 3;
     if (taxiStep === "drop" && active && gap < RIDER_REACH && Math.abs(player.speed) < STILL && passenger?.phase !== "board") {
-      payAndLeave(false);
+      const offer = active;
+      const late = tripIsLate(fareAge, offer.clock);
+      const unloading = !!offer.haul && handOver(offer, goal, false, () => {
+        payAndLeave(false);
+        if (offer.light) said(late ? "cold" : "yummy", goal.woman, late ? "mad" : "glad", offer.client ?? "");
+      });
+      if (!unloading) payAndLeave(false);
+      else {
+        // The clock stops while the goods are carried in.
+        if (passenger) passenger.phase = "board";
+        dropPad.visible = false;
+        taxiArrow.visible = false;
+        if (!offer.light) said(late ? "slow" : "here", false, late ? "mad" : "glad", offer.dest);
+      }
     }
   }
 
@@ -6907,6 +7122,8 @@ export function mountRace(host: HTMLElement) {
       player.speed = Math.min(player.speed, gearCap(gear, stats.max));
     }
     player.speed = clamp(player.speed, -4.2, nitroTop(stats.max, boosting));
+    // Nobody drives off while the goods are being carried.
+    if (handling) player.speed = player.lat = 0;
     if (playMode === "taxi") {
       // However bad things get, the tuk can still reach the next station.
       const pace = Math.max(0.4, driveFactor(pedals() ? 100 : fuel, condition) * jobPace(job, taxiStep === "drop") * (hungry ? 0.78 : 1) * wearPace(workshop.tyres, pedals() ? 0 : workshop.oil));
@@ -7152,8 +7369,10 @@ export function mountRace(host: HTMLElement) {
             ? lineText
             : taxiStep === "gas"
             ? "بنزينة"
+            : handling
+              ? `${job === "bicycle" ? (active && fareAge > 0 ? "بيسلّم" : "بيستلم") : active && fareAge > 0 ? "بينزّل" : "بيحمّل"}`
             : taxiStep === "alight"
-              ? "نزل"
+              ? (haulJob() ? "اتسلّم" : "نزل")
               : taxiStep === "choose"
                 ? "اختار"
                 : left == null
@@ -7211,8 +7430,12 @@ export function mountRace(host: HTMLElement) {
       camera.position.set(me.x + fx * ahead, high, me.z + fz * ahead);
       look.set(me.x + fx * 14, high * 0.62, me.z + fz * 14);
     } else {
+      // While the goods are carried, the camera swings out so the shop is in the picture too.
+      serveView = THREE.MathUtils.damp(serveView, handling?.own ? 1 : 0, 3.2, dt);
+      if (handling?.own) camDesired.set(me.x - fx * (tall ? 7 : 5) - rx * 3.4, 3.5, me.z - fz * (tall ? 7 : 5) - rz * 3.4);
       camera.position.lerp(camDesired, 1 - Math.exp(-4.2 * dt));
-      look.set(me.x + fx * 6.5, tall ? 0.95 : 0.85, me.z + fz * 6.5);
+      const ahead = 6.5 * (1 - serveView);
+      look.set(me.x + fx * ahead + rx * 1.3 * serveView, tall ? 0.95 : 0.85, me.z + fz * ahead + rz * 1.3 * serveView);
     }
     const roll = -steer * 0.09 * speedFactor;
     camera.up.set(Math.sin(roll), Math.cos(roll), 0);
@@ -8112,6 +8335,8 @@ export function mountRace(host: HTMLElement) {
       for (const item of disposables) item.dispose();
       document.body.classList.remove("is-driving");
       for (const item of cityOwned) item.dispose();
+      for (const porter of porters.values()) porter.dispose();
+      disposeDelivery();
       renderer.dispose();
       host.replaceChildren();
     },
