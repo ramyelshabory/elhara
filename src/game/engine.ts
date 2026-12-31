@@ -14,7 +14,7 @@ import { CLIPS, clipName, voicePitch } from "./voice-clips";
 import { collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn, type Fleet } from "./fleet";
 import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type Store } from "./store";
 import { drawGarage, type GarageTab } from "./garage-panel";
-import { OIL_DUE, tukRating, PAINTS, STICKERS, bumpKeep, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
+import { OIL_DUE, tukRating, PAINTS, STICKERS, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
 import { loadAssets, type Assets, type PersonKind, type RideFile } from "./assets";
 import { Cast, newPerson, type Want } from "./cast";
 import type { CharacterAnimator, Clip } from "./character-animator";
@@ -232,15 +232,6 @@ const RACE_TRACKS: Track[] = [
 
 let ROAD_HALF = RACE_TRACKS[0]!.half;
 const STEP = 1 / 60;
-
-const STATS: Record<VehicleId, Stats> = {
-  tuktuk: VARIANTS.find((item) => item.family === "tuktuk")!.stats,
-  bicycle: VARIANTS.find((item) => item.family === "bicycle")!.stats,
-  scooter: VARIANTS.find((item) => item.family === "scooter")!.stats,
-  car: VARIANTS.find((item) => item.family === "car")!.stats,
-  moto: VARIANTS.find((item) => item.family === "moto")!.stats,
-  bus: VARIANTS.find((item) => item.family === "bus")!.stats,
-};
 
 type CourseSample = {
   x: number;
@@ -689,10 +680,8 @@ export function mountRace(host: HTMLElement) {
   let active: LiveOffer | null = null;
   let taxiMoney = 0;
   let taxiDrops = 0;
-  let fareIndex = 0;
   let fareAge = 0;
   let taxiStep: "choose" | "drop" | "shop" | "gas" | "alight" | "line" = "choose";
-  let fare: { name: string; dest: string; color: number; pickS: number; dropS: number; pickSide: number; meters: number } | null = null;
   let farePop = 0;
   let wallet = 0;
   let earned = 0;
@@ -2232,7 +2221,6 @@ export function mountRace(host: HTMLElement) {
     flee: number;
   };
   let hazards: Hazard[] = [];
-  let courseCenter = { x: 0, z: 0 };
   function spriteMat(map: THREE.Texture | null) {
     const material = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false });
     disposables.push(material);
@@ -2477,17 +2465,12 @@ export function mountRace(host: HTMLElement) {
     let maxX = -Infinity;
     let minZ = Infinity;
     let maxZ = -Infinity;
-    let sumX = 0;
-    let sumZ = 0;
     for (const point of COURSE.samples) {
       minX = Math.min(minX, point.x);
       maxX = Math.max(maxX, point.x);
       minZ = Math.min(minZ, point.z);
       maxZ = Math.max(maxZ, point.z);
-      sumX += point.x;
-      sumZ += point.z;
     }
-    courseCenter = { x: sumX / COURSE.samples.length, z: sumZ / COURSE.samples.length };
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + 170, maxZ - minZ + 170), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.set((minX + maxX) / 2, -0.04, (minZ + maxZ) / 2);
@@ -2615,7 +2598,7 @@ export function mountRace(host: HTMLElement) {
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
-    function edgeLine(offset: number, width: number, y: number, colorHex: number) {
+    function edgeLine(offset: number, width: number, y: number) {
       const lineSamples = COURSE.samples;
       const count = lineSamples.length;
       const positions = new Float32Array(count * 6);
@@ -2645,10 +2628,10 @@ export function mountRace(host: HTMLElement) {
       mesh.receiveShadow = true;
       city.add(mesh);
     }
-    edgeLine(ROAD_HALF - 0.32, 0.28, 0.09, 0xffffff);
-    edgeLine(-(ROAD_HALF - 0.32), 0.28, 0.09, 0xffffff);
+    edgeLine(ROAD_HALF - 0.32, 0.28, 0.09);
+    edgeLine(-(ROAD_HALF - 0.32), 0.28, 0.09);
 
-    function paintDashes(offset: number, stride: number, phase: number, width: number, length: number, colorHex: number) {
+    function paintDashes(offset: number, stride: number, phase: number, width: number, length: number) {
       const lineSamples = COURSE.samples;
       const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(width, 0.02, length), lineMat, Math.ceil(lineSamples.length / stride) + 1);
       let n = 0;
@@ -2665,13 +2648,13 @@ export function mountRace(host: HTMLElement) {
       mesh.instanceMatrix.needsUpdate = true;
       city.add(mesh);
     }
-    paintDashes(0, 2, 0, 0.22, 2.6, 0xffffff);
-    for (const offset of plan.dashes) paintDashes(offset, 2, 1, 0.16, 2.2, 0xffffff);
+    paintDashes(0, 2, 0, 0.22, 2.6);
+    for (const offset of plan.dashes) paintDashes(offset, 2, 1, 0.16, 2.2);
     if (theme === "ninety" || theme === "mehwar") {
-      for (const offset of [-ROAD_HALF * 0.5, ROAD_HALF * 0.5]) paintDashes(offset, 2, 0, 0.18, 2.4, 0xffffff);
+      for (const offset of [-ROAD_HALF * 0.5, ROAD_HALF * 0.5]) paintDashes(offset, 2, 0, 0.18, 2.4);
     } else if (ROAD_HALF > 5.4) {
-      paintDashes(-2.4, 2, 1, 0.14, 1.8, 0xffffff);
-      paintDashes(2.4, 2, 1, 0.14, 1.8, 0xffffff);
+      paintDashes(-2.4, 2, 1, 0.14, 1.8);
+      paintDashes(2.4, 2, 1, 0.14, 1.8);
     }
 
     const zebraAt = sampleAt(1.5);
@@ -5969,8 +5952,6 @@ export function mountRace(host: HTMLElement) {
     sayCd = 0;
     taxiMoney = 0;
     taxiDrops = 0;
-    fareIndex = 0;
-    fare = null;
     taxiClock = 40;
     shiftLeft = SHIFT_SECONDS;
     lastCall = false;

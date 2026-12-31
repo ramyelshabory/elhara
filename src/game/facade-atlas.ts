@@ -350,7 +350,7 @@ function paintCells(g: Ctx, glow: Ctx) {
     }
   }
   {
-    const [x, y, w, h] = at("stripe");
+    const [x, y, , h] = at("stripe");
     for (let band = 0; band < 8; band++) {
       g.fillStyle = band % 2 ? "#ffffff" : "#8f8f8f";
       g.fillRect(x + band * 32, y, 32, h);
