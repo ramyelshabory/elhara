@@ -11,13 +11,14 @@ import { drawLife, lifeCard } from "./life-panel";
 import { hornFile, hornFor, hornReach, type HornId } from "./horns";
 import { BEAT_PAY, TALK_TIME, pickPrey, rivalPace, rivalWins } from "./rival";
 import { personPitch, stretchVoice } from "./voice-shift";
+import { pickBanter, talkHold, type TalkTime } from "./banter";
 import { upgradeParts } from "./upgrade-look";
 import { DRIVER_LINES, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDialogue, swerveMood, type TalkKind } from "./dialogue";
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
 import { closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
-import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
+import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
@@ -595,6 +596,7 @@ export function mountRace(host: HTMLElement) {
   stopHint.className = "stop-hint is-hidden";
   stopHint.textContent = "فرمل تماماً للخدمة";
   const bubble = document.createElement("div");
+  bubble.dir = "auto";
   bubble.className = "ride-bubble is-hidden";
   const face = document.createElement("div");
   face.className = "ride-face is-hidden";
@@ -3408,6 +3410,8 @@ export function mountRace(host: HTMLElement) {
   function voiceOf(voice: RiderVoice, who: string) {
     const own = activeDriver(profile).voice;
     if (who === "driver") return own;
+    // Guests were recorded by other people, so they already sound like nobody else.
+    if (riderFrom(who) !== "egypt") return { pitch: who.length % 2 ? 1 : 1.05, pace: 1 };
     return { pitch: personPitch(who, voice === driverVoice() ? own.pitch : null), pace: 1 };
   }
 
@@ -3422,9 +3426,13 @@ export function mountRace(host: HTMLElement) {
       }
       if (typeof speechSynthesis === "undefined") return;
       const woman = voice === "woman";
-      const picked = chooseVoice(speechSynthesis.getVoices(), woman);
+      const english = /^[^\u0600-\u06ff]+$/.test(text);
+      const voices = speechSynthesis.getVoices();
+      const picked = english ? voices.find((item) => item.lang.startsWith("en")) : chooseVoice(voices, woman);
       if (!picked) return;
-      const uttered = new SpeechSynthesisUtterance(masri(text));
+      // Only Egyptian gets the Egyptian spelling.
+      const plain = english || riderFrom(who) !== "egypt";
+      const uttered = new SpeechSynthesisUtterance(plain ? text : masri(text));
       uttered.voice = picked;
       uttered.lang = picked.lang;
       uttered.pitch = clamp((woman ? 1.16 : 0.9) * voiceOf(voice, who).pitch + (mood === "mad" ? 0.06 : 0), 0.3, 1.9);
@@ -3439,6 +3447,8 @@ export function mountRace(host: HTMLElement) {
   const clipSounds = new Map<string, Promise<AudioBuffer | null>>();
   let clipNow: AudioBufferSourceNode | null = null;
   let clipTurn = 0;
+  /** When the line being said is over. */
+  let clipEnds = 0;
 
   function loadClip(ctx: AudioContext, name: string) {
     let sound = clipSounds.get(name);
@@ -3480,6 +3490,7 @@ export function mountRace(host: HTMLElement) {
     gain.connect(ctx.destination);
     source.start();
     clipNow = source;
+    clipEnds = ctx.currentTime + shaped.duration / person.pitch;
   }
 
   function shout(text?: string, hold = 1.35) {
@@ -3556,6 +3567,12 @@ export function mountRace(host: HTMLElement) {
     mood += (after - mood) * (jolt ? joltShare(workshop.parts) : 1);
     if (event === "slow" || event === "wait" || event === "bump" || commentCd > 0) return;
     if (event === "smooth" && mood < 62) return;
+    const visitor = guest();
+    if (visitor) {
+      const happy = event === "smooth" || (event === "nitro" && type === "hurry");
+      banter(visitor.name, happy ? "thrill" : "scare", voice, happy ? "glad" : "mad");
+      return;
+    }
     const words = rideLine(voice, event, type === "hurry", Math.floor(Math.random() * 60));
     if (!words) return;
     const glad = event === "smooth" || (event === "nitro" && type === "hurry");
@@ -3577,8 +3594,34 @@ export function mountRace(host: HTMLElement) {
     speak(said, voice, mood, taxiStep === "line" ? `${voice}${offerSeed + taxiDrops}` : (active?.name ?? voice));
   }
 
+  /** What was already said on this trip, and whose turn it is among the jokes. */
+  const heard = new Set<string>();
+  let banterTurn = Math.floor(Math.random() * 60);
+  let banterCd = 0;
+
+  /** One joke or question with its answer. False when this rider has nothing new to say about it. */
+  function banter(name: string, when: TalkTime, voice: RiderVoice, mood: "talk" | "mad" | "glad" = "talk") {
+    if (voice === "crate") return false;
+    const talk = pickBanter(name, when, banterTurn, heard, driverVoice(), voice);
+    if (!talk) return false;
+    banterTurn += 1;
+    heard.add(talk.key);
+    banterCd = 13;
+    const hold = talkHold(talk.rider);
+    speakPassenger(talk.rider, voice, hold, mood);
+    reply = { text: riderFrom(name) === "foreign" ? talk.driver : `${profile.customName}: ${talk.driver}`, said: talk.driver, left: hold };
+    return true;
+  }
+  /** The guest on board, who does not speak Egyptian. */
+  const guest = () => (taxiStep !== "line" && active && !active.haul && riderFrom(active.name) !== "egypt" ? active : null);
+
   /** The rider speaks first, and the driver answers when that line is over. */
   function chat(kind: TalkKind, voice: RiderVoice) {
+    const visitor = guest();
+    if (visitor) {
+      banter(visitor.name, kind === "thrill" ? "thrill" : kind === "fear" ? "scare" : "ride", voice, kind === "thrill" ? "glad" : "mad");
+      return;
+    }
     const talk = pickDialogue(kind, profile.customName, Math.floor(Math.random() * 60), driverVoice(), voice);
     if (talk.rider) speakPassenger(talk.rider.text, voice, COMMENT_HOLD, kind === "thrill" ? "glad" : "mad", talk.rider.said);
     reply = { ...talk.driver, left: talk.rider ? COMMENT_HOLD + 0.1 : 0.1 };
@@ -3593,13 +3636,14 @@ export function mountRace(host: HTMLElement) {
   function runReply(dt: number) {
     if (!reply) return;
     reply.left -= dt;
-    if (reply.left > 0) return;
+    // Nobody is cut off in the middle of a sentence.
+    if (reply.left > 0 || (audioCtx?.state === "running" && audioCtx.currentTime < clipEnds)) return;
     const { text, said } = reply;
     reply = null;
     bubble.textContent = text;
     bubble.classList.add("is-driver");
     bubble.classList.remove("is-hidden");
-    bubbleLeft = COMMENT_HOLD;
+    bubbleLeft = talkHold(said);
     commentCd = Math.max(commentCd, COMMENT_HOLD + 1);
     speak(said, driverVoice(), "talk", "driver");
   }
@@ -4010,7 +4054,7 @@ export function mountRace(host: HTMLElement) {
     ctx.textAlign = "center";
     ctx.direction = "rtl";
     ctx.font = "700 78px Cairo, Noto Naskh Arabic, sans-serif";
-    ctx.fillText(offer.vip ? `VIP ${offer.name}` : offer.name, 230, 108, 330);
+    ctx.fillText(`${offer.vip ? "VIP " : ""}${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`, 230, 108, 330);
     ctx.fillStyle = "#f7f1e6";
     ctx.font = "700 52px Cairo, Noto Naskh Arabic, sans-serif";
     ctx.fillText(`${arabic(offer.meters)} م   ${arabic(fare)} ج`, 230, 190);
@@ -4106,7 +4150,7 @@ export function mountRace(host: HTMLElement) {
 
   function kindFor(name: string, woman: boolean): PersonKind {
     if (woman) return "woman1";
-    return /الحاج|عبده|كريم/.test(name) ? "man2" : "man1";
+    return /الحاج|عبده|كريم|بو فهد/.test(name) ? "man2" : "man1";
   }
 
   function rigNow() {
@@ -4511,7 +4555,7 @@ export function mountRace(host: HTMLElement) {
     parkFare(dropPad, offer.pickS + offer.meters, -offer.side);
     dropPad.visible = true;
     taxiArrow.visible = true;
-    fareWho.textContent = offer.vip ? `⭐ VIP · ${offer.name}` : offer.name;
+    fareWho.textContent = offer.vip ? `⭐ VIP · ${offer.name}` : `${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`;
     const party = offer.party ?? 1;
     company = offer.haul ? null : { extra: party - 1, color: offer.color };
     fareWhere.textContent = party > 1 && !offer.haul ? `${arabic(party)} أنفار · ${offer.ask}` : offer.ask;
@@ -4530,8 +4574,14 @@ export function mountRace(host: HTMLElement) {
     sense = newSense();
     const loud = Math.random() < 0.6 && job === "tuk" && workshop.parts.speaker > 0 && voice !== "crate" && riderType(offer.name, offer.perk) === "calm";
     if (loud) mood -= 14;
-    speakPassenger(loud ? linesFor(`loud-${voice}`)[0]! : boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late || loud ? "mad" : "glad");
-    answer(late || loud ? "sorry" : "welcome", voice, 2);
+    heard.clear();
+    banterCd = 4;
+    if (guest()) {
+      banter(offer.name, late ? "late" : "board", voice, late ? "mad" : "glad");
+    } else {
+      speakPassenger(loud ? linesFor(`loud-${voice}`)[0]! : boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late || loud ? "mad" : "glad");
+      answer(late || loud ? "sorry" : "welcome", voice, 2);
+    }
     if (offer.vip) shout("زبون VIP · الأجرة ×٢٫٥", 1.8);
   }
 
@@ -4576,7 +4626,7 @@ export function mountRace(host: HTMLElement) {
     fareWhere.textContent = forcedLate ? "نزل قبل ما يوصل · من غير أجرة" : `+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.6;
-    speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
+    if (!guest() || !banter(offer.name, late ? "dropLate" : "drop", voice, late ? "mad" : "glad")) speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
     if (!forcedLate) countMoney(pay + tip, tip, { clean: tripHits === 0, far: offer.meters >= 200, vip: !!offer.vip });
     if (!passenger) dressPassenger(offer);
     if (customer.parent !== scene) scene.attach(customer);
@@ -4769,7 +4819,7 @@ export function mountRace(host: HTMLElement) {
     const title = bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
     usedBay = bay.id;
     if (!deals.length) {
-      shout(bay.kind === "gas" ? "التانك مليان" : bay.kind === "fix" ? "المكنة سليمة يا معلم" : "شبعان والحمد لله", 0.9);
+      shout(bay.kind === "gas" ? "التانك مليان" : bay.kind === "fix" ? "المكنة سليمة يا معلم" : "شبعان وزي الفل", 0.9);
       leaveService();
       return;
     }
@@ -6227,14 +6277,24 @@ export function mountRace(host: HTMLElement) {
             feelRide("wait");
             if (commentCd <= 0) {
               const { voice, nagN } = passenger;
-              speakPassenger(hurryLine(voice, nagN), voice, COMMENT_HOLD, "rush");
-              if (voice !== "crate") chat("question", voice);
+              if (guest()) banter(active.name, "ride", voice, "mad");
+              else {
+                speakPassenger(hurryLine(voice, nagN), voice, COMMENT_HOLD, "rush");
+                if (voice !== "crate") chat("question", voice);
+              }
             }
           }
         }
         if (taxiClock <= 0) {
           payAndLeave(true);
           return;
+        }
+      }
+      if (active && passenger?.phase === "sit") {
+        banterCd -= dt;
+        if (banterCd <= 0 && bubbleLeft <= 0 && !reply && commentCd <= 0) {
+          banterCd = 6;
+          banter(active.name, "ride", passenger.voice);
         }
       }
       updatePassenger(dt);

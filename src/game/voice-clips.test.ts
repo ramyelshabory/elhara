@@ -6,6 +6,8 @@ import { DRIVERS } from "./profile.ts";
 import { HORNS, hornFile, hornFor } from "./horns.ts";
 import { RIDES } from "./profile.ts";
 import { VOICE_GAP, personPitch, stretchVoice } from "./voice-shift.ts";
+import { BANTER, BANTER_SPOKEN, pickBanter } from "./banter.ts";
+import { readFileSync, readdirSync } from "node:fs";
 import { CLIPS, clipName } from "./voice-clips.ts";
 
 test("every built-in rider line has its recording", () => {
@@ -43,4 +45,24 @@ test("every horn is a real recording", () => {
   const files = [...RIDES.map((ride) => hornFor(ride, "")), ...HORNS.filter((item) => item.id).map((item) => hornFor("tuk", item.id))];
   assert.equal(new Set(files).size, RIDES.length + HORNS.length - 1);
   for (const id of files) assert.ok(existsSync(new URL(`../../public/voices/${hornFile(id)}.mp3`, import.meta.url)), id);
+});
+
+test("ten talks with visitors, ten with Gulf guests, each with a recorded answer", () => {
+  assert.deepEqual([BANTER.foreign.length, BANTER.gulf.length], [10, 10]);
+  assert.ok(BANTER.foreign.every((pair) => !/[\u0600-\u06ff]/.test(pair.rider + pair.driver)));
+  for (const { voice, text } of BANTER_SPOKEN) assert.ok(CLIPS.has(clipName(voice, text)), `${voice}: ${text}`);
+  const heard = new Set<string>();
+  for (let i = 0; i < 3; i++) heard.add(pickBanter("جون", "ride", 7, heard, "man", "man")!.key);
+  assert.equal(heard.size, 3);
+  assert.equal(pickBanter("جون", "ride", 7, heard, "man", "man"), null);
+  assert.match(pickBanter("نوف", "thrill", 0, new Set(), "man", "woman")!.driver, /يا هانم/);
+});
+
+test("no line in the game uses the holy name", () => {
+  const here = new URL("./", import.meta.url);
+  for (const file of readdirSync(here)) {
+    if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
+    const text = readFileSync(new URL(file, here), "utf8").replace(/[\u064b-\u0652\u0640]/g, "");
+    assert.doesNotMatch(text, /[او]?لله/, file);
+  }
 });

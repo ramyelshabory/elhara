@@ -1,4 +1,4 @@
-import { riderVoice } from "./rider-lines.ts";
+import { riderFrom, riderVoice } from "./rider-lines.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealOffers, dealScooter, perkMark, settleFare, shiftClock, trafficForStage } from "./fare-rules.ts";
@@ -75,5 +75,12 @@ test("on the scooter women ride with a woman and men with a man", () => {
       assert.equal(riderVoice(offer.name) === "woman", woman, offer.name);
       assert.equal(offer.party, 1);
     }
+  }
+});
+
+test("every deal has one visitor from abroad and one from the Gulf", () => {
+  for (let seed = 1; seed < 60; seed++) for (const deal of [dealOffers(seed), dealScooter(seed, true), dealScooter(seed, false)]) {
+    assert.deepEqual(["foreign", "gulf"].map((from) => deal.filter((offer) => riderFrom(offer.name) === from).length), [1, 1]);
+    assert.equal(new Set(deal.map((offer) => offer.name)).size, 10);
   }
 });
