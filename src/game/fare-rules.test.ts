@@ -1,7 +1,7 @@
 import { riderFrom, riderVoice } from "./rider-lines.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealOffers, dealScooter, perkMark, settleFare, shiftClock, trafficForStage } from "./fare-rules.ts";
+import { SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealOffers, dealScooter, perkMark, settleFare, shiftClock, trafficForStage, dealDelivery } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -82,5 +82,15 @@ test("every deal has one visitor from abroad and one from the Gulf", () => {
   for (let seed = 1; seed < 60; seed++) for (const deal of [dealOffers(seed), dealScooter(seed, true), dealScooter(seed, false)]) {
     assert.deepEqual(["foreign", "gulf"].map((from) => deal.filter((offer) => riderFrom(offer.name) === from).length), [1, 1]);
     assert.equal(new Set(deal.map((offer) => offer.name)).size, 10);
+  }
+});
+
+test("long trips reach 359 metres, and every metre of them pays more", () => {
+  for (const deal of [dealOffers(5), dealCargo(5), dealDelivery(5), dealScooter(5, true)]) {
+    assert.equal(deal.length, 10);
+    assert.deepEqual([...new Set(deal.map((offer) => offer.meters))].sort((a, b) => a - b), [60, 120, 220, 290, 359]);
+  }
+  for (const fare of [baseFare, cargoFare]) {
+    assert.ok(fare(359) / 359 > fare(290) / 290 && fare(290) / 290 > fare(220) / 220);
   }
 });

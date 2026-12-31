@@ -41,7 +41,7 @@ import { SEATS, STEP_TIME, STOP_HALF, busyStop, layStops, leavingAt, newLine, ne
 import { BUS_SIZE, DOOR, buildBusModel, makePeople, seatSpot } from "./bus-model";
 import { BAY_HALF, ERRAND_PAYS, FOOD_BAY_BACK, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
 import { COMMENT_GAP, COMMENT_HOLD, MOOD_START, moodFace, newSense, riderType, senseRide, shiftMood, tipFor, type RideEvent } from "./rider-mood";
-import { FIXED_HOUR, START_HOUR, advanceHour, skyAt, type Sky, type TimeChoice } from "./day-night";
+import { FIXED_HOUR, RUSH_FARE, START_HOUR, advanceHour, isRush, skyAt, type Sky, type TimeChoice } from "./day-night";
 import { STEAM_FROM, isFood, kosharySign, type FoodKind, buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeSteam, type SteamSource } from "./street-life";
 import { shiftStars, starText } from "./stars";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
@@ -670,6 +670,9 @@ export function mountRace(host: HTMLElement) {
   let trackId = "hara";
   let timeOfDay: TimeChoice = "cycle";
   let hour = START_HOUR;
+  /** The city's own clock. It runs even when the player has stopped the sky at noon or at night. */
+  let cityHour = START_HOUR;
+  let rushNow = false;
   let quality: "low" | "medium" | "high" =
     window.matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4
       ? "low"
@@ -4062,16 +4065,27 @@ export function mountRace(host: HTMLElement) {
     poacher = null;
   }
 
+  /** Fares double in the rush hour. Signs change at once, and a rider keeps the price he got in at. */
+  function updateRush(dt: number) {
+    cityHour = advanceHour(cityHour, dt);
+    const now = isRush(cityHour);
+    if (now === rushNow) return;
+    rushNow = now;
+    lives.forEach((offer, index) => paintSign(index, offer));
+    shout(now ? "ساعة الذروة! الأجرة ×٢" : "الذروة خلصت، الأجرة رجعت عادي", now ? 2 : 1.2);
+    if (now) tone(1318, 0.25, "triangle", 0.05);
+  }
+
   function paintSign(index: number, offer: LiveOffer) {
     const stand = stands[index];
     if (!stand) return;
     const ctx = stand.board.getContext("2d");
     if (!ctx) return;
     const party = offer.party ?? 1;
-    const fare = Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : 1));
+    const fare = Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : 1) * (rushNow ? RUSH_FARE : 1));
     stand.label = `${offer.name} ${offer.meters}م ${fare}ج ${perkMark(offer.perk)}`;
     ctx.clearRect(0, 0, 512, 256);
-    ctx.fillStyle = offer.vip ? "rgba(74,48,6,0.95)" : "rgba(18,16,14,0.92)";
+    ctx.fillStyle = rushNow ? "rgba(122,24,14,0.95)" : offer.vip ? "rgba(74,48,6,0.95)" : "rgba(18,16,14,0.92)";
     ctx.fillRect(8, 8, 496, 240);
     ctx.strokeStyle = "#f2c14e";
     ctx.lineWidth = 10;
@@ -4083,7 +4097,7 @@ export function mountRace(host: HTMLElement) {
     ctx.fillText(`${offer.vip ? "VIP " : ""}${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`, 230, 108, 330);
     ctx.fillStyle = "#f7f1e6";
     ctx.font = "700 52px Cairo, Noto Naskh Arabic, sans-serif";
-    ctx.fillText(`${arabic(offer.meters)} م   ${arabic(fare)} ج`, 230, 190);
+    ctx.fillText(`${arabic(offer.meters)} م   ${arabic(fare)} ج${rushNow ? " 🔥" : ""}`, 230, 190, 400);
     ctx.fillStyle = "#" + offer.color.toString(16).padStart(6, "0");
     ctx.beginPath();
     ctx.arc(430, 78, 46, 0, Math.PI * 2);
@@ -4582,6 +4596,7 @@ export function mountRace(host: HTMLElement) {
 
   function board(offer: LiveOffer) {
     active = offer;
+    active.rush = rushNow;
     taxiStep = "drop";
     tripHits = 0;
     tripDrifts = 0;
@@ -4604,6 +4619,7 @@ export function mountRace(host: HTMLElement) {
     const party = offer.party ?? 1;
     company = offer.haul ? null : { extra: party - 1, color: offer.color };
     fareWhere.textContent = party > 1 && !offer.haul ? `${arabic(party)} أنفار · ${offer.ask}` : offer.ask;
+    if (offer.rush) fareWhere.textContent = `🔥 ذروة ×${arabic(RUSH_FARE)} · ${fareWhere.textContent}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.2;
     const voice = dressPassenger(offer);
@@ -4641,7 +4657,7 @@ export function mountRace(host: HTMLElement) {
     bestCombo = Math.max(bestCombo, combo);
     // A rider who gave up before the destination pays nothing.
     const base = forcedLate ? 0 : settleFare(offer, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
-    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : 1));
+    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : 1) * (offer.rush ? RUSH_FARE : 1));
     const before = earned;
     const person = voice !== "crate";
     const cash = person ? tipFor(pay, mood, fresh > 0) : 0;
@@ -5947,7 +5963,7 @@ export function mountRace(host: HTMLElement) {
   let busHits = 0;
   function takeFare(fare: number) {
     const before = earned;
-    const pay = Math.round(fareWith(fare, workshop, night) * fareScale());
+    const pay = Math.round(fareWith(fare, workshop, night) * fareScale() * (rushNow ? RUSH_FARE : 1));
     const tip = Math.round(tipWith(tipFor(pay, mood, fresh > 0), workshop, "normal") * driverNow().tipBonus * (1 + gains().tip));
     let total = pay + tip;
     earned += total;
@@ -6287,6 +6303,7 @@ export function mountRace(host: HTMLElement) {
       }
     }
     shiftLeft = Math.max(0, shiftLeft - dt);
+    updateRush(dt);
     // Time is up: whoever is on board still gets home, then the shift closes.
     if (shiftLeft <= 0) {
       if (taxiStep === "line") emptyBus();
@@ -6474,6 +6491,8 @@ export function mountRace(host: HTMLElement) {
     const aiBoostNote = aiLevel;
     const playerLane = lanes[playerSlot]!;
     hour = START_HOUR;
+    cityHour = START_HOUR;
+    rushNow = false;
     applyAtmosphere();
     player = spawnActor(kit, rider, start.x + start.rx * playerLane, start.z + start.rz * playerLane, 0, true);
     if (playMode === "taxi") dressRide(player);
@@ -7156,9 +7175,10 @@ export function mountRace(host: HTMLElement) {
       if (bagEl.textContent !== bag) bagEl.textContent = bag;
       shiftEl.textContent = `${arabic(taxiDrops)} ${job === "bus" ? "وصلوا" : "زبون"}${hungry ? " · جعان" : ""}`;
       comboEl.textContent = job === "bus" ? `كسبت ${arabic(taxiMoney)} ج` : `x${combo}`;
-      const clock = Number.isFinite(shiftLeft) ? shiftClock(shiftLeft) : shiftClock(shiftElapsed);
+      const clock = `${rushNow ? `\u2066🔥×${arabic(RUSH_FARE)}\u2069 ` : ""}\u2066${shiftClock(Number.isFinite(shiftLeft) ? shiftLeft : shiftElapsed)}\u2069`;
       if (clockEl.textContent !== clock) clockEl.textContent = clock;
       clockEl.classList.toggle("is-low", shiftLeft < 60);
+      clockEl.classList.toggle("is-rush", rushNow);
       dashboard.updateTarget(taxiMoney, shiftTarget, bonusPaid);
     } else {
     placeEl.textContent = String(ahead + 1);

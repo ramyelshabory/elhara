@@ -3,6 +3,11 @@ export const DAY_SECONDS = 120;
 /** Every race and shift in «يوم كامل» starts at ten in the morning. */
 export const START_HOUR = 10;
 
+/** The city's busy hours: to work in the morning, and home in the afternoon. */
+export const RUSH_HOURS = [[7, 10], [14, 18]] as const;
+export const RUSH_FARE = 2;
+export const isRush = (hour: number) => RUSH_HOURS.some(([from, to]) => wrapHour(hour) >= from && wrapHour(hour) < to);
+
 export type TimeChoice = "cycle" | "day" | "sunset" | "night";
 export type EnvName = "day" | "sunset" | "night";
 

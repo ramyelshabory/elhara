@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DAY_SECONDS, FIXED_HOUR, advanceHour, mixHex, nightAmount, skyAt } from "./day-night.ts";
+import { DAY_SECONDS, FIXED_HOUR, advanceHour, mixHex, nightAmount, skyAt, START_HOUR, isRush } from "./day-night.ts";
 
 test("two minutes make one full day", () => {
   assert.equal(DAY_SECONDS, 120);
@@ -37,4 +37,9 @@ test("the sun and moon trade places only while both are dark", () => {
 test("colors mix channel by channel", () => {
   assert.equal(mixHex(0x000000, 0xffffff, 1), 0xffffff);
   assert.equal(mixHex(0x102030, 0x102030, 0.4), 0x102030);
+});
+
+test("the rush is in the morning and the afternoon, and a shift starts outside it", () => {
+  assert.deepEqual([6.9, 7, 9.9, 10, 13.9, 14, 17.9, 18, 23, 31.5].map(isRush), [false, true, true, false, false, true, true, false, false, true]);
+  assert.equal(isRush(START_HOUR), false);
 });
