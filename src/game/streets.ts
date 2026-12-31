@@ -1,5 +1,6 @@
 import type { Lot, Theme } from "./facade-kit.ts";
 import type { StreetBox } from "./street-kit.ts";
+import { GATE_SHARE } from "./giza.ts";
 
 export type Knot = { x: number; z: number };
 export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[] };
@@ -59,6 +60,18 @@ CAIRO_TRACKS.push({
   stops: ["بحري", "محطة الرمل", "الشاطبي", "الإبراهيمية", "ستانلي", "سيدي جابر", "سان ستيفانو", "المنتزه"],
   traffic: ["car-taxi", "car-city", "scoot-classic", "bike-hara"],
   knots: loop([0, 0], [65, -18], [155, -26], [250, -10], [335, 28], [380, 95], [345, 158], [245, 175], [120, 155], [20, 102], [-18, 45]),
+});
+
+CAIRO_TRACKS.push({
+  id: "haram",
+  theme: "haram",
+  name: "شارع الهرم",
+  detail: "آخره الأهرامات",
+  half: 9.2,
+  stops: ["الجيزة", "المساحة", "نصر الدين", "الطالبية", "المريوطية", "المتحف", "أبو الهول", "الأهرامات"],
+  traffic: ["car-taxi", "car-city", "tuk-balad", "moto-work"],
+  // Two long straights. The Pyramids stand past the top end, so they grow all the way there.
+  knots: loop([0, 60], [0, 0], [3, -75], [3, -150], [0, -225], [-3, -300], [0, -375], [14, -412], [52, -430], [90, -412], [104, -375], [107, -300], [104, -225], [101, -150], [101, -75], [104, 0], [104, 60], [90, 97], [52, 114], [14, 97]),
 });
 
 export type Spot = { x: number; z: number; tx: number; tz: number; rx: number; rz: number; yaw: number };
@@ -392,6 +405,62 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     gantry(length * 0.7, [["محطة الرمل"], ["سان ستيفانو"], ["بحري", "القلعة"]]);
     nameplate(22, ["طريق الجيش", "كورنيش إسكندرية"]);
     nameplate(bridge - 40, ["كوبري ستانلي"]);
+  } else if (theme === "haram") {
+    plan.lampTall = true;
+    plan.crowd.cap = 170;
+    plan.cartGap = 70;
+    const gate = length * GATE_SHARE;
+    const byGate = (s: number) => Math.abs(s - gate) < 48;
+    plan.bands.push({ from: half + 2.5, to: half + 3, y: 0.14, color: 0xd9c090 }, { from: -half - 2.5, to: -half - 3, y: 0.14, color: 0xd9c090 });
+    // Nothing is built in front of the desert.
+    // The road bends here, so the open space starts well inside the bend.
+    plan.avoid.push(lotAt(point(gate, -half - 100), 220, 92));
+    plan.setback = [1.6, 1.6];
+    every(20, 8, (s, i) => {
+      if (!taken(s)) tree(s, half + 1.7, "palm", 0.95 + wobble(i) * 0.2);
+      if (!byGate(s)) tree(s + 9, -half - 1.7, "palm", 0.95 + wobble(i + 30) * 0.2);
+    });
+    // Souvenir tables: rows of little pyramids, brass lamps and papyrus on a stand.
+    every(31, 15, (s, i) => {
+      for (const side of [1, -1]) {
+        if ((side > 0 && taken(s)) || (side < 0 && byGate(s)) || (i + (side > 0 ? 0 : 1)) % 2) continue;
+        const off = side * (half + 1);
+        box(s, off, 0.62, 0.9, 0.08, 2.6, 0x7a4a2c);
+        box(s, off, 0.32, 0.8, 0.56, 2.4, [0xb7432f, 0x2a6aa3, 0x2f7d4b][i % 3]!);
+        for (let k = 0; k < 5; k++) {
+          const slide = -1 + k * 0.5;
+          if (k % 2) post(s, off, 0.84, 0.16, 0.36, 0xd9a520, slide);
+          else for (let n = 0; n < 3; n++) box(s, off, 0.72 + n * 0.1, 0.36 - n * 0.12, 0.1, 0.36 - n * 0.12, 0xe0bd80, 0, slide);
+        }
+        for (const slide of [-1.25, 1.25]) box(s, off, 1.3, 0.05, 2.6, 0.05, 0x6b4a30, 0, slide);
+        box(s, off, 2.6, 1.3, 0.06, 2.9, [0xe0a81c, 0xc8402f, 0x2f8f7a][i % 3]!);
+      }
+    });
+    // Tall neon names of hotels and halls, the way the street looks at night.
+    const neon = [["فندق", "النيل"], ["بازار", "توت"], ["عطور", "الشرق"], ["مسرح", "الليل"], ["فندق", "الواحة"], ["بردي", "الملكة"]];
+    every(62, 40, (s, i) => {
+      if (byGate(s) || taken(s)) return;
+      const side = i % 2 ? -1 : 1;
+      post(s, side * (half + 1.9), 3.5, 0.16, 7, 0x5a5148);
+      box(s, side * (half + 1.9), 6.9, 2.5, 2.1, 0.16, 0x2a1f3a);
+      for (const turn of [-0.1, 0.1]) {
+        const p = point(s, side * (half + 1.9), -turn);
+        plan.boards.push({ lines: neon[i % neon.length]!, x: p.x, y: 6.9, z: p.z, yaw: p.yaw, w: 2.3, h: 1.9, bg: ["#7a1f5c", "#0f5a78", "#8a3a10"][i % 3]!, ink: "#ffe9a8", twoSided: true });
+      }
+    });
+    every(120, 70, (s, i) => {
+      if (byGate(s)) return;
+      const p = point(s, -half - 1.35);
+      plan.parked.push({ id: i % 2 ? "car-taxi" : "car-city", x: p.x, z: p.z, yaw: p.yaw });
+    });
+    gantry(length * 0.07, [["الأهرامات"], ["الطالبية", "المريوطية"], ["ميدان الجيزة"]]);
+    gantry(length * 0.31, [["الأهرامات", "أبو الهول"], ["المتحف الكبير"], ["الفيوم"]]);
+    gantry(length * 0.66, [["ميدان الجيزة"], ["وسط البلد"], ["المهندسين"]]);
+    nameplate(22, ["شارع الهرم", "الجيزة"]);
+    nameplate(length * 0.55, ["شارع الهرم", "PYRAMIDS ST."]);
+    // The board over the gate faces the road.
+    const { x, z, yaw } = point(gate, -half - 3.4);
+    plan.boards.push({ lines: ["أهرامات الجيزة", "GIZA PYRAMIDS"], x, y: 5.9, z, yaw: yaw + Math.PI / 2, w: 7.4, h: 1.7, bg: "#e6cd98", ink: "#5a3512" });
   } else if (theme === "shubra") {
     plan.crowd.cap = 180;
     plan.cartGap = 50;

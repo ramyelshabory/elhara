@@ -15,13 +15,14 @@ import { drawLife, lifeCard } from "./life-panel";
 import { hornFile, hornFor, hornReach, type HornId } from "./horns";
 import { BEAT_PAY, TALK_TIME, pickPrey, rivalPace, rivalWins } from "./rival";
 import { personPitch, stretchVoice } from "./voice-shift";
+import { GATE_SHARE, buildGiza, gateTrip } from "./giza";
 import { pickBanter, talkHold, type TalkTime } from "./banter";
 import { upgradeParts } from "./upgrade-look";
 import { DRIVER_LINES, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDialogue, swerveMood, type TalkKind } from "./dialogue";
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
-import { closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
+import { guestPays, sendToGiza, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
@@ -2560,6 +2561,10 @@ export function mountRace(host: HTMLElement) {
       groundMat.color.setHex(0xe3cf9f);
       roadMat.color.setHex(0xa2a4a6);
       sidewalkMat.color.setHex(0xf1ebdc);
+    } else if (theme === "haram") {
+      groundMat.color.setHex(0xd9b98a);
+      roadMat.color.setHex(0x9c9c9e);
+      sidewalkMat.color.setHex(0xe4d3ae);
     } else if (theme === "road9") {
       groundMat.color.setHex(0x8f9a62);
       roadMat.color.setHex(0x97979a);
@@ -2769,7 +2774,7 @@ export function mountRace(host: HTMLElement) {
     }
     paintDashes(0, 2, 0, 0.22, 2.6);
     for (const offset of plan.dashes) paintDashes(offset, 2, 1, 0.16, 2.2);
-    if (theme === "ninety" || theme === "mehwar" || theme === "alex") {
+    if (theme === "ninety" || theme === "mehwar" || theme === "alex" || theme === "haram") {
       for (const offset of [-ROAD_HALF * 0.5, ROAD_HALF * 0.5]) paintDashes(offset, 2, 0, 0.18, 2.4);
     } else if (ROAD_HALF > 5.4) {
       paintDashes(-2.4, 2, 1, 0.14, 1.8);
@@ -3092,6 +3097,18 @@ export function mountRace(host: HTMLElement) {
     for (let s = 30 + plan.cartGap * 0.62; s < COURSE.length - 18; s += kosharyGap) placeFood("koshary", s, -1);
 
     mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
+
+    const farAway = theme === "haram" ? 560 : 240;
+    if (camera.far !== farAway) {
+      camera.far = farAway;
+      camera.updateProjectionMatrix();
+    }
+    if (theme === "haram") {
+      const gate = sampleAt(COURSE.length * GATE_SHARE);
+      const giza = buildGiza(gate, Math.atan2(gate.rx, gate.rz), ROAD_HALF);
+      city.add(giza.group);
+      disposables.push(...giza.owned);
+    }
 
     cityOwned = disposables.splice(cityMark);
     applyAtmosphere();
@@ -3628,13 +3645,13 @@ export function mountRace(host: HTMLElement) {
   /** One joke or question with its answer. False when this rider has nothing new to say about it. */
   function banter(name: string, when: TalkTime, voice: RiderVoice, mood: "talk" | "mad" | "glad" = "talk") {
     if (voice === "crate") return false;
-    const talk = pickBanter(name, when, banterTurn, heard, driverVoice(), voice);
+    const talk = pickBanter(name, when, banterTurn, heard, driverVoice(), voice, taxiStep === "drop" && !!active?.giza);
     if (!talk) return false;
     banterTurn += 1;
     heard.add(talk.key);
     banterCd = 13;
-    const hold = talkHold(talk.rider);
-    speakPassenger(talk.rider, voice, hold, mood);
+    const hold = talkHold(talk.rider + talk.mean);
+    speakPassenger(talk.mean ? `${talk.rider}\n(${talk.mean})` : talk.rider, voice, hold, mood, talk.rider);
     reply = { text: riderFrom(name) === "foreign" ? talk.driver : `${profile.customName}: ${talk.driver}`, said: talk.driver, left: hold };
     return true;
   }
@@ -4082,7 +4099,7 @@ export function mountRace(host: HTMLElement) {
     const ctx = stand.board.getContext("2d");
     if (!ctx) return;
     const party = offer.party ?? 1;
-    const fare = Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : 1) * (rushNow ? RUSH_FARE : 1));
+    const fare = Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (rushNow ? RUSH_FARE : 1));
     stand.label = `${offer.name} ${offer.meters}م ${fare}ج ${perkMark(offer.perk)}`;
     ctx.clearRect(0, 0, 512, 256);
     ctx.fillStyle = rushNow ? "rgba(122,24,14,0.95)" : offer.vip ? "rgba(74,48,6,0.95)" : "rgba(18,16,14,0.92)";
@@ -4612,7 +4629,8 @@ export function mountRace(host: HTMLElement) {
     }
     tintGroup(dropPad, offer.color);
     (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(offer.color);
-    parkFare(dropPad, offer.pickS + offer.meters, -offer.side);
+    // The gate is on the left, so that is where they get off.
+    parkFare(dropPad, offer.pickS + offer.meters, offer.giza ? -Math.abs(offer.side) : -offer.side);
     dropPad.visible = true;
     taxiArrow.visible = true;
     fareWho.textContent = offer.vip ? `⭐ VIP · ${offer.name}` : `${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`;
@@ -4657,7 +4675,7 @@ export function mountRace(host: HTMLElement) {
     bestCombo = Math.max(bestCombo, combo);
     // A rider who gave up before the destination pays nothing.
     const base = forcedLate ? 0 : settleFare(offer, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
-    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : 1) * (offer.rush ? RUSH_FARE : 1));
+    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1));
     const before = earned;
     const person = voice !== "crate";
     const cash = person ? tipFor(pay, mood, fresh > 0) : 0;
@@ -4687,6 +4705,7 @@ export function mountRace(host: HTMLElement) {
     fareWhere.textContent = forcedLate ? "نزل قبل ما يوصل · من غير أجرة" : `+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.6;
+    if (offer.giza && !forcedLate) shout("وصلت الأهرامات! 🐫", 2);
     if (!guest() || !banter(offer.name, late ? "dropLate" : "drop", voice, late ? "mad" : "glad")) speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
     if (!forcedLate) countMoney(pay + tip, tip, { clean: tripHits === 0, far: offer.meters >= 200, vip: !!offer.vip });
     if (!passenger) dressPassenger(offer);
@@ -5032,7 +5051,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     offerSeed += 1;
-    const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl") : dealOffers(offerSeed));
+    const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl", trackId === "haram") : dealOffers(offerSeed, trackId === "haram"));
     // Fame brings one important customer into the mix.
     if (rollVipChance(career.reputation)) {
       const at = offerSeed % 4;
@@ -5047,7 +5066,7 @@ export function mountRace(host: HTMLElement) {
         pickS += 7;
         guard += 1;
       }
-      return { ...offer, pickS, side: index % 2 === 0 ? 1 : -1, born: shiftElapsed, passed: false };
+      return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 ? 1 : -1, born: shiftElapsed, passed: false };
     });
     loyal.clear();
     poacherPrey = null;
