@@ -1,12 +1,11 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { previewPathPrefix } from "../lib/preview-path-prefix";
 import { bestStorageKey, nitroTop, personaAt, racePlace, chaseBoost, rivalCruise, type Persona } from "./race-rules";
 import { crossedStage, stageFor, TUK_LADDER } from "./garage";
 import { driveFactor, fuelCost, jobPace, fuelUse, repairCost, stageReward, wearUse } from "./service";
 import { bumpCombo, breakCombo } from "./combo";
 import { baseFare, canSteal, partyFare, cargoFare, closePassPay, dealCargo, dealOffers, farthestIndex, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
-import { linesFor, applyLinePack, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
+import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
@@ -494,7 +493,6 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice selected' data-rider='boy'><b>ولد</b><small>السائق</small></button>" +
     "<button type='button' class='choice' data-rider='girl'><b>بنت</b><small>السائقة</small></button>" +
     "</div>" +
-    "<button type='button' class='download' data-act='install'>ثبّت اللعبة على جهازك</button>" +
     "</details>" +
     "<div id='race-only' class='is-hidden'>" +
     "<p class='label'>شروط السباق</p>" +
@@ -585,24 +583,6 @@ export function mountRace(host: HTMLElement) {
   perf.className = "perf is-hidden";
   host.append(perf);
   let showPerf = false;
-  const downloadChip = document.createElement("a");
-  downloadChip.className = "download-chip is-hidden";
-  downloadChip.textContent = "نزّل اللعبة";
-  downloadChip.download = "سباق-الحارة.html";
-  host.append(downloadChip);
-  const prefix =
-    typeof window === "undefined" ? "" : (previewPathPrefix(window.location.hostname, window.location.pathname) ?? "");
-  const downloadHref = `${prefix}/hara-race.html`;
-  for (const link of [downloadChip]) {
-    link.href = downloadHref;
-    if (location.protocol === "file:") link.classList.add("is-hidden");
-  }
-  const menuDownload = menu.querySelector<HTMLAnchorElement>("[data-k='download']");
-  if (menuDownload) {
-    menuDownload.href = downloadHref;
-    if (location.protocol === "file:") menuDownload.classList.add("is-hidden");
-  }
-
   const placeEl = hud.querySelector<HTMLElement>("[data-k='place']")!;
   const placeLabel = hud.querySelector<HTMLElement>("[data-k='place-label']")!;
   const distEl = hud.querySelector<HTMLElement>("[data-k='dist']")!;
@@ -877,14 +857,14 @@ export function mountRace(host: HTMLElement) {
   }
 
   const ADS = [
-    { src: "/ads/elyoum.png", brand: "اليوم مباشر" },
-    { src: "/ads/era.png", brand: "إيرا للتنمية" },
-    { src: "/ads/quiz.png", brand: "مسابقة الإسلام" },
-    { src: "/ads/san3a-shop.jpg", brand: "صانع في مصر" },
-    { src: "/ads/san3a-machines.jpg", brand: "ورش الصانع" },
-    { src: "/ads/san3a-tee.jpg", brand: "تيشيرت الصانع" },
-    { src: "/ads/san3a-hoodie.jpg", brand: "هودي الصانع" },
-    { src: "/ads/san3a-work2.jpg", brand: "ورشة الصانع" },
+    { src: "/ads/elyoum.webp", brand: "اليوم مباشر" },
+    { src: "/ads/era.webp", brand: "إيرا للتنمية" },
+    { src: "/ads/quiz.webp", brand: "مسابقة الإسلام" },
+    { src: "/ads/san3a-shop.webp", brand: "صانع في مصر" },
+    { src: "/ads/san3a-machines.webp", brand: "ورش الصانع" },
+    { src: "/ads/san3a-tee.webp", brand: "تيشيرت الصانع" },
+    { src: "/ads/san3a-hoodie.webp", brand: "هودي الصانع" },
+    { src: "/ads/san3a-work2.webp", brand: "ورشة الصانع" },
   ];
   const adImages: Array<HTMLImageElement | null> = ADS.map(() => null);
   const adCanvases: HTMLCanvasElement[] = [];
@@ -937,8 +917,7 @@ export function mountRace(host: HTMLElement) {
       paintAdCanvas(index);
     };
     const file = ad.src.split("/").pop() ?? "";
-    const prefix = previewPathPrefix(window.location.hostname, window.location.pathname) ?? "";
-    img.src = window.HARA_ADS?.[file] ?? `${prefix}${ad.src}`;
+    img.src = window.HARA_ADS?.[file] ?? ad.src;
   });
 
   function sticker(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -991,7 +970,6 @@ export function mountRace(host: HTMLElement) {
     wheels.push({ pivot, radius: r });
   }
 
-  const assetPrefix = typeof window === "undefined" ? "" : (previewPathPrefix(window.location.hostname, window.location.pathname) ?? "");
   let assets: Assets | null = null;
   /** The pool of animated people. Empty until their files arrive, and simple figures stand in until then. */
   let cast: Cast | null = null;
@@ -3338,7 +3316,7 @@ export function mountRace(host: HTMLElement) {
     const turn = ++clipTurn;
     let sound = clipSounds.get(name);
     if (!sound) {
-      sound = fetch(`${assetPrefix}/voices/${name}.mp3`)
+      sound = fetch(`/voices/${name}.mp3`)
         .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
         .then((data) => ctx.decodeAudioData(data))
         .catch(() => {
@@ -6014,7 +5992,6 @@ export function mountRace(host: HTMLElement) {
     document.body.classList.add("is-driving");
     sheet.classList.add("is-hidden");
     pauseSheet.classList.add("is-hidden");
-    downloadChip.classList.add("is-hidden");
     hud.classList.remove("is-hidden");
     hud.classList.toggle("is-taxi", playMode === "taxi");
     touch.classList.remove("is-hidden");
@@ -6681,7 +6658,7 @@ export function mountRace(host: HTMLElement) {
     layoutPeople();
   }
 
-  void loadAssets(assetPrefix, (share) => {
+  void loadAssets("", (share) => {
     loadingFill.style.width = `${Math.round(share * 100)}%`;
     loadingText.textContent = `${arabic(Math.round(share * 100))}٪`;
   }).then((ready) => {
@@ -6982,9 +6959,6 @@ export function mountRace(host: HTMLElement) {
   hud.querySelector("[data-act='pause']")?.addEventListener("click", () => togglePause());
   pauseSheet.querySelector("[data-act='resume']")?.addEventListener("click", () => togglePause());
   pauseSheet.querySelector("[data-act='quit']")?.addEventListener("click", () => returnToMenu());
-  menu.querySelector("[data-act='install']")?.addEventListener("click", () => {
-    window.dispatchEvent(new Event("hara-install"));
-  });
   menu.querySelector<HTMLButtonElement>("[data-act='start']")?.addEventListener("click", () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     begin();
@@ -7132,9 +7106,6 @@ export function mountRace(host: HTMLElement) {
   };
 
   return {
-    setLines(pack: unknown) {
-      applyLinePack(pack);
-    },
     dispose() {
       running = false;
       renderer.setAnimationLoop(null);

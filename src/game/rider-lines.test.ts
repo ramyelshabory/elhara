@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyLinePack, boardLine, cleanLinePack, driftLine, dropLine, hurryLine, linesFor, pickupIsLate, resetLinePack, rideLine, riderVoice, swerveLine, tripIsLate, tripShouldNag } from "./rider-lines.ts";
+import { boardLine, driftLine, dropLine, hurryLine, pickupIsLate, rideLine, riderVoice, swerveLine, tripIsLate, tripShouldNag } from "./rider-lines.ts";
 
 const calm = { late: false, hits: 0, horned: false, drifts: 0 };
 
@@ -49,17 +49,6 @@ test("a drift or a snap turn gets its own street line", () => {
   assert.match(driftLine("man", 0), /لفة|انجراف|توكتوك/);
   assert.match(swerveLine("woman", 0), /يمين|لف/);
   assert.match(driftLine("crate", 1), /بضاعة|كراتين|انجراف/);
-});
-
-test("a saved pack replaces only that situation", () => {
-  applyLinePack({ "drop-early-man": ["  يا معلم تسلم  ", ""], "nope": ["اختراق"] });
-  assert.equal(linesFor("drop-early-man")[0], "يا معلم تسلم");
-  assert.equal(dropLine("man", calm, 0), "يا معلم تسلم");
-  assert.equal(dropLine("woman", calm, 0), "متشكرين يا حبوب");
-  const cleaned = cleanLinePack({ "hurry-man": ["بسرعة يا صاحبي"], junk: 4 });
-  assert.deepEqual(cleaned, { "hurry-man": ["بسرعة يا صاحبي"] });
-  resetLinePack();
-  assert.equal(dropLine("man", calm, 0), "متشكرين يا زميلي");
 });
 
 test("each jolt has its own line, and a hurried rider cheers the nitro", () => {

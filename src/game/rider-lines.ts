@@ -59,7 +59,6 @@ export const LINE_BOOK: LineCard[] = [
 ];
 
 const BOOK = new Map(LINE_BOOK.map((card) => [card.id, card]));
-const overrides = new Map<string, string[]>();
 
 const WOMEN = ["أم علي", "نورا", "سلمى", "فاطمة", "دينا"];
 
@@ -80,33 +79,8 @@ export function tripShouldNag(seconds: number, clock: number) {
   return clock > 0 && seconds >= clock * 0.5 && seconds < clock;
 }
 
-export function cleanLinePack(input: unknown) {
-  const pack: Record<string, string[]> = {};
-  if (!input || typeof input !== "object") return pack;
-  for (const card of LINE_BOOK) {
-    const raw = (input as Record<string, unknown>)[card.id];
-    if (!Array.isArray(raw)) continue;
-    const lines = raw
-      .filter((line): line is string => typeof line === "string")
-      .map((line) => line.replace(/\s+/g, " ").trim().slice(0, 80))
-      .filter(Boolean)
-      .slice(0, 6);
-    if (lines.length) pack[card.id] = lines;
-  }
-  return pack;
-}
-
-export function applyLinePack(input: unknown) {
-  overrides.clear();
-  for (const [id, lines] of Object.entries(cleanLinePack(input))) overrides.set(id, lines);
-}
-
-export function resetLinePack() {
-  overrides.clear();
-}
-
 export function linesFor(id: string) {
-  return overrides.get(id) ?? BOOK.get(id)?.lines ?? ["يا نهار أسود"];
+  return BOOK.get(id)?.lines ?? ["يا نهار أسود"];
 }
 
 function pick(id: string, salt: number) {
