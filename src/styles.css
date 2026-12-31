@@ -3195,3 +3195,50 @@ a.download {
 .touch.is-talking {
   visibility: hidden;
 }
+
+/* In and out of the whole screen, on every page of the game */
+.full-key {
+  position: absolute;
+  top: max(0.55rem, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  border-radius: 0.8rem;
+  background: rgba(18, 16, 14, 0.78);
+  touch-action: manipulation;
+}
+
+.full-key.is-hidden {
+  display: none;
+}
+
+.full-key svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  fill: none;
+  stroke: #f2c14e;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* While driving it sits by the pause button, away from both thumbs. */
+.is-driving .full-key {
+  left: calc(5.3rem + env(safe-area-inset-left));
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .full-key {
+    left: 62%;
+  }
+
+  .is-driving .full-key {
+    top: 3rem;
+    left: calc(0.7rem + env(safe-area-inset-left));
+  }
+}

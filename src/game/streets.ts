@@ -1,9 +1,10 @@
 import type { Lot, Theme } from "./facade-kit.ts";
 import type { StreetBox } from "./street-kit.ts";
 import { GATE_SHARE } from "./giza.ts";
+import type { WaterZone } from "./water.ts";
 
 export type Knot = { x: number; z: number };
-export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[] };
+export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[]; /** The part of the map that is water. */ water?: WaterZone };
 
 const loop = (...points: Array<[number, number]>): Knot[] => [...points, points[0]!].map(([x, z]) => ({ x, z }));
 
@@ -80,6 +81,32 @@ export type Tree = { x: number; z: number; kind: "palm" | "ficus"; size: number 
 export type Board = { lines: string[]; x: number; y: number; z: number; yaw: number; w: number; h: number; bg: string; ink: string; twoSided?: boolean };
 export type Mover = { kind: "monorail" | "metro" | "cars" | "bridge"; offset: number; y: number; speed: number; count: number; s?: number };
 export type Parked = { id: string; x: number; z: number; yaw: number };
+
+CAIRO_TRACKS.push(
+  {
+    id: "nile",
+    theme: "nile",
+    name: "طريق النيل",
+    detail: "انزل الميه وعدّي عايم",
+    half: 7.4,
+    stops: ["المعدّية", "الكورنيش", "الجزيرة", "البرج", "النادي", "الأوبرا", "المرسى", "الكازينو"],
+    traffic: ["tuk-balad", "car-taxi", "car-city", "moto-work"],
+    // Both long sides cross the river: out to the island, and back.
+    water: { kind: "river", from: -188, to: -88 },
+    knots: loop([0, 20], [0, -40], [0, -100], [0, -160], [0, -220], [0, -274], [14, -311], [54, -328], [94, -311], [108, -274], [108, -220], [108, -160], [108, -100], [108, -40], [108, 20], [94, 57], [54, 74], [14, 57]),
+  },
+  {
+    id: "sea",
+    theme: "sea",
+    name: "طريق البحر",
+    detail: "لفّة كاملة جوه البحر",
+    half: 8.4,
+    stops: ["الشاطئ", "الشاليهات", "الفنار", "المرسى", "السمك", "الكافتيريا", "الممشى", "البوابة"],
+    traffic: ["car-taxi", "car-city", "scoot-classic", "tuk-balad"],
+    water: { kind: "sea", from: -900, to: -72 },
+    knots: loop([0, 60], [0, 0], [0, -60], [-4, -120], [12, -176], [54, -208], [108, -208], [150, -176], [166, -120], [162, -60], [162, 0], [162, 60], [146, 98], [106, 116], [56, 116], [16, 98]),
+  },
+);
 
 export type StreetPlan = {
   /** How far the buildings stand back on the left and on the right, past the usual sidewalk. */
@@ -173,6 +200,33 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     plan.setback[0] = middle + road;
     plan.crowd.left = false;
   };
+
+  if (theme === "nile" || theme === "sea") {
+    const beach = theme === "sea";
+    plan.crowd.cap = 110;
+    every(15, 6, (s, i) => {
+      if (taken(s)) return;
+      for (const side of [-1, 1]) if ((i + (side > 0 ? 1 : 0)) % 2) tree(s, side * (half + 2.1), "palm", 0.95 + wobble(i) * 0.25);
+    });
+    every(30, 14, (s, i) => {
+      if (taken(s)) return;
+      const off = -half - 1.7;
+      box(s, off, 0.48, 0.5, 0.1, 1.8, beach ? 0x2f7fd0 : 0x7a5230);
+      box(s, off, 0.24, 0.36, 0.4, 1.4, 0xd8d2c4);
+      if (beach && i % 2) {
+        post(s, off, 1.25, 0.07, 2.5, 0xf4f4f0, 1.5);
+        plan.rounds.push({ ...plan.rounds[plan.rounds.length - 1]!, y: 2.45, sx: 1.9, sy: 0.16, sz: 1.9, tint: i % 4 === 1 ? 0xe0503c : 0xf2c14e });
+      }
+    });
+    if (beach) {
+      nameplate(20, ["طريق البحر"]);
+      nameplate(length * 0.9, ["الشاليهات"]);
+    } else {
+      nameplate(20, ["كورنيش النيل"]);
+      nameplate(length * 0.42, ["الجزيرة"]);
+      nameplate(length * 0.86, ["المعدّية"]);
+    }
+  }
 
   if (theme === "ninety") {
     otherWay(4.4, 9.6, GRASS);
