@@ -19,5 +19,7 @@ npm run build    # يعمل public/hara-race.html: اللعبة كاملة في 
 
 - `src/game/engine.ts`: المحرك والشاشات.
 - `src/game/streets.ts`: الشوارع. `street-life.ts`: عربيات الأكل. `service-menu.ts`: المنيوهات والأسعار.
+- `src/game/profile.ts`: السواقين، والمحفظة لكل مركبة، وهدف الوردية. `vehicle-upgrades.ts` و `upgrade-look.ts`: التعديلات وشكلها.
+- `src/game/dialogue.ts`: الغرز والردود. `weather.ts`: الجو. `career.ts`: المهام والشهرة. `dashboard.ts`: أزرار اللعب.
 - `src/game/rider-lines.ts`: جمل الزباين. `voice-clips.ts`: التسجيلات الموجودة في `public/voices`.
 - `public/assets`: الموديلات. شروطها في `public/assets/README.md`.
