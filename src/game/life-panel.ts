@@ -51,7 +51,7 @@ export function lifeCard(state: LifeState, driver: DriverPreset, wallet: number)
   const now = LIFE[driver.id]![step]!;
   const ready = nextLife(state, driver.id, wallet)?.ready;
   return (
-    `<button type="button" class="life-card${ready ? " is-ready" : ""}"><i aria-hidden="true">${now.icon}</i><span><b>رحلة صعود ${driver.name}</b>` +
+    `<button type="button" class="life-card${ready ? " is-ready" : ""}"><i aria-hidden="true">${now.icon}</i><span><b>رحلة كفاح ${driver.name}</b>` +
     `<small>المرحلة ${STAGES[step]}: ${now.title} · ${need(state, driver.id, wallet)}</small></span><em aria-hidden="true">‹</em></button>`
   );
 }
@@ -69,7 +69,7 @@ export function drawLife(host: HTMLElement, state: LifeState, driver: DriverPres
     })
     .join("");
   host.innerHTML =
-    `<div class="garage-card life"><header><div><b>رحلة صعود ${driver.name}</b><small>المرحلة ${STAGES[mine.step]} · ${arabic(mine.drops)} توصيلة</small></div><strong>${arabic(wallet)} ج</strong></header>` +
+    `<div class="garage-card life"><header><div><b>رحلة كفاح ${driver.name}</b><small>المرحلة ${STAGES[mine.step]} · ${arabic(mine.drops)} توصيلة</small></div><strong>${arabic(wallet)} ج</strong></header>` +
     `<div class="garage-body">${home(mine.step, driver.shirt)}<p class="story">${now.icon} ${now.story}</p><ul>${rows}</ul></div>` +
     (next ? `<button type="button" class="collect" data-climb${next.ready ? "" : " disabled"}>${next.ready ? `اطلع خطوة: ${next.step.title} · ${arabic(next.step.price)} ج` : need(state, driver.id, wallet)}</button>` : "") +
     (atMenu && next && !next.ready ? `<button type="button" class="collect" data-work>جهّز وردية مع ${driver.name}</button>` : "") +

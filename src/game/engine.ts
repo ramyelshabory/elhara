@@ -467,7 +467,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p></div>" +
     "<div class='tabs'>" +
     "<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
-    "<button type='button' class='choice' data-tab='rise' aria-pressed='false'><b>رحلة صعود</b><small data-k='rise-note'></small></button>" +
+    "<button type='button' class='choice' data-tab='rise' aria-pressed='false'><b>رحلة كفاح</b><small data-k='rise-note'></small></button>" +
     // The race is off the menu, and waits here to come back inside a journey.
     "<button type='button' class='is-hidden' data-mode='taxi'></button><button type='button' class='is-hidden' data-mode='race'></button>" +
     "</div>" +
@@ -484,7 +484,7 @@ export function mountRace(host: HTMLElement) {
     "<p class='hint' data-k='job-hint'></p>" +
     "</div>" +
     "<p class='label' data-on='shift'>السواق</p>" +
-    "<p class='label' data-on='rise'>صعود سواق: اختار مين يكبر</p>" +
+    "<p class='label' data-on='rise'>كفاح سواق: اختار مين يكبر</p>" +
     "<div class='choices drivers' id='drivers'></div>" +
     "<div data-on='rise'><div id='life-card'></div><p class='label'>قصص كاملة</p><div id='story-card'></div><div id='legend-card'></div></div>" +
     "<div data-on='shift'>" +
@@ -564,7 +564,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='row'>" +
     "<button type='button' data-act='retry'>مرة تانية</button>" +
     "<button type='button' class='ghost is-hidden' data-act='garage'>الجراج</button>" +
-    "<button type='button' class='ghost is-hidden' data-act='life'>رحلة الصعود</button>" +
+    "<button type='button' class='ghost is-hidden' data-act='life'>رحلة الكفاح</button>" +
     "<button type='button' class='ghost' data-act='menu'>القائمة</button>" +
     "</div></div>";
 
@@ -605,7 +605,7 @@ export function mountRace(host: HTMLElement) {
   const lifeSheet = document.createElement("div");
   lifeSheet.className = "garage-sheet life-sheet is-hidden";
   lifeSheet.setAttribute("role", "dialog");
-  lifeSheet.setAttribute("aria-label", "رحلة الصعود");
+  lifeSheet.setAttribute("aria-label", "رحلة الكفاح");
   const storySheet = document.createElement("div");
   storySheet.className = "story-sheet is-hidden";
   storySheet.setAttribute("role", "dialog");
