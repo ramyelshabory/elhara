@@ -2542,3 +2542,9 @@ button:not(:disabled),
     grid-auto-flow: column;
   }
 }
+
+/* The rush hour, on the shift clock */
+.hud .is-rush {
+  background: #a3261a;
+  color: #fff4d6;
+}

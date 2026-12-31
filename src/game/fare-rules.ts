@@ -61,6 +61,8 @@ export const TIERS = [
   { meters: 60, clock: 26, label: "قريب" },
   { meters: 120, clock: 40, label: "متوسط" },
   { meters: 220, clock: 52, label: "بعيد" },
+  { meters: 290, clock: 66, label: "طويل" },
+  { meters: 359, clock: 80, label: "أطول مشوار" },
 ] as const;
 
 export type Tier = (typeof TIERS)[number];
@@ -75,6 +77,8 @@ export type Offer = Rider & {
   light?: boolean;
   /** Pays two and a half times as much. */
   vip?: boolean;
+  /** Got in during the rush hour, so the fare is double however long the trip takes. */
+  rush?: boolean;
 };
 
 /** A shift lasts ten minutes. The player can add another one when it ends. */
@@ -136,7 +140,10 @@ export function partyFare(base: number, party = 1) {
 export function cargoFare(meters: number) {
   if (meters <= 60) return 22;
   if (meters <= 120) return 64;
-  return 102;
+  if (meters <= 220) return 102;
+  // Past that every metre pays more, so a long trip is worth the road.
+  if (meters <= 290) return 155;
+  return 210;
 }
 
 export const CARGO: Rider[] = [
@@ -156,6 +163,8 @@ const CARGO_TIERS = [
   { meters: 60, clock: 34, label: "قريب" },
   { meters: 120, clock: 48, label: "متوسط" },
   { meters: 220, clock: 64, label: "بعيد" },
+  { meters: 290, clock: 82, label: "طويل" },
+  { meters: 359, clock: 100, label: "أطول مشوار" },
 ] as const;
 
 /** Up to ten cargo jobs at once. Near, mid, and far stay in the mix. */
@@ -177,7 +186,9 @@ export function dealCargo(seed: number): Offer[] {
 export function baseFare(meters: number) {
   if (meters <= 60) return 18;
   if (meters <= 120) return 55;
-  return 88;
+  if (meters <= 220) return 88;
+  if (meters <= 290) return 135;
+  return 180;
 }
 
 const ORDERS: Rider[] = [
