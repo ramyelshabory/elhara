@@ -19,7 +19,7 @@ export const STORY_KEY = "hara-story-v1";
 export const STORY_CAR = "car-lux";
 export const STORY_MINUTES = 3;
 
-export type PersonId = "sharif" | "boss" | "noha" | "saber" | "hossam" | "hala" | "hamo" | "raed";
+export type PersonId = "sharif" | "boss" | "noha" | "saber" | "hossam" | "hala" | "hamo" | "raed" | "abu" | "om" | "bisan" | "sayed" | "laila" | "fouad" | "tv";
 export const CAST: Record<PersonId, { name: string; voice: "man" | "woman" }> = {
   sharif: { name: "شريف", voice: "man" },
   boss: { name: "رئيس القطاع", voice: "man" },
@@ -29,6 +29,13 @@ export const CAST: Record<PersonId, { name: string; voice: "man" | "woman" }> = 
   hala: { name: "هالة من التحصيل", voice: "woman" },
   hamo: { name: "حمو", voice: "man" },
   raed: { name: "رائد بيه", voice: "man" },
+  abu: { name: "أبو بيسان", voice: "man" },
+  om: { name: "أم بيسان", voice: "woman" },
+  bisan: { name: "بيسان", voice: "woman" },
+  sayed: { name: "الأسطى سيد", voice: "man" },
+  laila: { name: "المهندسة ليلى", voice: "woman" },
+  fouad: { name: "المستشار فؤاد", voice: "man" },
+  tv: { name: "المذيعة", voice: "woman" },
 };
 
 export type StoryState = {
@@ -55,10 +62,11 @@ export const newStory = (): StoryState => ({ day: 1, wallet: 0, earned: 0, debt:
 
 type Effect = { money?: number; debt?: number; rep?: number; flag?: string };
 export type Choice = { id: string; label: string; note: string; effect: Effect };
-export type Place = "bank" | "home" | "street" | "night" | "road";
+export type Place = "bank" | "home" | "street" | "night" | "road" | "lane" | "showroom" | "port" | "factory" | "stage" | "world" | "mine" | "oil";
 export type Scene = {
   id: string;
-  chapter: 1 | 2;
+  /** 0 is the long journey, which counts days instead. */
+  chapter: 0 | 1 | 2;
   title: string;
   place: Place;
   when: (state: StoryState) => boolean;
@@ -211,7 +219,7 @@ const change = (state: StoryState, effect: Effect): StoryState => ({
   flags: effect.flag && !has(state, effect.flag) ? [...state.flags, effect.flag] : state.flags,
 });
 
-export const canChoose = (state: StoryState, choice: Choice) => state.wallet + (choice.effect.money ?? 0) >= 0;
+export const canChoose = (wallet: number, choice: Choice) => wallet + (choice.effect.money ?? 0) >= 0;
 
 export function endScene(state: StoryState, scene: Scene, choice?: Choice): StoryState {
   let next: StoryState = { ...state, seen: [...state.seen, scene.id] };
