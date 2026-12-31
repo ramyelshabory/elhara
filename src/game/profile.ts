@@ -91,7 +91,7 @@ export function activeDriver(profile: PlayerProfile): DriverPreset {
 }
 
 /** About half of what a test driver earned in a minute on the finished game. An open shift aims for ten minutes of it. */
-const PER_MINUTE: Record<RideAccountKey, number> = { tuk: 100, cargo: 60, bus: 80, car: 75, bicycle: 60, scooter: 75 };
+const PER_MINUTE: Record<RideAccountKey, number> = { tuk: 100, cargo: 60, bus: 80, car: 75, bicycle: 60, scooter: 100 };
 
 export function shiftTargetFor(minutes: ShiftMinutes, ride: RideAccountKey, level: number): number {
   return Math.round(((minutes || 10) * PER_MINUTE[ride] * (1 + (level - 1) * 0.15)) / 10) * 10;

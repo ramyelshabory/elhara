@@ -408,14 +408,15 @@ export function paintPlaster(size: number) {
   for (let i = 0; i < 2; i++) {
     const x = rnd() * size * 0.86;
     const y = size * (0.35 + rnd() * 0.5);
-    g.fillStyle = "#cba48e";
-    g.beginPath();
-    for (let k = 0; k < 9; k++) {
-      const turn = (k / 9) * Math.PI * 2;
-      const r = size * (0.018 + rnd() * 0.03);
-      g.lineTo(x + Math.cos(turn) * r * 1.6, y + Math.sin(turn) * r);
+    // Whole bricks in rows. A loose round patch can look like a known logo by accident.
+    for (let row = 0; row < 4; row++) {
+      const count = 2 + Math.floor(rnd() * 3);
+      const from = x + (row % 2 ? 0.012 : 0) * size - (count - 3) * size * 0.012;
+      for (let k = 0; k < count; k++) {
+        g.fillStyle = rnd() > 0.5 ? "#cba48e" : "#c0957d";
+        g.fillRect(from + k * size * 0.026, y + row * size * 0.013, size * 0.024, size * 0.011);
+      }
     }
-    g.fill();
   }
   const damp = g.createLinearGradient(0, size, 0, size * 0.8);
   damp.addColorStop(0, "rgba(92,74,54,0.45)");
