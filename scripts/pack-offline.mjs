@@ -14,11 +14,14 @@ await build({
   build: {
     outDir,
     emptyOutDir: true,
+    // Everything goes into one page, so the public folder is read below and not copied.
+    copyPublicDir: false,
     lib: {
-      entry: join(root, "src/offline-entry.ts"),
+      entry: join(root, "src/main.ts"),
       formats: ["iife"],
       name: "HaraOffline",
       fileName: () => "game.js",
+      cssFileName: "game",
     },
     rollupOptions: {
       output: { inlineDynamicImports: true },
@@ -31,7 +34,7 @@ const models = {};
 // The tuk, the people, the reflections and the decoder that opens them.
 for (const dir of [join(root, "public", "assets"), join(root, "public", "draco")]) {
   for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile()) models[entry.name] = readFileSync(join(entry.parentPath, entry.name)).toString("base64");
+    if (entry.isFile() && !entry.name.endsWith(".md")) models[entry.name] = readFileSync(join(entry.parentPath, entry.name)).toString("base64");
   }
 }
 
@@ -43,18 +46,11 @@ for (const name of readdirSync(voicesDir)) {
 const adsDir = join(root, "public", "ads");
 const ads = {};
 for (const name of readdirSync(adsDir)) {
-  const type = name.endsWith(".png") ? "image/png" : name.endsWith(".jpg") ? "image/jpeg" : "";
-  if (!type) continue;
-  ads[name] = `data:${type};base64,${readFileSync(join(adsDir, name)).toString("base64")}`;
+  if (!name.endsWith(".webp")) continue;
+  ads[name] = `data:image/webp;base64,${readFileSync(join(adsDir, name)).toString("base64")}`;
 }
 
-const css = readFileSync(join(root, "src/styles.css"), "utf8");
-const gameCss = css.slice(css.indexOf(".game-root"));
-const style =
-  `:root{--color-ink:#12141a;--color-sand:#e7d3b0;--color-clay:#e07a32;--color-gold:#f2c14e;--color-paper:#f7f1e6;--color-muted:#8d7762;--color-sky:#8ecae6;--font-sans:"Cairo","Noto Naskh Arabic","Segoe UI",Tahoma,sans-serif;--radius:1.15rem}` +
-  `html,body{height:100%;margin:0;overflow:hidden;background:var(--color-ink);color:var(--color-paper);font-family:var(--font-sans)}` +
-  `button:not(:disabled),[role="button"]:not(:disabled){cursor:pointer}` +
-  gameCss;
+const style = readFileSync(join(outDir, "game.css"), "utf8");
 
 const html = `<!DOCTYPE html>
 <html lang="ar" dir="rtl">

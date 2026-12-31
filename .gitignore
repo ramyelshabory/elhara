@@ -1,11 +1,5 @@
 node_modules/
-.project_id
-.github_repo
 .env
 .env.*
-
-# Made by the build or by test runs, not part of the source
-.vercel/
-screenshots/
-artifacts/
-.grok/preview.log
+.offline-tmp/
+dist/
