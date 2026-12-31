@@ -22,6 +22,8 @@ import { DRIVER_LINES, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwe
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { COACH_KEY, FULL_MENU_AT, LESSONS, coachHoldsClock, coachShare, coachStep, menuStage, type CoachStep } from "./coach";
 import { GAME_VERSION, NOTES_KEY, RUN_KEY, addNote, readNotes, reportText } from "./crash-notes";
+import { DETAIL, DETAIL_KEY, DETAIL_LOOK, DETAIL_START, newDetail, tuneDetail } from "./detail";
+import { GIFTS, GIFT_KEY, giftToday, readGift, takeGift } from "./daily-gift";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { mountDashboard, type DashState } from "./dashboard";
@@ -473,6 +475,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='sound-key' data-sound></button>" +
     "<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p></div>" +
     "<div class='crash-card is-hidden'><p>اللعبة وقفت فجأة المرة اللي فاتت. تحب تبعت تقرير يساعدنا نصلّحها؟</p><button type='button' data-act='notes'>شوف التقرير</button><button type='button' data-act='notes-no'>مش دلوقتي</button></div>" +
+    "<div id='gift-card' data-from='1'></div>" +
     "<p class='welcome' data-only='0'>توك توك وشارع وزباين. أول مشوار هنعلّمك فيه كل حاجة.</p>" +
     "<div class='tabs' data-from='1'>" +
     "<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
@@ -531,6 +534,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice' data-time='night'><b>ليل</b><small>قمر وأعمدة</small></button>" +
     "</div>" +
     "<div class='choices rules'>" +
+    "<button type='button' class='choice' data-gfx='auto'><b>تلقائي</b><small>حسب موبايلك</small></button>" +
     "<button type='button' class='choice' data-gfx='low'><b>رسوم خفيفة</b><small>موبايل</small></button>" +
     "<button type='button' class='choice' data-gfx='medium'><b>رسوم وسط</b><small>متوازنة</small></button>" +
     "<button type='button' class='choice' data-gfx='high'><b>رسوم عالية</b><small>تفاصيل</small></button>" +
@@ -692,12 +696,26 @@ export function mountRace(host: HTMLElement) {
   /** The city's own clock. It runs even when the player has stopped the sky at noon or at night. */
   let cityHour = START_HOUR;
   let rushNow = false;
-  let quality: "low" | "medium" | "high" =
+  type Quality = "low" | "medium" | "high";
+  const deviceQuality: Quality =
     window.matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4
       ? "low"
       : (navigator.hardwareConcurrency || 8) <= 6
         ? "medium"
         : "high";
+  /** The player's own pick, or nothing when the game chooses for the phone it runs on. */
+  let pickedQuality: Quality | null = null;
+  let detail = newDetail(DETAIL_START[deviceQuality]);
+  try {
+    const saved = localStorage.getItem("hara-gfx");
+    if (saved === "low" || saved === "medium" || saved === "high") pickedQuality = saved;
+    const level = localStorage.getItem(DETAIL_KEY);
+    if (level != null) detail = newDetail(Number(level));
+  } catch {
+    /* the plain start is fine */
+  }
+  let quality: Quality = pickedQuality ?? deviceQuality;
+  const drawRatio = () => Math.min(window.devicePixelRatio || 1, pickedQuality ? { low: 1, medium: 1.25, high: 1.5 }[quality] : DETAIL[detail.level]!.ratio);
   let laps = 1;
   let aiLevel: "easy" | "normal" | "hard" = "normal";
   let playMode: "race" | "taxi" = "taxi";
@@ -816,6 +834,13 @@ export function mountRace(host: HTMLElement) {
   const keys = new Set<string>();
   let probeKeys: string[] | null = null;
   let steerOverride: number | null = null;
+  let viewFar = 240;
+  function setView() {
+    const far = viewFar * (pickedQuality ? 1 : DETAIL[detail.level]!.view);
+    if (camera.far === far) return;
+    camera.far = far;
+    camera.updateProjectionMatrix();
+  }
   /** The finish line, which only a race has. */
   let raceGate: THREE.Group | null = null;
   const touchState: TouchState = { throttle: 0, brake: 0, left: false, right: false, horn: false, nitro: false };
@@ -1750,7 +1775,7 @@ export function mountRace(host: HTMLElement) {
   camera.position.set(0, 4.2, 16);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === "high" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === "low" ? 1 : quality === "medium" ? 1.25 : 1.5));
+  renderer.setPixelRatio(drawRatio());
   renderer.setSize(host.clientWidth || 1, host.clientHeight || 1, false);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -3121,11 +3146,9 @@ export function mountRace(host: HTMLElement) {
 
     mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
 
-    const farAway = theme === "haram" ? 560 : 240;
-    if (camera.far !== farAway) {
-      camera.far = farAway;
-      camera.updateProjectionMatrix();
-    }
+    // The pyramids are seen from the far end of their street.
+    viewFar = theme === "haram" ? 560 : 240;
+    setView();
     if (theme === "haram") {
       const gate = sampleAt(COURSE.length * GATE_SHARE);
       const giza = buildGiza(gate, Math.atan2(gate.rx, gate.rz), ROAD_HALF);
@@ -4044,6 +4067,7 @@ export function mountRace(host: HTMLElement) {
     paintGarage();
     paintPlayer();
     playTale();
+    offerGift();
   }
 
   let pausedFrom: "grid" | "race" = "race";
@@ -6438,7 +6462,7 @@ export function mountRace(host: HTMLElement) {
 
   /** Seconds left of the last jolt. Everyone seated reacts while it runs. */
   let castJolt = 0;
-  const roomFor = () => (quality === "low" ? 8 : quality === "medium" ? 12 : 14);
+  const roomFor = () => (pickedQuality ? { low: 8, medium: 12, high: 14 }[quality] : DETAIL[detail.level]!.people);
   let castRoom = roomFor();
   let slowFor = 0;
 
@@ -6454,7 +6478,7 @@ export function mountRace(host: HTMLElement) {
     castJolt = Math.max(0, castJolt - dt);
     if (!cast) return;
     // A phone that struggles gets fewer full people, never fewer than eight.
-    if (phase === "race" && castRoom > 8) {
+    if (pickedQuality && phase === "race" && castRoom > 8) {
       slowFor = fps < 45 ? slowFor + dt : Math.max(0, slowFor - dt);
       if (slowFor > 3) {
         castRoom -= 2;
@@ -7684,6 +7708,7 @@ export function mountRace(host: HTMLElement) {
     dropShowcase();
     fillStreet();
     loading.classList.add("is-hidden");
+    offerGift();
   });
 
   let acc = 0;
@@ -7691,8 +7716,46 @@ export function mountRace(host: HTMLElement) {
   let running = true;
 
   let fps = 60;
+  let lookTime = 0;
+  let lookFrames = 0;
+
+  function useDetail() {
+    renderer.setPixelRatio(drawRatio());
+    castRoom = roomFor();
+    setView();
+    // The first moments after a change are spent on the change itself.
+    lookTime = -0.7;
+    lookFrames = 0;
+  }
+
+  /** Watches real driving only: a menu, a pause or a phone that was asleep says nothing about the street. */
+  function watchSpeed(took: number) {
+    if (pickedQuality || phase !== "race" || took > 1) {
+      // The first seconds of a drive are spent getting things ready, so they do not count.
+      lookTime = -3;
+      lookFrames = 0;
+      return;
+    }
+    lookTime += took;
+    if (lookTime <= 0) return;
+    lookFrames += 1;
+    if (lookTime < DETAIL_LOOK) return;
+    const next = tuneDetail(detail, lookFrames / lookTime);
+    lookTime = lookFrames = 0;
+    const moved = next.level !== detail.level;
+    detail = next;
+    if (!moved) return;
+    useDetail();
+    try {
+      localStorage.setItem(DETAIL_KEY, String(detail.level));
+    } catch {
+      /* ignore quota */
+    }
+  }
+
   function frame(now: number) {
     if (!running) return;
+    watchSpeed((now - last) / 1000);
     const delta = Math.min(0.1, (now - last) / 1000);
     last = now;
     fps += (1 / Math.max(0.001, delta) - fps) * 0.08;
@@ -7708,7 +7771,7 @@ export function mountRace(host: HTMLElement) {
     renderer.render(scene, camera);
     if (showPerf) {
       const info = renderer.info.render;
-      perf.textContent = `${Math.round(fps)} fps · ${info.calls} رسم · ${Math.round(info.triangles / 1000)} ألف مثلث`;
+      perf.textContent = `${Math.round(fps)} fps · ${pickedQuality ? "" : `درجة ${arabic(detail.level + 1)}/${arabic(DETAIL.length)} · `}${info.calls} رسم · ${Math.round(info.triangles / 1000)} ألف مثلث`;
     }
     (window as unknown as { __racePerf?: { fps: number; calls: number; triangles: number } }).__racePerf = {
       fps: Math.round(fps),
@@ -7735,6 +7798,10 @@ export function mountRace(host: HTMLElement) {
   function goBack() {
     if (!notesSheet.classList.contains("is-hidden")) {
       closeNotes();
+      return true;
+    }
+    if (!giftSheet.classList.contains("is-hidden")) {
+      giftSheet.classList.add("is-hidden");
       return true;
     }
     if (openBay) {
@@ -7883,7 +7950,7 @@ export function mountRace(host: HTMLElement) {
       phone: navigator.userAgent,
       gpu: String(gl.getParameter(chip ? chip.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
       screen: `${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}`,
-      drawing: `${quality}, ${Math.round(fps)} fps`,
+      drawing: `${pickedQuality ? quality : `auto ${detail.level}`}, ${Math.round(fps)} fps`,
     });
   };
   function openNotes() {
@@ -7916,6 +7983,70 @@ export function mountRace(host: HTMLElement) {
       /* the player changed their mind */
     }
   });
+
+  // --- The gift of the day
+  let gift = readGift(readLocal(GIFT_KEY));
+  const giftSheet = document.createElement("div");
+  giftSheet.className = "notes-sheet gift-sheet is-hidden";
+  giftSheet.setAttribute("role", "dialog");
+  giftSheet.setAttribute("aria-label", "هدية النهارده");
+  host.append(giftSheet);
+  const giftBox = menu.querySelector<HTMLElement>("#gift-card")!;
+  let giftShown = "";
+
+  function paintGift() {
+    const now = giftToday(gift);
+    giftBox.innerHTML = now
+      ? `<button type="button" class="gift-row"><i aria-hidden="true">🎁</i><b>هدية النهارده مستنياك</b><small>اليوم ${arabic(now.index + 1)} من ${arabic(GIFTS.length)}</small></button>`
+      : "";
+    giftBox.querySelector("button")?.addEventListener("click", openGift);
+  }
+
+  const giftWorth = (one: (typeof GIFTS)[number]) => `${arabic(one.cash)} ج${one.extra === "fuel" ? " + بنزين" : one.extra === "fix" ? " + صيانة" : ""}`;
+  function openGift() {
+    const now = giftToday(gift);
+    if (!now) return;
+    const one = GIFTS[now.index]!;
+    giftSheet.innerHTML =
+      `<div class="notes-card"><b>هدية كل يوم</b><p>${now.missed > 0 && gift.step > 0 && gift.step < GIFTS.length ? "وحشتنا! الأيام اللي فاتتك رجّعت الهدية لورا، وتقدر تعوّضها." : "ارجع بكرة تلاقي أكبر منها."}</p>` +
+      `<ol>${GIFTS.map((item, i) => `<li class="${i < now.index ? "is-done" : i === now.index ? "is-now" : ""}"><small>يوم ${arabic(i + 1)}</small><i aria-hidden="true">${i < now.index ? "✅" : item.icon}</i><b>${giftWorth(item)}</b></li>`).join("")}</ol>` +
+      `<button type="button" class="gift-take">خد ${one.name} · ${giftWorth(one)}</button></div>`;
+    giftSheet.classList.remove("is-hidden");
+    giftSheet.querySelector("button")!.addEventListener("click", () => {
+      const taken = takeGift(gift);
+      giftSheet.classList.add("is-hidden");
+      if (!taken || inTale()) return;
+      gift = taken.state;
+      writeLocal(GIFT_KEY, JSON.stringify(gift));
+      wallet += taken.gift.cash;
+      if (taken.gift.extra === "fuel") fuel = 100;
+      if (taken.gift.extra === "fix") condition = 100;
+      saveRig();
+      ensureAudio();
+      finishCheer();
+      paintGift();
+      paintGarage();
+      paintPlayer();
+      shout(`+${arabic(taken.gift.cash)} ج · ${taken.gift.name}`, 2.2);
+    });
+  }
+
+  /** Comes up by itself once a day, on a quiet menu, and never for someone who has not driven yet. */
+  function offerGift() {
+    paintGift();
+    const today = dayKey();
+    if (giftShown === today || phase !== "menu" || inTale() || openStage() === 0 || !giftToday(gift)) return;
+    if (!loading.classList.contains("is-hidden") || !menu.querySelector(".crash-card")!.classList.contains("is-hidden")) return;
+    if (garageOpen || !lifeSheet.classList.contains("is-hidden") || !notesSheet.classList.contains("is-hidden")) return;
+    giftShown = today;
+    openGift();
+  }
+  paintGift();
+  const onReturn = () => {
+    if (!document.hidden) offerGift();
+  };
+  document.addEventListener("visibilitychange", onReturn);
+  disposables.push({ dispose: () => document.removeEventListener("visibilitychange", onReturn) });
 
   const wide = mountLandscape(host, () => {
     if (phase === "race" || phase === "grid") togglePause();
@@ -8547,16 +8678,21 @@ export function mountRace(host: HTMLElement) {
     });
   });
   menu.querySelectorAll<HTMLButtonElement>("[data-gfx]").forEach((button) => {
-    if (button.dataset.gfx === quality) button.classList.add("selected");
+    if (button.dataset.gfx === (pickedQuality ?? "auto")) button.classList.add("selected");
     button.addEventListener("click", () => {
       const next = button.dataset.gfx;
-      if (next !== "low" && next !== "medium" && next !== "high") return;
-      quality = next;
-      castRoom = roomFor();
+      pickedQuality = next === "low" || next === "medium" || next === "high" ? next : null;
+      const old = quality;
+      quality = pickedQuality ?? deviceQuality;
+      try {
+        localStorage.setItem("hara-gfx", pickedQuality ?? "auto");
+      } catch {
+        /* ignore quota */
+      }
       menu.querySelectorAll("[data-gfx]").forEach((el) => el.classList.remove("selected"));
       button.classList.add("selected");
-      const ratio = quality === "low" ? 1 : quality === "medium" ? 1.25 : 1.5;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ratio));
+      useDetail();
+      if (quality === old) return;
       renderer.shadowMap.enabled = quality !== "low";
       sun.castShadow = quality !== "low";
       buildCity();
