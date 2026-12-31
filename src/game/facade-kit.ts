@@ -18,7 +18,7 @@ export function cellRect(cell: Cell): [number, number, number, number] {
 export type Vec = [number, number, number];
 /** Corners go bottom left, bottom right, top right, top left, as seen from the street. */
 export type Quad = { corners: [Vec, Vec, Vec, Vec]; cell: Cell; tint: number };
-export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram";
+export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea";
 /** A wall of glass panels. `u` and `v` say how many times the panel picture repeats. */
 export type GlassWall = { corners: [Vec, Vec, Vec, Vec]; u: number; v: number; tint: number };
 
@@ -33,6 +33,8 @@ export const SHOP_SETS: Record<Theme, readonly string[]> = {
   shubra: ["قطع توك توك", "قهوة", "كشري", "أحذية", "ملابس", "عصير", "خضار", "موبايلات"],
   alex: ["سمك", "آيس كريم", "كافيه", "فطير", "أدوات بحر", "جيلاتي", "صيدلية", "مطعم"],
   haram: ["بردي", "عطور", "بازار", "فندق", "كشري", "هدايا", "صرافة", "مطعم"],
+  nile: ["كازينو", "ترمس", "فلوكة", "ذرة مشوي", "عصير قصب", "كافيه", "سمك", "ورد"],
+  sea: ["عوّامات", "جمبري", "آيس كريم", "مايوهات", "شماسي", "فريسكا", "كافيه", "صيد"],
 };
 
 export type FacadeKit = {
@@ -58,6 +60,8 @@ const PLASTER: Record<Theme, number[]> = {
   shubra: [0xcdb79a, 0xc2a888, 0xd8c4a4, 0xb9a18a, 0xc9b8a4, 0xd2a98c],
   alex: [0xf7f1e2, 0xf3e7c8, 0xe9ddc4, 0xf8f5ee, 0xdce6ea, 0xf0dcc0],
   haram: [0xe6cfa2, 0xd9bd8c, 0xefe0bf, 0xcfae80, 0xe9d6b4, 0xdcc6a4],
+  nile: [0xf0dfc0, 0xe8cfa4, 0xdfe4d8, 0xf3e6cc, 0xe3b893, 0xd4c3a2],
+  sea: [0xfafaf5, 0xeef4f6, 0xf6efe0, 0xdcebf1, 0xf3e4cf, 0xffffff],
 };
 const SHUTTERS = [0x3f7d5a, 0x7a4a2c, 0x3c6f94, 0x5b7a3a, 0x8a5a34];
 const CLOTH = [0xf7f7f4, 0xd3455b, 0x2f68b4, 0xf2c14e, 0x5fa87a, 0xe98a4a];
@@ -195,7 +199,7 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     }
   }
 
-  if (!modern && theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "haram") hangBunting(kit, samples, roadHalf);
+  if (!modern && theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "haram" && theme !== "nile" && theme !== "sea") hangBunting(kit, samples, roadHalf);
   return kit;
 }
 

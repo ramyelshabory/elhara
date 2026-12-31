@@ -24,11 +24,15 @@ type Dice = () => number;
 /** Spreads the stops along the loop and slides each one off anything that is in its way. */
 export function layStops(length: number, blocked: (s: number) => boolean): number[] {
   const wrap = (s: number) => ((s % length) + length) % length;
+  const laid: number[] = [];
+  const crowded = (s: number) => laid.some((other) => Math.min(wrap(s - other), wrap(other - s)) < 12);
   return STOP_NAMES.map((_, index) => {
     const home = ((index + 0.5) * length) / STOP_NAMES.length;
-    for (let step = 0; step < 24; step++) {
+    for (let step = 0; step < length; step++) {
       const s = wrap(home + (step % 2 ? 1 : -1) * Math.ceil(step / 2) * 2);
-      if (!blocked(s)) return s;
+      if (blocked(s) || crowded(s)) continue;
+      laid.push(s);
+      return s;
     }
     return wrap(home);
   }).sort((a, b) => a - b);

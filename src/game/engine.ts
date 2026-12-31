@@ -26,10 +26,13 @@ import { DETAIL, DETAIL_KEY, DETAIL_LOOK, DETAIL_START, newDetail, tuneDetail } 
 import { GIFTS, GIFT_KEY, giftToday, readGift, takeGift } from "./daily-gift";
 import { DEAL_MOOD, HAGGLE_KEY, TEMPERS, driverSays, haggleOver, pickTemper, riderSays, settleHaggle, type Move, type Outcome, type Temper } from "./haggle";
 import { CALLER_SPOT, MICRO_DOOR, buildMicroModel, microSeat } from "./micro-model";
-import { MICRO_SEATS, callerSays, microDoor, microGoal, microSays, newMicro, rollOn, waitForMicro, wantOff, wantOn, type Micro } from "./micro";
+import { MICRO_SEATS, callerSays, microDoor, microFare, microGoal, microSays, newMicro, rollOn, waitForMicro, wantOff, wantOn, type Micro } from "./micro";
+import { EYES, buildCabin, type CabinKind } from "./cabin";
+import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel, swimShare, type WaterZone } from "./water";
+import { buildFloats, buildWater, makeFoam } from "./water-scene";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
-import { mountDashboard, type DashState } from "./dashboard";
+import { CAMERAS, CAMERA_NAMES, mountDashboard, type DashState } from "./dashboard";
 import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, orderStars, pickFront, type Spot } from "./delivery";
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
 import { guestPays, sendToGiza, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
@@ -261,6 +264,8 @@ const RACE_TRACKS: Track[] = [
 ];
 
 let ROAD_HALF = RACE_TRACKS[0]!.half;
+/** The water of the road being driven, if it has any. */
+let WATER: WaterZone | null = null;
 const STEP = 1 / 60;
 
 type CourseSample = {
@@ -531,6 +536,7 @@ export function mountRace(host: HTMLElement) {
     "<div data-fold-body='set'>" +
     "<button type='button' class='download' data-act='lesson'>إعادة شرح اللعب</button>" +
     "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم · لتجربة الموبايل</button>" +
+    "<button type='button' class='download' data-act='camera'></button>" +
     "<button type='button' class='download' data-act='haggle'></button>" +
     "<button type='button' class='download' data-act='notes'>تقارير الأعطال</button>" +
     "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
@@ -663,7 +669,14 @@ export function mountRace(host: HTMLElement) {
   perf.className = "perf is-hidden";
   host.append(perf);
   let showPerf = false;
-  const dash: DashState = { camera: "chase", radio: false, lights: false, map: true, rival: true };
+  let savedCamera: DashState["camera"] = "chase";
+  try {
+    const kept = localStorage.getItem("hara-camera");
+    savedCamera = CAMERAS.find((name) => name === kept) ?? "chase";
+  } catch {
+    /* the usual view */
+  }
+  const dash: DashState = { camera: savedCamera, radio: false, lights: false, map: true, rival: true };
   const dashboard = mountDashboard(hud, dash, (what, note) => {
     shout(note, 0.9);
     if (what === "rival") {
@@ -674,7 +687,14 @@ export function mountRace(host: HTMLElement) {
     if (what === "lights") applyAtmosphere();
     if (what === "radio") playRadio();
     // Coming back from the driver's seat, the camera starts behind the vehicle and not inside it.
-    if (what === "camera" && dash.camera === "chase" && player) camera.position.set(player.x + Math.sin(player.yaw) * 5, 2.4, player.z + Math.cos(player.yaw) * 5);
+    if (what === "camera") {
+      try {
+        localStorage.setItem("hara-camera", dash.camera);
+      } catch {
+        /* ignore quota */
+      }
+    }
+    if (what === "camera" && dash.camera !== "hood" && dash.camera !== "cabin" && player) camera.position.set(player.x + Math.sin(player.yaw) * 5, 2.4, player.z + Math.cos(player.yaw) * 5);
   });
 
   const placeEl = hud.querySelector<HTMLElement>("[data-k='place']")!;
@@ -2588,6 +2608,7 @@ export function mountRace(host: HTMLElement) {
   let streetClock = 0;
   function moveStreet(dt: number) {
     streetClock += dt;
+    waterMove?.(streetClock, dt);
     for (const train of trains) {
       train.s += train.speed * dt;
       const way = Math.sign(train.speed);
@@ -2620,6 +2641,13 @@ export function mountRace(host: HTMLElement) {
     }
   }
 
+  const wrapS = (s: number) => ((s % COURSE.length) + COURSE.length) % COURSE.length;
+  const zAt = (s: number) => sampleAt(wrapS(s)).z;
+  const wetAt = (s: number, margin = 0) => isWet(WATER, zAt(s), margin);
+  /** The first dry place from here on, for anyone who has to stand somewhere. */
+  const dry = (s: number, margin = 9) => dryFrom(WATER, s, zAt, margin);
+  let waterMove: ((time: number, dt: number) => void) | null = null;
+
   function buildCity() {
     for (const item of cityOwned) item.dispose();
     cityOwned = [];
@@ -2644,8 +2672,9 @@ export function mountRace(host: HTMLElement) {
     lampSpots.length = 0;
     const theme = RACE_TRACKS.find((track) => track.id === trackId)?.theme ?? "hara";
     dressAtlas(theme);
-    street = planStreet(theme, ROAD_HALF, COURSE.length, sampleAt, (s) => onServiceBay(((s % COURSE.length) + COURSE.length) % COURSE.length, COURSE.length, 3));
+    street = planStreet(theme, ROAD_HALF, COURSE.length, sampleAt, (s) => onServiceBay(((s % COURSE.length) + COURSE.length) % COURSE.length, COURSE.length, 3) || wetAt(s, 6));
     const plan = street;
+    const wetLot = WATER && { x: 0, z: (WATER.from + WATER.to) / 2, rx: 1, rz: 0, w: 4000, d: WATER.to - WATER.from + 8 };
     const seaside = theme === "corniche" || theme === "alex";
     if (trackId === "corniche") {
       groundMat.color.setHex(0x8eae9c);
@@ -2671,6 +2700,14 @@ export function mountRace(host: HTMLElement) {
       groundMat.color.setHex(0x8f9a62);
       roadMat.color.setHex(0x97979a);
       sidewalkMat.color.setHex(0xdcccae);
+    } else if (theme === "nile") {
+      groundMat.color.setHex(0x8f9a62);
+      roadMat.color.setHex(0x97979a);
+      sidewalkMat.color.setHex(0xe0d2b4);
+    } else if (theme === "sea") {
+      groundMat.color.setHex(0xe8d3a0);
+      roadMat.color.setHex(0xa6a7a8);
+      sidewalkMat.color.setHex(0xf6f0e2);
     } else if (theme === "shubra") {
       groundMat.color.setHex(0x9c8462);
       roadMat.color.setHex(0x77736e);
@@ -2692,11 +2729,23 @@ export function mountRace(host: HTMLElement) {
       minZ = Math.min(minZ, point.z);
       maxZ = Math.max(maxZ, point.z);
     }
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + 170, maxZ - minZ + 170), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set((minX + maxX) / 2, -0.04, (minZ + maxZ) / 2);
-    ground.receiveShadow = true;
-    city.add(ground);
+    // Land ends at the shore. Without water it is one piece.
+    const lands: Array<[number, number]> = [];
+    if (!WATER) lands.push([minZ - 85, maxZ + 85]);
+    else {
+      if (WATER.from > minZ - 85) lands.push([minZ - 140, WATER.from]);
+      if (WATER.to < maxZ + 85) lands.push([WATER.to, maxZ + 140]);
+    }
+    for (const [from, to] of lands) {
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + (WATER ? 700 : 170), to - from), groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.set((minX + maxX) / 2, -0.04, (from + to) / 2);
+      ground.receiveShadow = true;
+      city.add(ground);
+    }
+    /** The road follows the slipway down, and is not drawn where it lies on the bottom. */
+    const sunk = (i: number, j: number) => roadGone(WATER, COURSE.samples[i]!.z) && roadGone(WATER, COURSE.samples[j]!.z);
+    const lift = (z: number) => roadLevel(WATER, z);
 
     function ribbon(half: number, y: number, colorHex: number, rough = 0.86) {
       const samples = COURSE.samples;
@@ -2706,14 +2755,15 @@ export function mountRace(host: HTMLElement) {
       const indices: number[] = [];
       for (let i = 0; i < count; i++) {
         const point = samples[i]!;
-        positions.set([point.x - point.rx * half, y, point.z - point.rz * half], i * 6);
-        positions.set([point.x + point.rx * half, y, point.z + point.rz * half], i * 6 + 3);
+        positions.set([point.x - point.rx * half, y + lift(point.z), point.z - point.rz * half], i * 6);
+        positions.set([point.x + point.rx * half, y + lift(point.z), point.z + point.rz * half], i * 6 + 3);
         const v = point.s * 0.08;
         uvs.set([0, v], i * 4);
         uvs.set([1, v], i * 4 + 2);
       }
       for (let i = 0; i < count; i++) {
         const j = (i + 1) % count;
+        if (sunk(i, j)) continue;
         const a = i * 2;
         const b = a + 1;
         const c = j * 2;
@@ -2746,6 +2796,8 @@ export function mountRace(host: HTMLElement) {
         const ib = ia + 1;
         const ja = j * 2;
         const jb = ja + 1;
+        // Sidewalks stop at the shore.
+        if (isWet(WATER, samples[i]!.z) || isWet(WATER, samples[j]!.z)) continue;
         if (b < a) indices.push(ia, ja, ib, ib, ja, jb);
         else indices.push(ia, ib, ja, ib, jb, ja);
       }
@@ -2834,11 +2886,12 @@ export function mountRace(host: HTMLElement) {
         const cx = point.x + point.rx * offset;
         const cz = point.z + point.rz * offset;
         const half = width * 0.5;
-        positions.set([cx - point.rx * half, y, cz - point.rz * half], i * 6);
-        positions.set([cx + point.rx * half, y, cz + point.rz * half], i * 6 + 3);
+        positions.set([cx - point.rx * half, y + lift(point.z), cz - point.rz * half], i * 6);
+        positions.set([cx + point.rx * half, y + lift(point.z), cz + point.rz * half], i * 6 + 3);
       }
       for (let i = 0; i < count; i++) {
         const j = (i + 1) % count;
+        if (sunk(i, j)) continue;
         const a = i * 2;
         const b = a + 1;
         const c = j * 2;
@@ -2863,6 +2916,7 @@ export function mountRace(host: HTMLElement) {
       let n = 0;
       for (let i = phase; i < lineSamples.length; i += stride) {
         const point = lineSamples[i]!;
+        if (isWet(WATER, point.z, 1)) continue;
         dummy.position.set(point.x + point.rx * offset, 0.1, point.z + point.rz * offset);
         dummy.rotation.set(0, point.yaw, 0);
         dummy.scale.set(1, 1, 1);
@@ -2914,8 +2968,9 @@ export function mountRace(host: HTMLElement) {
       theme,
       adMaterials.length,
       quality === "low",
-      plan,
+      wetLot ? { ...plan, avoid: [...plan.avoid, wetLot] } : plan,
     );
+    if (WATER) kit.people = kit.people.filter((person) => !isWet(WATER, person.z, 5));
     kit.boxes.push(...plan.boxes);
     kit.rounds.push(...plan.rounds);
     placeFacades(kit, adMaterials);
@@ -2929,6 +2984,7 @@ export function mountRace(host: HTMLElement) {
     const crowdStep = quality === "low" ? 6 : 3;
     for (let i = 0; i < samples.length && persons.length < crowdCap; i += crowdStep) {
       const point = samples[i]!;
+      if (isWet(WATER, point.z, 5)) continue;
       for (const side of plan.crowd.left ? ([-1, 1] as const) : ([1] as const)) {
       if (persons.length >= crowdCap) break;
         const along = (rand() - 0.5) * 1.4;
@@ -2942,7 +2998,7 @@ export function mountRace(host: HTMLElement) {
             yaw: Math.atan2(side * point.rx, side * point.rz),
             spot: "street",
             scale,
-            ...(persons.length % 3 === 0
+            ...(persons.length % 3 === 0 && !WATER
               ? { walk: { s: point.s, out: side * (ROAD_HALF + 0.85 + rand() * 0.35), speed: (rand() > 0.5 ? 1 : -1) * (0.7 + rand() * 0.55) } }
               : {}),
           });
@@ -3048,6 +3104,7 @@ export function mountRace(host: HTMLElement) {
     let lampCount = 0;
     for (let i = 0; i < COURSE.samples.length && lampCount < 48; i += quality === "low" ? 16 : 10) {
       const point = COURSE.samples[i]!;
+      if (isWet(WATER, point.z, 3)) continue;
       const side = i % 20 === 0 ? -1 : 1;
       const out = ROAD_HALF + 0.15;
       dummy.position.set(point.x + point.rx * side * out, lampHigh / 2, point.z + point.rz * side * out);
@@ -3120,6 +3177,7 @@ export function mountRace(host: HTMLElement) {
       const kind = kinds[hazardNo % 2]!;
       hazardNo++;
       const point = sampleAt(s);
+      if (isWet(WATER, point.z, 6)) continue;
       const side = ((hazardNo % 5) - 2) * ROAD_HALF * 0.22;
       const group = new THREE.Group();
       if (kind === "bump") {
@@ -3166,7 +3224,7 @@ export function mountRace(host: HTMLElement) {
     if (nameBoard) disposables.push(nameBoard);
     const placeFood = (kind: FoodKind, cartS: number, sideSign: number) => {
       // The cart and the parking box behind it both stay clear of the service bays.
-      if (onServiceBay(cartS, COURSE.length) || onServiceBay(cartS - FOOD_BAY_BACK, COURSE.length)) return;
+      if (onServiceBay(cartS, COURSE.length) || onServiceBay(cartS - FOOD_BAY_BACK, COURSE.length) || wetAt(cartS, 8) || wetAt(cartS - FOOD_BAY_BACK, 8)) return;
       const point = sampleAt(cartS);
       const side = sideSign * (ROAD_HALF - 1.2);
       const group = buildFoodCart(kind, mat, cartBulbMat, nameMat);
@@ -3204,8 +3262,23 @@ export function mountRace(host: HTMLElement) {
     mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
 
     // The pyramids are seen from the far end of their street.
-    viewFar = theme === "haram" ? 560 : 240;
+    viewFar = theme === "haram" ? 560 : WATER ? 420 : 240;
     setView();
+    waterMove = null;
+    if (WATER) {
+      const zone = WATER;
+      const all = COURSE.samples;
+      const crossings = all.flatMap((point, i) => {
+        const next = all[(i + 1) % all.length]!;
+        return isWet(zone, point.z) !== isWet(zone, next.z) ? [{ x: (point.x + next.x) / 2, z: Math.abs(point.z - zone.to) < Math.abs(point.z - zone.from) ? zone.to : zone.from }] : [];
+      });
+      const buoys = all.flatMap((point, i) => (i % 5 === 0 && isWet(zone, point.z, -12) ? ([-1, 1] as const).map((side) => ({ x: point.x + point.rx * side * (ROAD_HALF + 0.3), z: point.z + point.rz * side * (ROAD_HALF + 0.3), side })) : []));
+      const made = buildWater(zone, crossings, ROAD_HALF, buoys, mat);
+      mergeStatic(made.still);
+      city.add(made.group);
+      disposables.push(...made.owned);
+      waterMove = made.move;
+    }
     if (theme === "haram") {
       const gate = sampleAt(COURSE.length * GATE_SHARE);
       const giza = buildGiza(gate, Math.atan2(gate.rx, gate.rz), ROAD_HALF);
@@ -3474,10 +3547,86 @@ export function mountRace(host: HTMLElement) {
     };
   }
 
+  const foam = makeFoam();
+  scene.add(foam.mesh);
+  disposables.push(foam);
+
+  /** Puts a vehicle on the slipway or on the water, with its floats out. */
+  function floatOn(root: THREE.Object3D, kind: VehicleId, yaw: number, phase: number) {
+    let floats = root.userData.floats as THREE.Group | undefined;
+    const swim = swimShare(WATER, root.position.z);
+    if (floats) floats.visible = swim > 0.02;
+    if (!WATER) return;
+    const long = HULL[kind][1];
+    const front = rideLevel(WATER, root.position.z - Math.cos(yaw) * long);
+    const back = rideLevel(WATER, root.position.z + Math.cos(yaw) * long);
+    const wave = swim * (WATER.kind === "sea" ? 1 : 0.45);
+    const clock = streetClock * 1.7 + phase;
+    root.position.y += (front + back) / 2 + wave * Math.sin(clock) * 0.06;
+    root.rotation.order = "YXZ";
+    root.rotation.set(Math.atan2(front - back, long * 2) + wave * Math.sin(clock * 0.83) * 0.045, yaw, wave * Math.cos(clock * 0.71) * 0.05);
+    if (swim <= 0.02) return;
+    if (!floats) {
+      floats = buildFloats(HULL[kind], mat);
+      root.userData.floats = floats;
+      root.add(floats);
+    }
+    floats.visible = true;
+    floats.scale.set(0.4 + swim * 0.6, 0.2 + swim * 0.8, 0.4 + swim * 0.6);
+  }
+
+  let swimNow = 0;
+  let foamCd = 0;
+  let waterTalkCd = 0;
+  let waterTurn = 0;
+
+  /** The moment of going in or out, and the white trail between them. */
+  function swimAlong(me: Actor, dt: number) {
+    const before = swimNow;
+    swimNow = swimShare(WATER, me.z);
+    foam.step(dt);
+    waterTalkCd = Math.max(0, waterTalkCd - dt);
+    if (!WATER) return;
+    const fx = -Math.sin(me.yaw);
+    const fz = -Math.cos(me.yaw);
+    const into = before < 0.5 && swimNow >= 0.5;
+    const outOf = before >= 0.5 && swimNow < 0.5;
+    if (into || outOf) {
+      const [wide, long] = HULL[me.kind];
+      foam.splash(me.x + fx * long, me.z + fz * long, 0.6 + Math.min(1, Math.abs(me.speed) / 14));
+      foam.splash(me.x + fx * long * 0.4, me.z + fz * long * 0.4, 0.5 + wide * 0.4);
+      noiseBurst(0.5, 0.12, 900);
+      noiseBurst(0.7, 0.07, 420, 0.12);
+      if (into) shout("بتعوم! كمّل بنزين عادي", 1.4);
+      const rider = aboard()[0] ?? (passenger?.phase === "sit" && passenger.voice !== "crate" ? { woman: passenger.voice === "woman" } : null);
+      const stranger = !!guest();
+      if (waterTalkCd <= 0 && bubbleLeft <= 0) {
+        waterTalkCd = 26;
+        waterTurn += 1;
+        const voice: RiderVoice = rider?.woman ? "woman" : "man";
+        const answer = WATER_LINES.driver[waterTurn % WATER_LINES.driver.length]!;
+        if (rider && !stranger) {
+          const list = into ? WATER_LINES.in[voice] : WATER_LINES.out[voice];
+          const words = list[waterTurn % list.length]!;
+          speakPassenger(words, voice, talkHold(words), into ? "mad" : "glad");
+          if (into) reply = { said: answer, left: talkHold(words) };
+        } else if (into) say(answer);
+      }
+    }
+    foamCd -= dt;
+    if (swimNow > 0.5 && Math.abs(me.speed) > 1 && foamCd <= 0) {
+      foamCd = 0.085;
+      const [wide, long] = HULL[me.kind];
+      const way = Math.sign(me.speed);
+      for (const side of [-1, 1]) foam.trail(me.x - fx * long * way - fz * side * wide, me.z - fz * long * way + fx * side * wide, -fz * side * 0.7, fx * side * 0.7, 0.5 + wide * 0.5);
+    }
+  }
+
   function syncActor(actor: Actor, dt: number, steerVisual: number) {
     actor.root.position.set(actor.x, actor.hop, actor.z);
     actor.hop = Math.max(0, actor.hop - dt * 1.6);
     actor.root.rotation.set(0, actor.yaw, 0);
+    floatOn(actor.root, actor.kind, actor.yaw, actor.phase);
     const rigged = actor.root.userData.rig as TukRig | undefined;
     // A two-wheeler leans into the bend as a whole. On the rest only the body leans, so the wheels stay on the road.
     const twoWheels = actor.kind === "scooter" || actor.kind === "bicycle";
@@ -3668,7 +3817,7 @@ export function mountRace(host: HTMLElement) {
     face.classList.toggle("is-hidden", !riding);
     if (!player || !riding) return;
     camera.updateMatrixWorld();
-    if (dash.camera === "hood") {
+    if (dash.camera === "hood" || dash.camera === "cabin") {
       // The vehicle is behind this camera, so the face stays in the middle of the screen.
       const icon = moodFace(mood);
       if (face.textContent !== icon) face.textContent = icon;
@@ -4104,6 +4253,7 @@ export function mountRace(host: HTMLElement) {
 
   function returnToMenu() {
     phase = "menu";
+    menu.querySelector("[data-act='camera']")!.textContent = `الكاميرا: ${CAMERA_NAMES[dash.camera]}`;
     endCoach(false);
     if (story) unpackStory(story);
     if (legend) unpackLegend(legend);
@@ -4497,9 +4647,9 @@ export function mountRace(host: HTMLElement) {
   function freeCurb(from: number) {
     const len = Math.max(1, COURSE.length);
     let s = from;
-    for (let guard = 0; guard < 14; guard++) {
+    for (let guard = 0; guard < (WATER ? 160 : 14); guard++) {
       const here = ((s % len) + len) % len;
-      const busy = bays.some((bay) => nearestCourse(bay.x, bay.z, bay.s).side > 0 && Math.abs(loopGap(here, bay.s, len)) < 6.5);
+      const busy = wetAt(here, 9) || bays.some((bay) => nearestCourse(bay.x, bay.z, bay.s).side > 0 && Math.abs(loopGap(here, bay.s, len)) < 6.5);
       if (!busy && !onServiceBay(here, len)) break;
       s += 4;
     }
@@ -5184,6 +5334,7 @@ export function mountRace(host: HTMLElement) {
       { kind: "fix" as const, title: "صيانة", color: 0xc45512, ink: "#f7f1e6", at: BAY_OFFSETS[2] },
     ];
     for (const mark of stationMarks(COURSE.length)) {
+      if (BAY_OFFSETS.some((off) => wetAt(mark + off, 5))) continue;
       for (const bay of shops) {
         const point = sampleAt(mark + bay.at);
         const padSide = Math.max(1.6, ROAD_HALF - 2.05);
@@ -5476,6 +5627,21 @@ export function mountRace(host: HTMLElement) {
       }
       return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 ? 1 : -1, born: shiftElapsed, passed: false };
     });
+    if (WATER) {
+      let last = -Infinity;
+      for (const offer of lives) {
+        let s = dry(Math.max(offer.pickS, last + 11));
+        while (onServiceBay(wrapS(s), len)) s = dry(s + 5);
+        offer.pickS = last = s;
+        const end = dry(s + offer.meters);
+        const meters = Math.round(end - s);
+        let swims = false;
+        for (let at = s; at < end && !swims; at += 6) swims = wetAt(at);
+        // A swim takes longer than the same road, and nobody is dropped off in the middle of it.
+        if (swims) offer.clock = Math.round(((offer.clock * meters) / offer.meters) * 1.3) + 5;
+        offer.meters = meters;
+      }
+    }
     if (haggling && !learning())
       for (const offer of lives) {
         const temper = !offer.haul && !offer.vip && riderFrom(offer.name) === "egypt" ? pickTemper(Math.random(), Math.random()) : null;
@@ -5947,7 +6113,7 @@ export function mountRace(host: HTMLElement) {
     if (arrowDir.lengthSq() < 0.04) return;
     arrowDir.normalize();
     taxiArrow.visible = true;
-    taxiArrow.position.set(player.x, (lineJob() ? 3.75 : 2.95) + Math.sin(raceTime * 6) * 0.12, player.z);
+    taxiArrow.position.set(player.x, player.root.position.y + (lineJob() ? 3.75 : 2.95) + Math.sin(raceTime * 6) * 0.12, player.z);
     taxiArrow.quaternion.setFromUnitVectors(arrowUp, arrowDir);
   }
 
@@ -5960,6 +6126,7 @@ export function mountRace(host: HTMLElement) {
       const id = trafficIds()[traffic.length % trafficIds().length]!;
       const kit = ours ? taxiKitFor("tuk") : variantById(id);
       const built = buildVehicle(kit.family, "boy", kit, false, true);
+      built.root.userData.family = kit.family;
       if (ours) built.visual.add(garagePlate(built.root, built.visual));
       for (const wheel of built.wheels) bakeColors(wheel.pivot, bakedMat);
       const spinning = built.wheels.map((wheel) => wheel.pivot);
@@ -6055,7 +6222,8 @@ export function mountRace(host: HTMLElement) {
       const x = point.x + point.rx * car.lane;
       const z = point.z + point.rz * car.lane;
       car.root.position.set(x, 0, z);
-      car.root.rotation.y = point.yaw;
+      car.root.rotation.set(0, point.yaw, 0);
+      floatOn(car.root, car.root.userData.family as VehicleId, point.yaw, car.halfLong * 3 + car.home);
       for (const wheel of car.wheels) wheel.pivot.rotation.x += (car.speed * dt) / Math.max(0.18, wheel.radius);
 
       const fx = -Math.sin(point.yaw);
@@ -6329,6 +6497,7 @@ export function mountRace(host: HTMLElement) {
     const len = COURSE.length;
     const near = (a: number, b: number) => Math.abs(loopGap(a, b, len));
     const taken = (s: number) =>
+      wetAt(s, 8) ||
       bays.some((bay) => near(bay.s, s) < BAY_HALF.long + STOP_HALF.long + 1) ||
       hazards.some((item) => item.side > 0 && item.kind !== "cat" && near(item.s, s) < STOP_HALF.long + 2.6);
     line = newLine(layStops(len, taken), len, Math.random, RACE_TRACKS.find((track) => track.id === trackId)?.stops);
@@ -6522,7 +6691,7 @@ export function mountRace(host: HTMLElement) {
   const microFree = (s: number) => {
     const len = COURSE.length;
     const near = (a: number) => Math.abs(loopGap(a, s, len));
-    return !bays.some((bay) => near(bay.s) < BAY_HALF.long + 5) && !hazards.some((item) => item.side > 0 && item.kind !== "cat" && near(item.s) < 4);
+    return !wetAt(s, 8) && !bays.some((bay) => near(bay.s) < BAY_HALF.long + 5) && !hazards.some((item) => item.side > 0 && item.kind !== "cat" && near(item.s) < 4);
   };
   const curbSpot = (s: number) => {
     const at = sampleAt(((s % COURSE.length) + COURSE.length) % COURSE.length);
@@ -6598,6 +6767,10 @@ export function mountRace(host: HTMLElement) {
       walkers.push({ no: walkerNo++, woman: rider.woman, id: -1, from: doorSpot.clone(), to: new THREE.Vector3(out.x + out.at.rx, 0, out.z + out.at.rz), t: 0, time: 1.4, color: rider.color, yaw: out.yaw - Math.PI / 2 });
       if (!rider.missed && movedHere === 1 && microTurn % 2 === 0 && bubbleLeft <= 0) speakPassenger(microSays("thanks", rider.woman, 0), voice, 1.5, "glad");
     } else {
+      if (WATER) {
+        rider.left = dry(me.along + rider.left, 12) - me.along;
+        rider.fare = microFare(rider.left);
+      }
       const from = curbSpot(move.from.s);
       walkers.push({ no: walkerNo++, woman: rider.woman, id: rider.id, from: new THREE.Vector3(from.x, 0, from.z), to: doorSpot.clone(), t: 0, time: 0.8, color: rider.color, yaw: from.yaw + Math.PI / 2 });
       mood += (MOOD_START - mood) * 0.1;
@@ -6607,6 +6780,33 @@ export function mountRace(host: HTMLElement) {
     lineMost = Math.max(lineMost, micro.riders.length);
     if (micro.riders.length >= MICRO_SEATS - 2) bestCombo = Math.max(bestCombo, 1.5);
     showMicroSeats();
+  }
+
+  // --- The view from the driver's seat
+  let cabin: (ReturnType<typeof buildCabin> & { key: string }) | null = null;
+  const cabinEye = new THREE.Vector3();
+  const cabinKind = (): CabinKind => (playMode === "taxi" ? job : ({ tuktuk: "tuk", moto: "cargo", bus: "bus", car: "car", scooter: "scooter", bicycle: "bicycle" } as const)[player?.kind ?? "tuktuk"]);
+
+  /** The vehicle's own body is put away while the driver looks out of it, and a cabin made for the eye takes its place. */
+  function seatCabin(me: Actor, inside: boolean, steer: number, dt: number) {
+    me.visual.visible = !inside;
+    if (!inside) {
+      if (cabin) cabin.group.visible = false;
+      return;
+    }
+    const kind = cabinKind();
+    const coat = taxiKit().paint;
+    const key = `${kind} ${coat} ${driverNow().shirt}`;
+    if (cabin?.key !== key) {
+      cabin?.group.removeFromParent();
+      cabin?.group.traverse((node) => {
+        if (node instanceof THREE.Mesh) node.geometry.dispose();
+      });
+      cabin = { ...buildCabin(kind, coat, driverNow().shirt, mat, glowPaint), key };
+    }
+    if (cabin.group.parent !== me.root) me.root.add(cabin.group);
+    cabin.group.visible = true;
+    cabin.move(steer, Math.abs(me.speed), raceTime, dt);
   }
 
   function updateMicro(dt: number) {
@@ -7218,7 +7418,7 @@ export function mountRace(host: HTMLElement) {
     if (arrowDir.lengthSq() > 0.04) {
       arrowDir.normalize();
       taxiArrow.visible = true;
-      taxiArrow.position.set(player.x, 2.95 + Math.sin(raceTime * 6) * 0.12, player.z);
+      taxiArrow.position.set(player.x, player.root.position.y + 2.95 + Math.sin(raceTime * 6) * 0.12, player.z);
       taxiArrow.quaternion.setFromUnitVectors(arrowUp, arrowDir);
     }
     if (hungry) {
@@ -7314,7 +7514,6 @@ export function mountRace(host: HTMLElement) {
     swerve = createSwerveTracker();
     swerveRest = 0;
     dash.radio = playMode === "race";
-    dash.camera = "chase";
     dashboard.paint();
     dashboard.showTarget(playMode === "taxi");
     hideTaxi();
@@ -7477,6 +7676,15 @@ export function mountRace(host: HTMLElement) {
     ctx.beginPath();
     ctx.arc(cx, cy, w / 2 - 3, 0, Math.PI * 2);
     ctx.clip();
+    if (WATER) {
+      ctx.fillStyle = "rgba(34, 116, 160, 0.95)";
+      ctx.beginPath();
+      for (const [x, z] of [[me.x - 400, WATER.from], [me.x + 400, WATER.from], [me.x + 400, WATER.to], [me.x - 400, WATER.to]] as const) {
+        const q = project(x, z);
+        ctx.lineTo(q.x, q.y);
+      }
+      ctx.fill();
+    }
     ctx.strokeStyle = "rgba(239, 226, 207, 0.8)";
     ctx.lineWidth = 6;
     ctx.beginPath();
@@ -7660,7 +7868,8 @@ export function mountRace(host: HTMLElement) {
     steerNow = steer;
     hitRest = Math.max(0, hitRest - dt);
     const horn = touchState.horn || hornLatch || pressed("Space") || pressed("KeyH");
-    const drifting = brake > 0 && Math.abs(steer) > 0.35 && player.speed > 6;
+    swimAlong(player, dt);
+    const drifting = brake > 0 && Math.abs(steer) > 0.35 && player.speed > 6 && swimNow < 0.5;
     if (playMode === "taxi" && taxiStep === "drop" && drifting && !driftHeld) tripDrifts += 1;
     driftHeld = drifting;
     const mine = playMode === "taxi";
@@ -7702,15 +7911,15 @@ export function mountRace(host: HTMLElement) {
     if (handling || haggle) player.speed = player.lat = 0;
     if (playMode === "taxi") {
       // However bad things get, the tuk can still reach the next station.
-      const pace = Math.max(0.4, driveFactor(pedals() ? 100 : fuel, condition) * jobPace(job, taxiStep === "drop") * (hungry ? 0.78 : 1) * wearPace(workshop.tyres, pedals() ? 0 : workshop.oil));
+      const pace = Math.max(0.4, driveFactor(pedals() ? 100 : fuel, condition) * jobPace(job, taxiStep === "drop") * (hungry ? 0.78 : 1) * wearPace(workshop.tyres, pedals() ? 0 : workshop.oil)) * (1 - swimNow * (1 - SWIM.pace));
       player.speed = clamp(player.speed, -4.2 * pace, nitroTop(stats.max, boosting) * pace);
     }
 
     const speedFactor = clamp(Math.abs(player.speed) / 3.2, 0, 1);
     const hold = driverNow().swerveGrip;
-    const grip = WEATHERS[weatherId].grip * hold;
+    const grip = WEATHERS[weatherId].grip * hold * (1 - swimNow * (1 - SWIM.grip));
     const reverse = player.speed >= 0 ? 1 : -1;
-    player.yaw += steer * stats.turn * hold * (drifting ? 1.25 : 1) * speedFactor * reverse * dt;
+    player.yaw += steer * stats.turn * (1 - swimNow * (1 - SWIM.turn)) * hold * (drifting ? 1.25 : 1) * speedFactor * reverse * dt;
     if (drifting) {
       player.lat += steer * player.speed * 1.25 * dt;
       player.lat *= Math.exp(-1.7 * grip * dt);
@@ -7739,8 +7948,11 @@ export function mountRace(host: HTMLElement) {
       player.lat *= 0.6;
       shake = Math.max(shake, 0.16);
       if (sayCd <= 0 && intoWall > 0.25) {
-        scratch(3);
-        shout("حكّيت في الحيطة!", 0.7);
+        if (swimNow > 0.5) shout("خليك بين العوّامات", 0.8);
+        else {
+          scratch(3);
+          shout("حكّيت في الحيطة!", 0.7);
+        }
         sayCd = 1.4;
       }
     }
@@ -8000,23 +8212,32 @@ export function mountRace(host: HTMLElement) {
     const dist = near * ((bus ? 8.4 : me.kind === "car" ? 5.6 : 4.7)) + (tall ? 0.9 : 0) + Math.min(1.1, Math.abs(me.speed) * 0.06);
     const shoulder = 0.35;
     camDesired.set(me.x - fx * dist + rx * shoulder, ((tall ? 2.75 : 2.3) + (bus ? 1.75 : 0)) * (near < 1 ? 0.84 : 1), me.z - fz * dist + rz * shoulder);
-    if (dash.camera === "hood") {
+    const inside = dash.camera === "cabin" && !handling?.own;
+    seatCabin(me, inside, steer, dt);
+    const low = me.root.position.y;
+    camDesired.y += low;
+    if (inside) {
+      const [ex, ey, ez] = EYES[cabinKind()];
+      me.root.updateMatrixWorld();
+      camera.position.copy(me.root.localToWorld(cabinEye.set(ex, ey, ez)));
+      look.copy(me.root.localToWorld(cabinEye.set(ex * 0.5 - steer * 0.9, ey - (tall ? 1.9 : 1.25), ez - 12)));
+    } else if (dash.camera === "hood") {
       // The driver's view, just behind the glass.
       const [ahead, high] = bus ? [2.75, 1.95] : me.kind === "car" ? [1.0, 1.32] : me.kind === "tuktuk" ? [1.2, 1.3] : [0.75, 1.38];
-      camera.position.set(me.x + fx * ahead, high, me.z + fz * ahead);
-      look.set(me.x + fx * 14, high * 0.62, me.z + fz * 14);
+      camera.position.set(me.x + fx * ahead, high + low, me.z + fz * ahead);
+      look.set(me.x + fx * 14, high * 0.62 + low, me.z + fz * 14);
     } else {
       // While the goods are carried, the camera swings out so the shop is in the picture too.
       serveView = THREE.MathUtils.damp(serveView, handling?.own ? 1 : 0, 3.2, dt);
       if (handling?.own) camDesired.set(me.x - fx * (tall ? 7 : 5) - rx * 3.4, 3.5, me.z - fz * (tall ? 7 : 5) - rz * 3.4);
       camera.position.lerp(camDesired, 1 - Math.exp(-4.2 * dt));
       const ahead = 6.5 * (1 - serveView);
-      look.set(me.x + fx * ahead + rx * 1.3 * serveView, tall ? 0.95 : 0.85, me.z + fz * ahead + rz * 1.3 * serveView);
+      look.set(me.x + fx * ahead + rx * 1.3 * serveView, (tall ? 0.95 : 0.85) + low, me.z + fz * ahead + rz * 1.3 * serveView);
     }
-    const roll = -steer * 0.09 * speedFactor;
+    const roll = -steer * (inside ? 0.03 : 0.09) * speedFactor;
     camera.up.set(Math.sin(roll), Math.cos(roll), 0);
     camera.lookAt(look);
-    const targetFov = (tall ? 60 : 54) + Math.min(9, Math.abs(me.speed) * 0.5);
+    const targetFov = inside ? (tall ? 84 : 66) + Math.min(5, Math.abs(me.speed) * 0.3) : (tall ? 60 : 54) + Math.min(9, Math.abs(me.speed) * 0.5);
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-2.5 * dt));
     camera.updateProjectionMatrix();
     placeTalk(dt);
@@ -8452,6 +8673,15 @@ export function mountRace(host: HTMLElement) {
   }
   menu.querySelector("[data-act='perf']")!.addEventListener("click", togglePerf);
 
+  const cameraKey = menu.querySelector<HTMLButtonElement>("[data-act='camera']")!;
+  const paintCameraKey = () => (cameraKey.textContent = `الكاميرا: ${CAMERA_NAMES[dash.camera]}`);
+  cameraKey.addEventListener("click", () => {
+    dash.camera = CAMERAS[(CAMERAS.indexOf(dash.camera) + 1) % CAMERAS.length]!;
+    writeLocal("hara-camera", dash.camera);
+    dashboard.paint();
+    paintCameraKey();
+  });
+  paintCameraKey();
   const haggleKey = menu.querySelector<HTMLButtonElement>("[data-act='haggle']")!;
   const paintHaggleKey = () => {
     haggleKey.textContent = haggling ? "الفصال مع الزباين: شغال" : "الفصال مع الزباين: مقفول";
@@ -8551,6 +8781,7 @@ export function mountRace(host: HTMLElement) {
     if (next.id !== trackId) {
       trackId = next.id;
       ROAD_HALF = next.half;
+      WATER = next.water ?? null;
       COURSE = buildCourse(next.knots);
       previewT = 0;
       buildCity();

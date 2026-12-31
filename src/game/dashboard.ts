@@ -1,8 +1,8 @@
 import { arabic } from "./service-menu.ts";
 
-export const CAMERAS = ["chase", "close", "hood"] as const;
+export const CAMERAS = ["chase", "cabin", "close", "hood"] as const;
 export type CameraMode = (typeof CAMERAS)[number];
-const CAMERA_NAMES: Record<CameraMode, string> = { chase: "خلفية", close: "قريبة", hood: "داخلية" };
+export const CAMERA_NAMES: Record<CameraMode, string> = { chase: "خلفية", cabin: "من جوه", close: "قريبة", hood: "على الكبوت" };
 
 export type DashState = { camera: CameraMode; radio: boolean; lights: boolean; map: boolean; rival: boolean };
 
