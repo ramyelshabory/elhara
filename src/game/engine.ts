@@ -547,7 +547,7 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<button type='button' class='go' data-act='start'>يلا بينا</button>" +
     "<p class='hint'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
-    "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0</p>" +
+    "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca و Kokoro · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0</p>" +
     "<p class='best' data-k='best'></p>" +
     "</div>";
 
@@ -3410,8 +3410,8 @@ export function mountRace(host: HTMLElement) {
   function voiceOf(voice: RiderVoice, who: string) {
     const own = activeDriver(profile).voice;
     if (who === "driver") return own;
-    // Guests were recorded by other people, so they already sound like nobody else.
-    if (riderFrom(who) !== "egypt") return { pitch: who.length % 2 ? 1 : 1.05, pace: 1 };
+    // These guests were recorded by other people, so they already sound like nobody else.
+    if (riderFrom(who) === "foreign" || (riderFrom(who) === "gulf" && voice === "man")) return { pitch: who.length % 2 ? 1 : 1.05, pace: 1 };
     return { pitch: personPitch(who, voice === driverVoice() ? own.pitch : null), pace: 1 };
   }
 
