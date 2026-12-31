@@ -4102,7 +4102,7 @@ export function mountRace(host: HTMLElement) {
 
   function seatLocal(out: THREE.Vector3) {
     const kind = player?.kind;
-    if (passenger?.voice === "crate") out.set(0, kind === "moto" ? BED_TOP - 0.1 : 0.78, kind === "moto" ? BED_MIDDLE : 0.55);
+    if (passenger?.voice === "crate") out.set(0, kind === "moto" ? BED_TOP - 0.1 : 0.68, kind === "moto" ? BED_MIDDLE : 0.64);
     else if (rigNow() && player) {
       player.visual.updateWorldMatrix(true, true);
       if (pillion()) rigNow()!.driverSeat.localToWorld(out.set(0, PILLION.up, PILLION.back));
