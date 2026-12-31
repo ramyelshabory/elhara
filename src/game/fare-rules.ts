@@ -1,4 +1,4 @@
-import { riderVoice } from "./rider-lines.ts";
+import { riderFrom, riderVoice } from "./rider-lines.ts";
 
 export type Perk = "clean" | "hurry" | "drift" | "quiet" | "none";
 
@@ -34,6 +34,28 @@ export const RIDERS: Rider[] = [
   { name: "آية", dest: "البيت", color: 0xc98a1c, perk: "clean", ask: "من غير خبطات وهديك بقشيش" },
   { name: "مازن", dest: "الكافيه", color: 0x5a4a9c, perk: "drift", ask: "كل انجراف بخمسة جنيه يا معلم" },
 ];
+
+/** Guests of Egypt. Each deal has one visitor from abroad and one from the Gulf. */
+export const TOURISTS: Rider[] = [
+  { name: "جون", dest: "الأهرامات", color: 0x2f7fb5, perk: "none", ask: "سائح رايح الأهرامات" },
+  { name: "إيما", dest: "المتحف", color: 0xe0705a, perk: "clean", ask: "سائحة · من غير خبطات وفيه بقشيش" },
+  { name: "مايك", dest: "خان الخليلي", color: 0x4e8f3a, perk: "drift", ask: "سائح · كل انجراف بخمسة جنيه" },
+  { name: "صوفي", dest: "الفندق", color: 0x9a5fc0, perk: "none", ask: "سائحة رايحة الفندق" },
+  { name: "بو فهد", dest: "الأهرامات", color: 0xb08a3c, perk: "quiet", ask: "ضيف من الخليج · من غير زمارة" },
+  { name: "نوف", dest: "المول", color: 0x2a9d8f, perk: "none", ask: "ضيفة من الخليج رايحة المول" },
+  { name: "سعود", dest: "النيل", color: 0x5a6fb0, perk: "drift", ask: "ضيف من الخليج · كل انجراف بخمسة جنيه" },
+  { name: "حصة", dest: "المتحف", color: 0xc2527f, perk: "clean", ask: "ضيفة من الخليج · من غير خبطات" },
+];
+
+/** Puts one guest of each kind among the ten. */
+function withGuests(offers: Offer[], seed: number, woman?: boolean) {
+  const fits = shuffle(TOURISTS.filter((rider) => woman === undefined || (riderVoice(rider.name) === "woman") === woman), seed + 53);
+  (["foreign", "gulf"] as const).forEach((from, i) => {
+    const at = (Math.abs(seed) * 3 + i * 5) % offers.length;
+    offers[at] = { ...offers[at]!, ...fits.find((rider) => riderFrom(rider.name) === from)! };
+  });
+  return offers;
+}
 
 export const TIERS = [
   { meters: 60, clock: 26, label: "قريب" },
@@ -86,6 +108,10 @@ export function shuffle<T>(list: readonly T[], seed: number) {
 export const OFFER_OPEN = 10;
 
 export function dealOffers(seed: number): Offer[] {
+  return withGuests(dealLocals(seed), seed);
+}
+
+function dealLocals(seed: number): Offer[] {
   const people = shuffle(RIDERS, seed);
   const tiers = shuffle(
     Array.from({ length: OFFER_OPEN }, (_, index) => TIERS[index % TIERS.length]!),
@@ -99,7 +125,7 @@ export function dealOffers(seed: number): Offer[] {
 export function dealScooter(seed: number, womanDriving: boolean): Offer[] {
   const pool = RIDERS.filter((rider) => !/^(أم|الحاج) /.test(rider.name) && (riderVoice(rider.name) === "woman") === womanDriving);
   const people = shuffle(pool, seed);
-  return dealOffers(seed).map((offer, index) => ({ ...offer, ...people[index % people.length]!, party: 1 }));
+  return withGuests(dealLocals(seed).map((offer, index) => ({ ...offer, ...people[index % people.length]!, party: 1 })), seed, womanDriving);
 }
 
 /** Every extra head adds a third of the fare. */

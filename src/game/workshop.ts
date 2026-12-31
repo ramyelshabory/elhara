@@ -55,7 +55,7 @@ export const PAINTS = [
 
 export const STICKERS = [
   { id: "", text: "", price: 0 },
-  { id: "nour", text: "ماشي بنور الله", price: 60 },
+  { id: "nour", text: "ماشي بالبركة", price: 60 },
   { id: "embaba", text: "الحلوة من إمبابة", price: 60 },
   { id: "hasood", text: "عين الحسود", price: 60 },
 ] as const;

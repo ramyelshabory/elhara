@@ -34,7 +34,7 @@ const same = (text: string): Line => ({ text, said: text });
 
 const THRILL: Line[] = [
   { text: "هاهاها! يا {d:ابن|بنت} اللعيبة يا {name}!", said: "يا {d:ابن|بنت} اللعيبة يا أسطى!" },
-  { text: "الله عليك! كمان غرزة يا {name}، هاهاها!", said: "الله عليك! كمان غرزة يا أسطى!" },
+  { text: "يا حلاوتك! كمان غرزة يا {name}، هاهاها!", said: "يا حلاوتك! كمان غرزة يا أسطى!" },
   { text: "إيه الجمال ده يا {name}، {d:سواق عالمي|سواقة عالمية}!", said: "إيه الجمال ده يا أسطى، {d:سواق عالمي|سواقة عالمية}!" },
 ];
 const FEAR: Line[] = [
@@ -53,18 +53,18 @@ const REPLIES: Record<TalkKind, Line[]> = {
     { text: "{r:متقلقش|متقلقيش}، {Name} {d:عارف|عارفة} كل اختصارات الحارة!", said: "{r:متقلقش|متقلقيش}، أنا {d:عارف|عارفة} كل اختصارات الحارة!" },
   ],
   sorry: [same("معلش يا {r:باشا|هانم}، الزحمة صعبة!"), same("حاضر، من عينيا!")],
-  welcome: [same("{r:اتفضل يا باشا، نوّرت|اتفضلي يا هانم، نوّرتي}!"), same("على الله، يلا بينا!")],
+  welcome: [same("{r:اتفضل يا باشا، نوّرت|اتفضلي يا هانم، نوّرتي}!"), same("يلا بينا، هيلا هوب!")],
 };
 
 /** What the driver says to the rival and to himself. */
-export const DRIVER_LINES = { beat: "مش هتلحقني يا نجم!", climb: "الحمد لله، خطوة لقدام!" };
+export const DRIVER_LINES = { beat: "مش هتلحقني يا نجم!", climb: "أيوه بقى، خطوة لقدام!" };
 export const RIVAL_LINES = { steal: "الزبون ده بتاعي يا نجم!", start: "الشارع ده بتاعي يا أسطى!" };
 export const LOYAL = { man: "لأ، أنا مستني الأسطى!", woman: "لأ، أنا مستنية الأسطى!" };
 
 /** "المعلم" is called "يا معلم". */
 export const callName = (name: string) => (/^ال.{3}/.test(name) ? name.slice(2) : name);
 
-const gendered = (text: string, driver: RiderVoice, rider: RiderVoice) =>
+export const gendered = (text: string, driver: RiderVoice, rider: RiderVoice) =>
   text.replace(/\{([dr]):([^|}]*)\|([^}]*)\}/g, (_, who: string, man: string, woman: string) => ((who === "d" ? driver : rider) === "woman" ? woman : man));
 const fill = (text: string, name: string) => text.replace("{name}", callName(name)).replace("{Name}", name);
 
