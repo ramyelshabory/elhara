@@ -24,8 +24,8 @@ type Sound = {
   changed: (clip: string) => void;
 };
 
-export const voicePage = () =>
-  "<div data-body='board'>" +
+export const linesPiece = () =>
+  "<div data-piece='lines'>" +
   "<label class='line-place'><span>الموقف</span><select></select></label>" +
   "<div class='line-card'><button type='button' data-line='-1' aria-label='الجملة اللي قبلها'>›</button><p><b></b><small></small></p><button type='button' data-line='1' aria-label='الجملة اللي بعدها'>‹</button></div>" +
   "<div class='line-keys'><button type='button' class='choice' data-do='play'>▶ اسمعها</button><button type='button' class='choice line-rec' data-do='rec'><i></i><span></span></button><button type='button' class='choice' data-do='back'>رجّع الأصل</button></div>" +
@@ -34,7 +34,7 @@ export const voicePage = () =>
 
 /** One line at a time: hear it, say it yourself, or take the original back. */
 export function mountVoiceBoard(menu: HTMLElement, sound: Sound) {
-  const box = menu.querySelector<HTMLElement>("[data-body='board']")!;
+  const box = menu.querySelector<HTMLElement>("[data-piece='lines']")!;
   const place = box.querySelector("select")!;
   const words = box.querySelector("b")!;
   const which = box.querySelector("small")!;

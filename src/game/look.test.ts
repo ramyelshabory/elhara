@@ -3,7 +3,7 @@ import test from "node:test";
 import { BLOOM_KEY } from "./bloom.ts";
 import { COOL_KEY } from "./detail.ts";
 import { HAGGLE_KEY } from "./haggle.ts";
-import { CHOICE_KEYS, SHIRT_RACK, dressed, newLook, readLook } from "./look.ts";
+import { BOX_RACK, CHOICE_KEYS, SHIRT_RACK, dressed, newLook, readLook } from "./look.ts";
 import { DRIVERS, PROFILE_KEY } from "./profile.ts";
 import { RAMADAN_KEY } from "./ramadan.ts";
 
@@ -15,8 +15,13 @@ test("a missing or broken save gives the plain choices", () => {
 });
 
 test("what was saved comes back the same", () => {
-  const look = { ...newLook(), track: "haram", weather: "rainy" as const, time: "night" as const, radio: true, shirts: { d2: SHIRT_RACK[1].color } };
+  const look = { ...newLook(), track: "haram", weather: "rainy" as const, time: "night" as const, radio: true, shirts: { d2: SHIRT_RACK[1].color }, box: BOX_RACK[2].color };
   assert.deepEqual(readLook(JSON.stringify(look), ROADS), look);
+});
+
+test("the box of the trike takes a colour from the rack or none", () => {
+  assert.equal(readLook(JSON.stringify({ box: 77 }), ROADS).box, undefined);
+  assert.equal(readLook(JSON.stringify({ box: BOX_RACK[0].color }), ROADS).box, BOX_RACK[0].color);
 });
 
 test("a road that is no longer in the game is left", () => {

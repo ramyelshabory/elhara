@@ -4,12 +4,17 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -27,7 +32,10 @@ import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 
 /** Shows the game page that is packed inside the app, with the sounds of its radio. It never opens anything from the network. */
 public class GameActivity extends Activity {
@@ -64,6 +72,43 @@ public class GameActivity extends Activity {
         @JavascriptInterface
         public void quit() {
             runOnUiThread(GameActivity.this::finishAndRemoveTask);
+        }
+
+        /** The picture the player took of his vehicle. He picks who gets it, or nobody. */
+        @JavascriptInterface
+        public void sharePicture(String base64, String words) {
+            try (OutputStream out = new FileOutputStream(new File(getCacheDir(), PictureProvider.NAME))) {
+                out.write(Base64.decode(base64, Base64.DEFAULT));
+            } catch (IOException | IllegalArgumentException failed) {
+                return;
+            }
+            Intent send = new Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, PictureProvider.URI).putExtra(Intent.EXTRA_TEXT, words);
+            send.setClipData(ClipData.newRawUri(null, PictureProvider.URI));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            open(Intent.createChooser(send, null));
+        }
+
+        /** Puts the picture with the phone's own. Before Android 10 that needs a permission this game does not ask for. */
+        @JavascriptInterface
+        public boolean savePicture(String base64) {
+            if (Build.VERSION.SDK_INT < 29) return false;
+            ContentValues about = new ContentValues();
+            about.put(MediaStore.Images.Media.DISPLAY_NAME, "elkafa7ty-" + System.currentTimeMillis() + ".jpg");
+            about.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            about.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/El Kafa7ty");
+            Uri place = null;
+            try {
+                place = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, about);
+                if (place == null) return false;
+                try (OutputStream out = getContentResolver().openOutputStream(place)) {
+                    if (out == null) throw new IOException("no place");
+                    out.write(Base64.decode(base64, Base64.DEFAULT));
+                }
+                return true;
+            } catch (IOException | RuntimeException failed) {
+                if (place != null) getContentResolver().delete(place, null, null);
+                return false;
+            }
         }
 
         /** One fixed page, so the game can never send the player anywhere else. */
