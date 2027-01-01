@@ -34,13 +34,18 @@ import { CALLER_SPOT, MICRO_DOOR, buildMicroModel, microSeat } from "./micro-mod
 import { MICRO_SEATS, callerSays, microDoor, microFare, microGoal, microSays, newMicro, rollOn, waitForMicro, wantOff, wantOn, type Micro } from "./micro";
 import { EYES, buildCabin, type CabinKind } from "./cabin";
 import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel, swimShare, type WaterZone } from "./water";
+import { COUNTRY_PACE, buildCountryRide, isCountryRide } from "./country-rides";
+import { MOUTH, ROAD_NAMES, inMouth, isLinked, nearJunction, sideTo, wayOut, type LinkedRoad } from "./junction";
+import { chunkMeshes } from "./merge-static";
+import { mountRadio } from "./radio-player";
+import { RADIO_TRIP } from "./radio";
 import { buildFloats, buildWater, makeFoam } from "./water-scene";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { CAMERAS, CAMERA_NAMES, mountDashboard, type DashState } from "./dashboard";
 import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, orderStars, pickFront, type Spot } from "./delivery";
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
-import { guestPays, sendToGiza, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
+import { guestPays, sendToGiza, sendAcross, sendFar, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { CLEAN_STOP, JAM_CLOCK, LINE_BACK, OFFICER, RED_FINE, SIGNAL_LINES, STOP, lightAt, nearSignal, paceToLine } from "./signals";
@@ -72,7 +77,7 @@ import { shiftStars, starText } from "./stars";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import type { StreetBox } from "./street-kit";
 import { CAIRO_TRACKS, planStreet, type StreetPlan, type Track } from "./streets";
-import { TRAIN_CAR, ficusTree, palmTree, trainCar } from "./street-models";
+import { TRAIN_CAR, ficusTree, palmTree, trainCar, willowTree } from "./street-models";
 import { ATLAS, buildFacades, cellRect, type FacadeKit, type GlassWall, type Quad } from "./facade-kit";
 import { paintAtlas, paintCurtain, paintBrick, paintPlaster } from "./facade-atlas";
 
@@ -706,7 +711,9 @@ export function mountRace(host: HTMLElement) {
   } catch {
     /* the usual view */
   }
-  const dash: DashState = { camera: savedCamera, radio: false, lights: false, map: true, rival: true };
+  /** The player turned the radio off himself, so a long trip does not turn it on again. */
+  let radioOff = false;
+  const dash: DashState = { camera: savedCamera, radio: "off", lights: false, map: true, rival: true };
   const dashboard = mountDashboard(hud, dash, (what, note) => {
     shout(note, 0.9);
     if (what === "rival") {
@@ -715,7 +722,7 @@ export function mountRace(host: HTMLElement) {
     }
     if (what === "map") hud.querySelector(".radar-wrap")?.classList.toggle("is-hidden", !dash.map);
     if (what === "lights") applyAtmosphere();
-    if (what === "radio") playRadio();
+    if (what === "radio") radioOff = dash.radio === "off";
     // Coming back from the driver's seat, the camera starts behind the vehicle and not inside it.
     if (what === "camera") {
       try {
@@ -2403,11 +2410,12 @@ export function mountRace(host: HTMLElement) {
   curtainGlow = curtainMat;
   const palmShape = palmTree();
   const ficusShape = ficusTree();
+  const willowShape = willowTree();
   const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   const bakedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.12 });
   const trainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.3 });
   const wireMat = new THREE.LineBasicMaterial({ color: 0x17181b });
-  disposables.push(curtainMat, palmShape, ficusShape, leafMat, wireMat, trainMat);
+  disposables.push(curtainMat, palmShape, ficusShape, willowShape, leafMat, wireMat, trainMat);
   const wallSize = quality === "low" ? 256 : 512;
   const plasterMat = new THREE.MeshStandardMaterial({ map: canvasTexture(paintPlaster(wallSize)), roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
   const brickMat = new THREE.MeshStandardMaterial({ map: canvasTexture(paintBrick(wallSize)), roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
@@ -2710,7 +2718,7 @@ export function mountRace(host: HTMLElement) {
   let waterMove: ((time: number, dt: number) => void) | null = null;
 
   /** On a crossing with lights, or right before it. */
-  const atLights = (s: number) => nearSignal(s, street?.signals ?? [], COURSE.length);
+  const atLights = (s: number) => nearSignal(s, street?.signals ?? [], COURSE.length) || (street?.junction != null && nearJunction(wrapS(s), street.junction, COURSE.length));
   const jam = () => RACE_TRACKS.find((track) => track.id === trackId)?.jam ?? 0;
   let lights: ReturnType<typeof buildSignals> | null = null;
 
@@ -2777,6 +2785,10 @@ export function mountRace(host: HTMLElement) {
       groundMat.color.setHex(0xa8a294);
       roadMat.color.setHex(0x86878a);
       sidewalkMat.color.setHex(0xd8d0c0);
+    } else if (theme === "country") {
+      groundMat.color.setHex(0x6b9a42);
+      roadMat.color.setHex(0x8b8b8c);
+      sidewalkMat.color.setHex(0xcfb588);
     } else if (theme === "shubra") {
       groundMat.color.setHex(0x9c8462);
       roadMat.color.setHex(0x77736e);
@@ -2886,7 +2898,10 @@ export function mountRace(host: HTMLElement) {
     const walkIn = ROAD_HALF + 0.2;
     const walkOut = ROAD_HALF + 2.55;
     city.add(shoulder, roadMesh, band(walkIn, walkOut, 0.12, sidewalkMat), band(-walkIn, -walkOut, 0.12, sidewalkMat));
-    for (const strip of plan.bands) city.add(band(strip.from, strip.to, strip.y, mat(strip.color, 0.9, 0.03)));
+    // Seen from the road, still water would only mirror the white sky, so it keeps some color of its own.
+    const canalMat = new THREE.MeshStandardMaterial({ color: 0x2c6a72, roughness: 0.16, metalness: 0.1, envMapIntensity: 0.35, emissive: new THREE.Color(0x12414a), emissiveIntensity: 0.4 });
+    disposables.push(canalMat);
+    for (const strip of plan.bands) city.add(band(strip.from, strip.to, strip.y, strip.wet ? canalMat : mat(strip.color, 0.9, 0.03)));
 
     if (seaside) {
       const samples = COURSE.samples;
@@ -3128,23 +3143,32 @@ export function mountRace(host: HTMLElement) {
     }
     // Weak phones get half of the trees.
     const trees: StreetPlan["trees"] = [...plan.trees.filter((_, i) => quality !== "low" || i % 2 === 0), ...palmSpots.map((spot, i) => ({ ...spot, kind: seaside ? ("palm" as const) : ("ficus" as const), size: 0.72 + (i % 3) * 0.08 }))];
-    for (const [kind, shape] of [["palm", palmShape], ["ficus", ficusShape]] as const) {
-      const list = trees.filter((tree) => tree.kind === kind);
-      if (!list.length) continue;
-      const mesh = new THREE.InstancedMesh(shape, leafMat, list.length);
-      mesh.userData.keepGeometry = true;
-      list.forEach((tree, i) => {
-        dummy.position.set(tree.x, 0, tree.z);
-        dummy.rotation.set(0, i * 2.4, 0);
-        dummy.scale.setScalar(tree.size);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-        const shade = 0.86 + ((i * 37) % 10) * 0.024;
-        mesh.setColorAt(i, color.setRGB(shade, shade, shade * 0.96));
-      });
-      mesh.castShadow = quality !== "low";
-      mesh.receiveShadow = true;
-      city.add(mesh);
+    for (const [kind, shape] of [["palm", palmShape], ["ficus", ficusShape], ["willow", willowShape]] as const) {
+      // On the long country road each stretch has its own trees, so the far ones are not drawn.
+      const plots = new Map<string, StreetPlan["trees"]>();
+      for (const tree of trees) {
+        if (tree.kind !== kind) continue;
+        const key = theme === "country" ? `${Math.round(tree.x / 150)},${Math.round(tree.z / 110)}` : "";
+        const list = plots.get(key);
+        if (list) list.push(tree);
+        else plots.set(key, [tree]);
+      }
+      for (const list of plots.values()) {
+        const mesh = new THREE.InstancedMesh(shape, leafMat, list.length);
+        mesh.userData.keepGeometry = true;
+        list.forEach((tree, i) => {
+          dummy.position.set(tree.x, 0, tree.z);
+          dummy.rotation.set(0, i * 2.4, 0);
+          dummy.scale.setScalar(tree.size);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+          const shade = 0.86 + ((i * 37) % 10) * 0.024;
+          mesh.setColorAt(i, color.setRGB(shade, shade, shade * 0.96));
+        });
+        mesh.castShadow = quality !== "low";
+        mesh.receiveShadow = true;
+        city.add(mesh);
+      }
     }
     dressStreet(plan, adMaterials);
 
@@ -3276,7 +3300,7 @@ export function mountRace(host: HTMLElement) {
       });
     }
 
-    const cartIcons = { foul: spriteMat(iconTexture("foul")), liver: spriteMat(iconTexture("liver")), koshary: spriteMat(iconTexture("koshary")), fish: spriteMat(iconTexture("fish")), iftar: spriteMat(iconTexture("iftar")) };
+    const cartIcons = { foul: spriteMat(iconTexture("foul")), liver: spriteMat(iconTexture("liver")), koshary: spriteMat(iconTexture("koshary")), fish: spriteMat(iconTexture("fish")), iftar: spriteMat(iconTexture("iftar")), cafe: spriteMat(iconTexture("cafe")) };
     const nameBoard = kosharySign();
     const nameMat = new THREE.MeshStandardMaterial({ map: nameBoard, roughness: 0.5, emissive: new THREE.Color(0xffffff), emissiveMap: nameBoard, emissiveIntensity: 0.22 });
     disposables.push(nameMat);
@@ -3290,7 +3314,7 @@ export function mountRace(host: HTMLElement) {
     if (tentMap) disposables.push(tentMap);
     const placeFood = (kind: FoodKind, cartS: number, sideSign: number) => {
       // Food stands clear of the service bays, of the water, and of the food before it.
-      const room = kind === "fish" || kind === "iftar" ? 9 : 6;
+      const room = kind === "fish" || kind === "iftar" || kind === "cafe" ? 9 : 6;
       if (hazards.some((other) => isFood(other.kind) && Math.sign(other.side) === sideSign && Math.abs(loopGap(other.s, cartS, COURSE.length)) < room)) return;
       if (onServiceBay(cartS, COURSE.length) || onServiceBay(cartS - FOOD_BAY_BACK, COURSE.length) || wetAt(cartS, 8) || wetAt(cartS - FOOD_BAY_BACK, 8) || atLights(cartS)) return;
       const point = sampleAt(cartS);
@@ -3298,14 +3322,14 @@ export function mountRace(host: HTMLElement) {
       const group = kind === "iftar" ? iftarTable(mat, cartBulbMat, tentMat) : buildFoodCart(kind, mat, cartBulbMat, kind === "fish" ? fishMat : nameMat);
       if (group.userData.shiny) bakeColors(group, bakedMat, group.userData.shiny as THREE.Object3D[]);
       const sign = new THREE.Sprite(cartIcons[kind]);
-      sign.position.set(0, kind === "fish" ? 3.5 : kind === "iftar" ? 2.95 : kind === "koshary" ? 2.86 : 2.62, 0);
+      sign.position.set(0, kind === "fish" ? 3.5 : kind === "cafe" ? 3.2 : kind === "iftar" ? 2.95 : kind === "koshary" ? 2.86 : 2.62, 0);
       sign.scale.setScalar(0.62);
       group.add(sign);
       const x = point.x + point.rx * side;
       const z = point.z + point.rz * side;
       group.position.set(x, 0.12, z);
       // The fish restaurant opens toward the road. A cart is the same from both sides.
-      group.rotation.y = point.yaw + (kind === "fish" && sideSign < 0 ? Math.PI : 0);
+      group.rotation.y = point.yaw + ((kind === "fish" || kind === "cafe") && sideSign < 0 ? Math.PI : 0);
       city.add(group);
       hazards.push({
         kind,
@@ -3335,6 +3359,11 @@ export function mountRace(host: HTMLElement) {
         for (let step = 0; step < 10 && hazards.length === before; step++) placeFood("iftar", wrapS(home + step * 4), i % 2 ? 1 : -1);
       }
     }
+    // The café waits a quarter of a kilometer after the start, and another one half way back.
+    if (theme === "country") for (const home of [232, COURSE.length * 0.6]) {
+      const before = hazards.length;
+      for (let step = 0; step < 14 && hazards.length === before; step++) placeFood("cafe", wrapS(home + step * 3), 1);
+    }
     for (let s = 30; s < COURSE.length - 18; s += plan.cartGap) {
       placeFood("foul", s, -1);
       placeFood("liver", s + (plan.cartGap > 60 ? 56 : 24), 1);
@@ -3362,15 +3391,17 @@ export function mountRace(host: HTMLElement) {
     }
     for (const person of persons) {
       if (person.walk || seated.has(person)) continue;
-      const stall = hazards.find((item) => isFood(item.kind) && Math.hypot(item.x - person.x, item.z - person.z) < (item.kind === "fish" || item.kind === "iftar" ? 2.6 : 1.5));
+      const stall = hazards.find((item) => isFood(item.kind) && Math.hypot(item.x - person.x, item.z - person.z) < (item.kind === "fish" || item.kind === "iftar" || item.kind === "cafe" ? 2.6 : 1.5));
       if (!stall) continue;
-      const at = sampleAt(stall.s + (stall.kind === "fish" || stall.kind === "iftar" ? 2.9 : 1.9));
+      const at = sampleAt(stall.s + (stall.kind === "fish" || stall.kind === "iftar" || stall.kind === "cafe" ? 2.9 : 1.9));
       const out = Math.sign(stall.side) * (ROAD_HALF + 0.8 + rand() * 0.9);
       person.x = at.x + at.rx * out;
       person.z = at.z + at.rz * out;
     }
 
     mergeStatic(city, [...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
+    // The long road is cut into pieces of a hundred meters, and only what is near and in view is drawn.
+    if (theme === "country") chunkMeshes(city, 100, [...streetMoving, ...hazards.map((hazard) => hazard.mesh)]);
 
     lights = null;
     if (street.signals.length) {
@@ -4173,11 +4204,6 @@ export function mountRace(host: HTMLElement) {
   let windGain: GainNode | null = null;
   let skidGain: GainNode | null = null;
   let crowdGain: GainNode | null = null;
-  let radioOsc: OscillatorNode | null = null;
-  let radioGain: GainNode | null = null;
-  let radioBass: OscillatorNode | null = null;
-  let radioBassGain: GainNode | null = null;
-  let radioAt = 0;
   let sayCd = 0;
   let nitro = 1;
   /** Seconds left of a fish meal. */
@@ -4292,23 +4318,6 @@ export function mountRace(host: HTMLElement) {
       engineGain.connect(gateOf(audioCtx));
       engineOsc.start();
       engineOsc2.start();
-
-      radioGain = audioCtx.createGain();
-      radioGain.gain.value = 0.0001;
-      radioOsc = audioCtx.createOscillator();
-      radioOsc.type = "triangle";
-      radioOsc.frequency.value = 294;
-      radioOsc.connect(radioGain);
-      radioGain.connect(gateOf(audioCtx));
-      radioOsc.start();
-      radioBass = audioCtx.createOscillator();
-      radioBass.type = "sine";
-      radioBass.frequency.value = 147;
-      radioBassGain = audioCtx.createGain();
-      radioBassGain.gain.value = 0.0001;
-      radioBass.connect(radioBassGain);
-      radioBassGain.connect(gateOf(audioCtx));
-      radioBass.start();
 
       const seconds = 2;
       const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * seconds, audioCtx.sampleRate);
@@ -4433,37 +4442,13 @@ export function mountRace(host: HTMLElement) {
 
   host.addEventListener("pointerdown", () => ensureAudio());
 
-  const TUNES = [
-    [262, 311, 349, 392, 466, 392, 349, 311],
-    [294, 349, 440, 392, 349, 330, 294, 262],
-    [247, 294, 311, 370, 349, 311, 294, 247],
-  ];
-
-  function playRadio() {
-    if (!audioCtx || !radioOsc || !radioGain) return;
-    if (phase !== "race" || !dash.radio) {
-      radioGain.gain.value = 0.0001;
-      if (radioBassGain) radioBassGain.gain.value = 0.0001;
-      return;
-    }
-    const now = audioCtx.currentTime;
-    if (now < radioAt) return;
-    const tune = TUNES[Math.floor(raceTime / 7) % TUNES.length]!;
-    const note = tune[Math.floor(radioAt * 2) % tune.length]!;
-    radioOsc.frequency.setValueAtTime(note, now);
-    if (radioBass && radioBassGain) {
-      radioBass.frequency.setValueAtTime(note / 2, now);
-      radioBassGain.gain.cancelScheduledValues(now);
-      radioBassGain.gain.setValueAtTime(0.0001, now);
-      radioBassGain.gain.linearRampToValueAtTime(0.02, now + 0.05);
-      radioBassGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
-    }
-    radioGain.gain.cancelScheduledValues(now);
-    radioGain.gain.setValueAtTime(0.0001, now);
-    radioGain.gain.linearRampToValueAtTime(0.028, now + 0.04);
-    radioGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
-    radioAt = now + 0.5;
-  }
+  const radio = mountRadio(host, {
+    context: () => audioCtx,
+    out: gateOf,
+    place: () => ({ road: trackId, hour: cityHour }),
+    talking: () => bubbleLeft > 0 || (!!audioCtx && audioCtx.currentTime < clipEnds),
+    hidden: () => false,
+  });
 
   function returnToMenu() {
     phase = "menu";
@@ -4485,7 +4470,6 @@ export function mountRace(host: HTMLElement) {
     hush();
     phrase.classList.remove("show", "count");
     clearActors();
-    if (radioGain) radioGain.gain.value = 0.0001;
     showBest();
     paintGarage();
     paintPlayer();
@@ -4507,7 +4491,6 @@ export function mountRace(host: HTMLElement) {
     stopHint.classList.add("is-hidden");
     pauseSheet.querySelector("[data-act='end-shift']")?.classList.toggle("is-hidden", playMode !== "taxi" || phase !== "paused" || pausedFrom !== "race");
     pauseSheet.classList.remove("is-hidden");
-    if (radioGain) radioGain.gain.value = 0.0001;
     if (engineGain) engineGain.gain.value = 0.0001;
     if (windGain) windGain.gain.value = 0.0001;
     if (skidGain) skidGain.gain.value = 0.0001;
@@ -5395,11 +5378,17 @@ export function mountRace(host: HTMLElement) {
     (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(offer.color);
     // The gate is on the left, so that is where they get off.
     const haulNow = !!offer.haul && realDelivery();
-    const dropS = haulNow ? freeCurb(offer.pickS + offer.meters) : offer.pickS + offer.meters;
+    const square = offer.via ? (street?.junction ?? 0) : 0;
+    const dropS = offer.via ? offer.pickS + wrapS(square - offer.pickS) : haulNow ? freeCurb(offer.pickS + offer.meters) : offer.pickS + offer.meters;
     if (haulNow) {
       placeFront(goal, offer, dropS, true);
     }
-    parkFare(dropPad, dropS, haulNow ? curbOff() : offer.giza ? -Math.abs(offer.side) : offerSeed % 2 ? offer.side : -offer.side);
+    if (offer.meters > RADIO_TRIP && dash.radio === "off" && !radioOff) {
+      // A long road wants company.
+      dash.radio = "host";
+      dashboard.paint();
+    }
+    parkFare(dropPad, dropS, offer.via ? (sideTo(trackId, offer.via.road) === "left" ? -1 : 1) * (ROAD_HALF + 5) : haulNow ? curbOff() : offer.giza ? -Math.abs(offer.side) : offerSeed % 2 ? offer.side : -offer.side);
     dropPad.visible = true;
     taxiArrow.visible = true;
     fareWho.textContent = offer.vip ? `⭐ VIP · ${offer.name}` : `${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`;
@@ -5559,8 +5548,9 @@ export function mountRace(host: HTMLElement) {
     }
     alightNext = shiftLeft <= 0 ? "done" : extra ? "shop" : "offers";
     fareWho.textContent = offer.name;
+    const far = !forcedLate && earnsLong(offer, tripHits) ? " · طريق طويل +٣٠٪" : "";
     const stars = offer.light && !forcedLate ? `${"⭐".repeat(orderStars(late, tripHits))} · ` : "";
-    fareWhere.textContent = forcedLate ? (offer.haul ? "الطلب اتلغى · من غير أجرة" : "نزل قبل ما يوصل · من غير أجرة") : `${stars}+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
+    fareWhere.textContent = forcedLate ? (offer.haul ? "الطلب اتلغى · من غير أجرة" : "نزل قبل ما يوصل · من غير أجرة") : `${stars}+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${far}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.6;
     if (offer.giza && !forcedLate) shout("وصلت الأهرامات! 🐫", 2);
@@ -5764,7 +5754,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     const deals = dealsFor(bay.kind, kitNow(), workshop.parts, bay.cart);
-    const title = bay.cart === "fish" ? "مطعم السمك" : bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
+    const title = bay.cart === "cafe" ? "قهوة الطريق" : bay.cart === "fish" ? "مطعم السمك" : bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
     usedBay = bay.id;
     if (!deals.length) {
       shout(bay.kind === "gas" ? "التانك مليان" : bay.kind === "fix" ? "المكنة سليمة" : "الشبع كامل", 0.9);
@@ -5867,6 +5857,128 @@ export function mountRace(host: HTMLElement) {
     if (ready && stopHeld >= STOP_HOLD) openService(ready);
   }
 
+  // --- The square: three roads that lead to each other.
+  const veil = document.createElement("div");
+  veil.className = "road-veil";
+  veil.setAttribute("aria-hidden", "true");
+  host.append(veil);
+  /** The road being entered. Nothing moves until it stands. */
+  let entering: LinkedRoad | null = null;
+  let turning = false;
+  let squareSaid = false;
+  let closedCd = 0;
+
+  /** Where this side leads, or null when the driver has to stay on this road for now. */
+  function roadBeyond(side: number): LinkedRoad | null {
+    if (playMode !== "taxi" || learning() || lineJob() || openBay || handling) return null;
+    const way = side > 0 ? "right" : "left";
+    const ends: LinkedRoad[] = ["hara", "haram", "country"];
+    const to = ends.find((road) => sideTo(trackId, road) === way) ?? null;
+    if (taxiStep === "drop") return active?.via?.road === to ? to : null;
+    return taxiStep === "alight" ? null : to;
+  }
+
+  /** True while the vehicle is out in a side road of the square, where the curb does not count. */
+  function passSquare(me: Actor) {
+    const at = street?.junction;
+    closedCd = Math.max(0, closedCd - STEP);
+    if (at == null || phase !== "race") return false;
+    const spot = sampleAt(at);
+    const dx = me.x - spot.x;
+    const dz = me.z - spot.z;
+    const gap = dx * spot.tx + dz * spot.tz;
+    const side = dx * spot.rx + dz * spot.rz;
+    if (Math.abs(gap) > 60 || Math.abs(side) > ROAD_HALF + 40) {
+      turning = squareSaid = false;
+      return false;
+    }
+    if (!squareSaid && gap > -48 && gap < -20) {
+      squareSaid = true;
+      const [left, right] = [roadBeyond(-1), roadBeyond(1)];
+      if (taxiStep === "drop" && (left || right)) shout(`لف ${right ? "يمين" : "شمال"} على ${ROAD_NAMES[(right ?? left)!]}`, 2.2);
+      else if (left && right) shout(`شمال: ${ROAD_NAMES[left]} · يمين: ${ROAD_NAMES[right]}`, 2);
+    }
+    if (Math.abs(side) <= ROAD_HALF - 0.55) {
+      turning = false;
+      return false;
+    }
+    const to = roadBeyond(side);
+    if (!to) {
+      if (inMouth(gap) && closedCd <= 0 && !learning()) {
+        closedCd = 6;
+        shout(lineJob() ? "الخط ماشي على طول" : "وصّل الزبون الأول", 1);
+      }
+      return false;
+    }
+    if (!turning && !inMouth(gap)) return false;
+    turning = true;
+    // The walls of the side road.
+    const room = MOUTH - 0.9;
+    const over = gap > room ? gap - room : gap < -room ? gap + room : 0;
+    me.x -= spot.tx * over;
+    me.z -= spot.tz * over;
+    if (wayOut(gap - over, side, ROAD_HALF)) enterRoad(to);
+    return true;
+  }
+
+  /** Builds the next road behind a short blink, and the same shift goes on there. */
+  function enterRoad(to: LinkedRoad) {
+    if (entering) return;
+    entering = to;
+    veil.textContent = ROAD_NAMES[to];
+    veil.classList.add("is-on");
+    setTimeout(() => {
+      const me = player;
+      if (!running || !me || phase === "menu") {
+        entering = null;
+        veil.classList.remove("is-on");
+        return;
+      }
+      const from = trackId;
+      closeService();
+      clearTraffic();
+      clearPoacher();
+      skids.clear();
+      for (const stand of stands) stand.pad.visible = stand.group.visible = false;
+      lives = [];
+      loadRoad(to, weatherId);
+      paintChoices();
+      if (pickups) pickups.group.visible = true;
+      refillLanterns();
+      const s = (street?.junction ?? 0) + 9;
+      const spot = sampleAt(s);
+      // Out of the side road and into the lanes on that hand.
+      const side = (sideTo(to, from) === "left" ? -1 : 1) * LANE;
+      me.x = spot.x + spot.rx * side;
+      me.z = spot.z + spot.rz * side;
+      me.yaw = spot.yaw;
+      me.along = s;
+      me.lat = 0;
+      me.speed = clamp(Math.abs(me.speed), 4, 12);
+      me.root.position.set(me.x, 0, me.z);
+      me.root.rotation.y = me.yaw;
+      camera.position.set(me.x - spot.tx * 7, 3, me.z - spot.tz * 7);
+      usedBay = "";
+      turning = false;
+      squareSaid = true;
+      buildStations();
+      const offer = active;
+      if (taxiStep === "drop" && offer?.via) {
+        const rest = to === "haram" ? (gateTrip(s, COURSE.length) ?? offer.via.rest) : offer.via.rest;
+        offer.via = undefined;
+        offer.giza = to === "haram";
+        parkFare(dropPad, s + rest, offer.giza ? -Math.max(2.2, ROAD_HALF - 3.3) : Math.max(2.2, ROAD_HALF - 3.3));
+        dropPad.visible = taxiArrow.visible = true;
+      } else {
+        active = null;
+        openPit(false);
+      }
+      entering = null;
+      shout(`أهلاً بيك في ${ROAD_NAMES[to]}`, 1.6);
+      requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.remove("is-on")));
+    }, 240);
+  }
+
   function resumeShift() {
     if (taxiStep === "drop" && active) {
       dropPad.visible = true;
@@ -5960,6 +6072,23 @@ export function mountRace(host: HTMLElement) {
       }
       return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 ? 1 : -1, born: shiftElapsed, passed: false };
     });
+    if (isLinked(trackId) && !learning()) {
+      if (trackId === "country") lives = lives.map((offer, index) => ({ ...sendFar(offer, offerSeed + index), pickS: offer.pickS, side: offer.side, born: offer.born, passed: false }));
+      const square = street?.junction;
+      // Two of the long trips leave this road and end on another.
+      if (square != null && !haulJob()) {
+        const others = (["haram", "country", "hara"] as const).filter((road) => road !== trackId);
+        let sent = 0;
+        lives = lives.map((offer, index) => {
+          const ahead = wrapS(square - offer.pickS);
+          if (sent >= 2 || offer.meters < 290 || offer.giza || offer.vip || ahead < 45 || ahead > 520) return offer;
+          const road = others[(offerSeed + sent) % 2]!;
+          sent++;
+          const rest = road === "haram" ? 430 : road === "country" ? 320 + ((offerSeed + index) % 4) * 45 : 150;
+          return { ...offer, ...sendAcross(offer, road, ahead, rest, offerSeed + index) };
+        });
+      }
+    }
     if (jam()) for (const offer of lives) offer.clock = Math.round(offer.clock * JAM_CLOCK);
     if (WATER) {
       let last = -Infinity;
@@ -6461,8 +6590,9 @@ export function mountRace(host: HTMLElement) {
       // Your own drivers work the same streets.
       const ours = traffic.length === 1 || traffic.length === 4 ? fleet.tuks[traffic.length === 1 ? 0 : 1] : undefined;
       const id = trafficIds()[traffic.length % trafficIds().length]!;
-      const kit = ours ? taxiKitFor("tuk") : variantById(id);
-      const built = buildVehicle(kit.family, "boy", kit, false, true);
+      const kit = ours ? taxiKitFor("tuk") : variantById(isCountryRide(id) ? "car-city" : id);
+      const built = isCountryRide(id) ? buildCountryRide(id, mat) : buildVehicle(kit.family, "boy", kit, false, true);
+      const own = ours ? undefined : trackId === "country" ? COUNTRY_PACE[id] : undefined;
       built.root.userData.family = kit.family;
       if (ours) built.visual.add(garagePlate(built.root, built.visual));
       for (const wheel of built.wheels) bakeColors(wheel.pivot, bakedMat);
@@ -6472,7 +6602,8 @@ export function mountRace(host: HTMLElement) {
       scene.add(built.root);
       // The middle lanes are for passing through. The ones by the curbs are left for riders and bays.
       const reach = Math.max(1, Math.floor((ROAD_HALF - 4.6) / LANE));
-      const lane = ((traffic.length * 2) % (reach * 2 + 1) - reach) * LANE;
+      // The tractor keeps to the left, and the fast ones go down the middle.
+      const lane = id === "tractor" && !ours ? -LANE * 1.5 : ((traffic.length * 2) % (reach * 2 + 1) - reach) * LANE;
       const along = player.along + 26 + traffic.length * (crowd ? 6.5 : 14);
       const point = sampleAt(along);
       built.root.position.set(point.x + point.rx * lane, 0, point.z + point.rz * lane);
@@ -6483,10 +6614,10 @@ export function mountRace(host: HTMLElement) {
         along,
         lane,
         home: lane,
-        speed: 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15),
-        cruise: 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15),
-        halfLong: isSuv(kit.id) ? 1.9 : kit.family === "car" ? 1.55 : 0.9,
-        halfWide: isSuv(kit.id) ? 0.78 : kit.family === "car" ? 0.72 : 0.36,
+        speed: own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15),
+        cruise: own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15),
+        halfLong: own ? own.long : isSuv(kit.id) ? 1.9 : kit.family === "car" ? 1.55 : 0.9,
+        halfWide: own ? own.wide : isSuv(kit.id) ? 0.78 : kit.family === "car" ? 0.72 : 0.36,
         closeCd: 0,
         hitCd: 0,
         brushed: false,
@@ -6575,6 +6706,12 @@ export function mountRace(host: HTMLElement) {
           car.speed = car.cruise + 1.5;
           car.brushed = false;
         }
+      }
+      // Whoever is faster and gone comes up from behind again.
+      if (car.cruise > 10 && car.along - me.along > 110) {
+        car.along = me.along - 26;
+        car.lane = car.home;
+        car.brushed = false;
       }
       if (me.along - car.along > 28) {
         const front = traffic.reduce((far, other) => Math.max(far, other.along), me.along + 14);
@@ -7949,7 +8086,7 @@ export function mountRace(host: HTMLElement) {
     }
     const gap = Math.hypot(player.x - target.x, player.z - target.z);
     riderHint = taxiStep === "drop" && !!active && gap < RIDER_REACH + 3;
-    if (taxiStep === "drop" && active && gap < RIDER_REACH && Math.abs(player.speed) < STILL && passenger?.phase !== "board") {
+    if (taxiStep === "drop" && active && !active.via && gap < RIDER_REACH && Math.abs(player.speed) < STILL && passenger?.phase !== "board") {
       const offer = active;
       const late = tripIsLate(fareAge, offer.clock);
       const unloading = !!offer.haul && handOver(offer, goal, false, () => {
@@ -8044,7 +8181,8 @@ export function mountRace(host: HTMLElement) {
     thrillTips = 0;
     swerve = createSwerveTracker();
     swerveRest = 0;
-    dash.radio = playMode === "race";
+    dash.radio = playMode === "race" ? "songs" : "off";
+    radioOff = false;
     dashboard.paint();
     dashboard.showTarget(playMode === "taxi");
     hideTaxi();
@@ -8274,6 +8412,7 @@ export function mountRace(host: HTMLElement) {
     hornCd = Math.max(0, hornCd - dt);
     sayCd = Math.max(0, sayCd - dt);
     if (phraseTimer <= 0) phrase.classList.remove("show");
+    if (entering) return;
 
     if (phase === "menu" || !player) {
       if (garageOpen) {
@@ -8368,7 +8507,6 @@ export function mountRace(host: HTMLElement) {
     }
 
     if (phase === "paused") {
-      if (radioGain) radioGain.gain.value = 0.0001;
       if (engineGain) engineGain.gain.value = 0.0001;
       if (windGain) windGain.gain.value = 0.0001;
       if (skidGain) skidGain.gain.value = 0.0001;
@@ -8471,7 +8609,9 @@ export function mountRace(host: HTMLElement) {
     player.z += (fz * player.speed + rz * player.lat) * dt;
 
     const hit = nearestCourse(player.x, player.z, player.along);
-    if (Math.abs(hit.side) > ROAD_HALF - 0.55) {
+    if (passSquare(player)) {
+      // In the opening between two roads there is no curb.
+    } else if (Math.abs(hit.side) > ROAD_HALF - 0.55) {
       const excess = Math.abs(hit.side) - (ROAD_HALF - 0.55);
       const sign = Math.sign(hit.side) || 1;
       player.x -= hit.rx * sign * excess;
@@ -8734,7 +8874,6 @@ export function mountRace(host: HTMLElement) {
     gearBox.classList.toggle("is-auto", gearbox !== "manual");
     if (showGears) gearEl.textContent = `${gearbox === "manual" ? "م" : "أ"}${gear}`;
     trackEl.textContent = TRACKS[Math.floor(raceTime / 7) % TRACKS.length]!;
-    playRadio();
     streak.style.opacity = String(clamp((Math.abs(me.speed) - 7) / 12, 0, 0.55));
     drawRadar(me);
 
@@ -8798,7 +8937,6 @@ export function mountRace(host: HTMLElement) {
       if (windGain) windGain.gain.value = 0.0001;
       if (skidGain) skidGain.gain.value = 0.0001;
       if (crowdGain) crowdGain.gain.value = 0.0001;
-      if (radioGain) radioGain.gain.value = 0.0001;
     } else if (engineOsc && engineOsc2 && engineFilter && engineGain && windGain && skidGain && crowdGain) {
       const kind = player.kind;
       const spd = Math.abs(player.speed);
@@ -8901,6 +9039,7 @@ export function mountRace(host: HTMLElement) {
     }
     moveStreet(phase === "paused" ? 0 : delta);
     animatePeople(delta);
+    radio.update(delta, phase === "race" && !finishedOnce ? dash.radio : "off");
     if (bloom) {
       renderer.info.autoReset = false;
       renderer.info.reset();

@@ -27,8 +27,9 @@ android {
 tasks.register("copyGame", Copy) {
     def page = file("../../public/hara-race.html")
     doFirst { if (!page.exists()) throw new GradleException("Run 'npm run build' first") }
-    from page
+    from(page) { rename { "index.html" } }
     into "src/main/assets"
-    rename { "index.html" }
+    // The radio is not in the page: its sounds lie beside it.
+    from(file("../../public/radio")) { into "radio" }
 }
 preBuild.dependsOn "copyGame"

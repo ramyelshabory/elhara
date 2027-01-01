@@ -25,7 +25,7 @@ import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
-/** Shows the game page that is packed inside the app. It never opens anything from the network. */
+/** Shows the game page that is packed inside the app, with the sounds of its radio. It never opens anything from the network. */
 public class GameActivity extends Activity {
     /** A fixed address of our own, so what the player saves stays in one place from one version to the next. */
     private static final String HOME = "https://game.elkafa7ty.invalid/";
@@ -105,6 +105,17 @@ public class GameActivity extends Activity {
                 if (HOME.equals(request.getUrl().toString())) {
                     try {
                         return new WebResourceResponse("text/html", "utf-8", getAssets().open("index.html"));
+                    } catch (IOException missing) {
+                        return nothing();
+                    }
+                }
+                // The sounds of the radio, packed beside the page. Only plain names are looked up.
+                String address = request.getUrl().toString();
+                if (address.startsWith(HOME + "radio/")) {
+                    String name = address.substring(HOME.length() + 6);
+                    if (!name.matches("[a-z0-9-]+\\.mp3")) return nothing();
+                    try {
+                        return new WebResourceResponse("audio/mpeg", null, getAssets().open("radio/" + name));
                     } catch (IOException missing) {
                         return nothing();
                     }

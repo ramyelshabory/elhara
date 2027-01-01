@@ -13,7 +13,7 @@ npm run build    # يعمل public/hara-race.html: اللعبة كاملة في 
 
 ## المكان المنشور
 
-فرع `gh-pages` فيه `index.html`، وهو نسخة من `public/hara-race.html`، ومعاه سياسة الخصوصية والأيقونات. نسخة الأندرويد بتتبني لوحدها من `.github/workflows/android.yml`.
+فرع `gh-pages` فيه `index.html`، وهو نسخة من `public/hara-race.html`، ومعاه سياسة الخصوصية والأيقونات وفولدر `radio` (أصوات إذاعة الحارة، بتتحمّل وقت ما تتشغل بس). نسخة الأندرويد بتتبني لوحدها من `.github/workflows/android.yml`.
 
 ## أهم الملفات
 
@@ -23,6 +23,8 @@ npm run build    # يعمل public/hara-race.html: اللعبة كاملة في 
 - `src/game/dialogue.ts`: الغرز والردود. `weather.ts`: الجو. `career.ts`: المهام والشهرة. `dashboard.ts`: أزرار اللعب.
 - `src/game/rider-lines.ts`: جمل الزباين. `voice-clips.ts`: التسجيلات الموجودة في `public/voices`.
 - `src/game/feel.ts` و `drive-fx.ts`: وزن المركبة والثبات، وعلامات الكاوتش والدخان والفوانيس. `bloom.ts`: توهج اللمبات.
+- `src/game/radio.ts` و `radio-player.ts`: إذاعة الحارة، كلام المذيع والنكت والأغاني. التسجيلات في `public/radio`.
+- `src/game/junction.ts`: الميدان اللي بيربط الحارة وشارع الهرم والطريق الزراعي. `country-rides.ts`: الجرار والربع نقل.
 - `src/game/ramadan.ts` و `ramadan-scene.ts`: حدث رمضان. `water.ts` و `water-scene.ts`: طريق النيل والبحر.
 - `src/game/haggle.ts`: الفصال. `micro.ts`: الميكروباص. `daily-gift.ts`: الهدية اليومية. `crash-notes.ts`: تقارير الأعطال ورقم النسخة.
 - `public/assets`: الموديلات. شروطها في `public/assets/README.md`.

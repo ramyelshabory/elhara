@@ -66,6 +66,25 @@ export function ficusTree() {
   return done();
 }
 
+/** A weeping willow by the water: a short trunk, and long thin branches that fall almost to the ground. */
+export function willowTree() {
+  const { add, done } = sculpt();
+  add(new THREE.CylinderGeometry(0.17, 0.27, 2.3, 6, 1, true), 0x6a5540, [0, 1.15, 0], [0, 0, 0.06]);
+  for (const [x, z, turn] of [[0.3, 0, -0.7], [-0.3, 0.1, 0.7], [0, -0.3, 0]] as const) add(new THREE.CylinderGeometry(0.06, 0.1, 1.2, 4, 1, true), 0x6a5540, [x, 2.6, z], [turn ? 0 : -0.7, 0, turn]);
+  for (const [x, y, z, r, color] of [[0, 3.5, 0, 1.15, 0x7fa84e], [0.7, 3.2, 0.3, 0.8, 0x6d9a44], [-0.7, 3.25, -0.2, 0.85, 0x76a24a]] as const) {
+    const blob = new THREE.IcosahedronGeometry(r, 1).scale(1, 0.68, 1);
+    add(blob, color, [x, y, z]);
+  }
+  for (let ring = 0; ring < 2; ring++) for (let k = 0; k < 13; k++) {
+    const turn = (k / 13) * Math.PI * 2 + ring * 0.24;
+    const out = ring ? 1.62 : 1.18;
+    const fall = ring ? 1.9 + Math.sin(k * 2.3) * 0.4 : 1.5 + Math.cos(k * 1.7) * 0.3;
+    const strand = new THREE.PlaneGeometry(0.46, fall).rotateX(0.13).rotateY(turn);
+    add(strand, (k + ring) % 3 ? 0x86b155 : 0x6f9c46, [Math.sin(turn) * out, 3.25 - fall / 2, Math.cos(turn) * out]);
+  }
+  return done();
+}
+
 export const TRAIN_CAR = { monorail: 9.4, metro: 10.6 } as const;
 
 /** One car of a train. The front is -z, and it stands on y = 0. */

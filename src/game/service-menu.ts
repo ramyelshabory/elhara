@@ -105,6 +105,12 @@ export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts, cart?: FoodKind
       });
       return [dish("shrimp", "🍤", "ساندوتش جمبري", 25, 70, 1, 2), dish("grill", "🐟", "سمك مشوي ورز", 45, 100, 1.5, 4), dish("tray", "🦞", "صينية سي فود", 65, 100, 2, 6)];
     }
+    if (cart === "cafe") {
+      const deals: Deal[] = [{ id: "tea", icon: "🍵", name: "شاي بالنعناع", note: "شبع +٢٠٪ والزبون يصبر ١٥ ثانية", price: 8, gain: { food: pct(kit.food + 20), patience: kit.patience + 15 } }];
+      deals.push({ id: "coffee", icon: "☕", name: "قهوة مظبوطة", note: "شبع +١٠٪ ونيترو كامل", price: 15, gain: { food: pct(kit.food + 10), nitro: Math.max(kit.nitro, 1) } });
+      deals.push({ id: "feteer", icon: "🥞", name: "فطير مشلتت وعسل", note: "شبع ١٠٠٪ يطوّل ٣ دقايق", price: 30, gain: { food: 100, steady: Math.max(kit.steady, 180) } });
+      return deals;
+    }
     if (kit.food >= 95) return [];
     const meal = (id: string, icon: string, name: string, price: number, fills: number): Deal => ({ id, icon, name, note: `شبع +${arabic(fills)}٪`, price, gain: { food: pct(kit.food + fills) } });
     if (cart === "koshary") {

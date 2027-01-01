@@ -71,7 +71,7 @@ test("no line in the game uses the holy name", () => {
   for (const file of readdirSync(here)) {
     if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
     const text = readFileSync(new URL(file, here), "utf8").replace(/[\u064b-\u0652\u0640]/g, "");
-    assert.doesNotMatch(text, /[او]?لله/, file);
+    assert.doesNotMatch(text, /[او]?لله(?!رم)/, file);
   }
 });
 
