@@ -57,7 +57,7 @@
 
 .menu .home .logo h1 {
   margin: 0;
-  font: 400 2.15rem / 1 "Kafa7ty Title", var(--font-sans);
+  font: 400 1.95rem / 1 "Kafa7ty Title", var(--font-sans);
   transform: rotate(-3deg);
 }
 
@@ -90,8 +90,8 @@
 
 .home-keys {
   display: grid;
-  grid-template-columns: auto auto;
-  gap: 0.15rem 0.35rem;
+  grid-template-columns: repeat(3, auto);
+  gap: 0.15rem 0.2rem;
   justify-content: center;
 }
 
@@ -99,7 +99,7 @@
   position: static;
   display: grid;
   place-items: center;
-  width: 2.5rem;
+  width: 1.95rem;
   height: 2.3rem;
   padding: 0;
   border: 1px solid var(--edge);
@@ -602,9 +602,9 @@
 }
 
 /* They need the height, and nobody starts a shift from inside them. */
-.menu:is([data-page="set"], [data-page="board"])[data-tab="shift"] .home .tabs,
+.menu[data-page="set"][data-tab="shift"] .home .tabs,
 .menu[data-page="set"] .home .welcome,
-.menu:is([data-page="set"], [data-page="board"])[data-tab="shift"]:not([data-stage="0"]) .home .go {
+.menu[data-page="set"][data-tab="shift"]:not([data-stage="0"]) .home .go {
   display: none;
 }
 
@@ -1242,4 +1242,60 @@
   .home .logo img {
     display: none;
   }
+}
+
+/* «لوحتي» over the start screen or over the road */
+.board-sheet {
+  z-index: 9;
+}
+
+.board-sheet.is-road {
+  background: rgb(8 10 14 / 45%);
+}
+
+.board-sheet header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.15rem 0.1rem 0.25rem;
+}
+
+.board-sheet h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--gold);
+  font-size: 1.1rem;
+}
+
+.board-sheet h2 svg {
+  width: 1.4rem;
+}
+
+.menu .home header [data-act="board-close"] {
+  min-height: 2.4rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--gold);
+  color: #2b1a05;
+  font: inherit;
+  font-weight: 800;
+}
+
+/* On the road there is no studio, and a story has its own box and hours. */
+.board-sheet.is-road [data-act="photo"],
+.board-sheet.is-tale :is([data-open="box"], [data-open="shift"]) {
+  display: none;
+}
+
+/* On the road it takes the other side, away from the screen key and the map. */
+.board-sheet.is-road {
+  justify-items: start;
+}
+
+.board-sheet.is-road .card.home {
+  justify-self: start;
 }

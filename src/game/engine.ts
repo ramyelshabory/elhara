@@ -68,7 +68,7 @@ import { buildHome } from "./home-screen";
 import { makeClipCache } from "./clip-cache";
 import { makeRecorder, openVoices } from "./my-voice";
 import { mountVoiceBoard } from "./voice-board";
-import { mountBoard } from "./board-panel";
+import { buildBoard, mountBoard } from "./board-panel";
 import { ANGLES, MOODS, SHOT, frameOn, paintCard, screenFov, standIn, type AngleId, type MoodId, type Size } from "./photo";
 import { mountPhoto } from "./photo-sheet";
 import { splitAtZ } from "./two-paints";
@@ -546,6 +546,7 @@ export function mountRace(host: HTMLElement) {
     "</div>";
 
   const menu = buildHome();
+  const boardSheet = buildBoard();
 
   const sheet = document.createElement("div");
   sheet.className = "sheet is-hidden";
@@ -578,7 +579,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='ghost' data-act='exit'>اقفل اللعبة</button>" +
     "</div></div>";
 
-  host.append(canvas, grade, streak, hud, phrase, touch, menu, sheet, pauseSheet);
+  host.append(canvas, grade, streak, hud, phrase, touch, menu, sheet, pauseSheet, boardSheet);
   const loading = document.createElement("div");
   loading.className = "loading";
   loading.setAttribute("role", "status");
@@ -1475,6 +1476,7 @@ export function mountRace(host: HTMLElement) {
     };
     if (kit.id !== "car-taxi" && kit.id !== STORY_CAR) model.getObjectByName("Taxi_Sign")?.removeFromParent();
     if (!kit.spoiler) model.getObjectByName("Spoiler")?.removeFromParent();
+    const boxes: Array<(box: number | undefined) => void> = [];
     model.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
       const skin = node.material as THREE.MeshStandardMaterial;
@@ -1482,18 +1484,25 @@ export function mountRace(host: HTMLElement) {
       node.castShadow = !/Glass|Lamp|Amber|Plate|Bead/.test(skin.name);
       if (skin.name === "Paint") {
         const painted = (color: number) => own("Paint", () => new THREE.MeshPhysicalMaterial({ name: "Paint", color, roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide }), color);
-        if (kit.box === undefined) node.material = painted(kit.paint);
-        else {
-          let shape = twoPaints.get(node.geometry);
+        const whole = node.geometry;
+        const paintBox = (box: number | undefined) => {
+          if (box === undefined) {
+            node.geometry = whole;
+            node.material = painted(kit.paint);
+            return;
+          }
+          let shape = twoPaints.get(whole);
           if (!shape) {
-            shape = splitAtZ(node.geometry, BOX_ENDS);
-            twoPaints.set(node.geometry, shape);
+            shape = splitAtZ(whole, BOX_ENDS);
+            twoPaints.set(whole, shape);
             disposables.push(shape);
           }
           node.geometry = shape;
           node.userData.keepGeometry = true;
-          node.material = [painted(kit.box), painted(kit.paint)];
-        }
+          node.material = [painted(box), painted(kit.paint)];
+        };
+        paintBox(kit.box);
+        if (kit.family === "moto") boxes.push(paintBox);
       } else if (skin.name === "Stripe") {
         node.material = own("Stripe", () => {
           const stripe = skin.clone();
@@ -1510,6 +1519,7 @@ export function mountRace(host: HTMLElement) {
       for (const wheel of rig.wheels) wheel.add(trim.tread.clone());
     }
     const root = new THREE.Group();
+    if (boxes.length) root.userData.paintBox = (box: number | undefined) => boxes.forEach((paint) => paint(box));
     const visual = new THREE.Group();
     root.add(visual);
     const turn = new THREE.Group();
@@ -10078,7 +10088,7 @@ export function mountRace(host: HTMLElement) {
 
   /** One step back, the way the phone's back button means it. False when there is nowhere left to go but out. */
   function goBack() {
-    if (leaving.back() || photoBox.back()) return true;
+    if (leaving.back() || photoBox.back() || closeBoard()) return true;
     if (!notesSheet.classList.contains("is-hidden")) {
       closeNotes();
       return true;
@@ -10445,6 +10455,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     if (e.code === "KeyP" && !e.repeat) {
+      if (closeBoard()) return;
       e.preventDefault();
       togglePause();
       return;
@@ -10607,7 +10618,7 @@ export function mountRace(host: HTMLElement) {
   const nameBox = menu.querySelector<HTMLInputElement>("#driver-name")!;
   /** Draws a row of choices and reports the picked one. */
   const chips = (id: string, list: Array<{ id: string; html: string }>, on: string, pick: (id: string) => void) => {
-    const box = menu.querySelector<HTMLElement>(id)!;
+    const box = (menu.querySelector<HTMLElement>(id) ?? boardSheet.querySelector<HTMLElement>(id))!;
     box.innerHTML = list.map((item) => `<button type="button" class="choice${item.id === on ? " selected" : ""}" aria-pressed="${item.id === on}" data-pick="${item.id}">${item.html}</button>`).join("");
     box.querySelectorAll<HTMLElement>("[data-pick]").forEach((el) => el.addEventListener("click", () => pick(el.dataset.pick!)));
   };
@@ -10729,7 +10740,7 @@ export function mountRace(host: HTMLElement) {
     /* every rank is new */
   }
   /** Something else is open over the menu: the good news waits for it. */
-  const menuBusy = () => !!host.querySelector(".life-film") || !lifeSheet.classList.contains("is-hidden") || [...host.querySelectorAll(".garage-sheet")].some((sheet) => !sheet.classList.contains("is-hidden"));
+  const menuBusy = () => !!host.querySelector(".life-film") || !boardSheet.classList.contains("is-hidden") || !lifeSheet.classList.contains("is-hidden") || [...host.querySelectorAll(".garage-sheet")].some((sheet) => !sheet.classList.contains("is-hidden"));
   /** A new rank gets its film once, back at the menu and never in the middle of the work. */
   function greetRank() {
     if (!running || phase !== "menu" || inTale() || menuBusy()) return;
@@ -11151,7 +11162,7 @@ export function mountRace(host: HTMLElement) {
   menu.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((button) => button.addEventListener("click", () => showTab(button.dataset.tab!)));
   const homeBody = menu.querySelector<HTMLElement>(".home-body")!;
   /** The pages of a shift: one is open at a time, so nothing has to be scrolled for. */
-  const voiceBoard = mountVoiceBoard(menu, {
+  const voiceBoard = mountVoiceBoard(boardSheet, {
     voices: myVoices,
     recorder: makeRecorder(),
     context: () => {
@@ -11172,7 +11183,7 @@ export function mountRace(host: HTMLElement) {
     },
     changed: (clip) => clipSounds.drop(`mine ${clip}`),
   });
-  const ownBoard = mountBoard(menu, {
+  const ownBoard = mountBoard(boardSheet, {
     horn: () => ({ worn: workshop.horn, owned: workshop.looks }),
     wear: (id) => {
       const done = wearLook(workshop, "horn", id, 0);
@@ -11181,24 +11192,61 @@ export function mountRace(host: HTMLElement) {
       saveRig();
     },
     hear: (id) => void playHorn(hornFor(job, id)),
-    shop: () => {
-      garageTab = "style";
-      openGarage();
+    get shop() {
+      if (phase !== "menu") return null;
+      return () => {
+        closeBoard();
+        garageTab = "style";
+        openGarage();
+      };
     },
     box: () => ({ color: picks.box, original: variantById("moto-heavy").paint, trike: job === "cargo" }),
-    paintBox: (color) => keepLook({ box: color }),
+    paintBox: (color) => {
+      keepLook({ box: color });
+      // The trike on the road changes on the spot, with its load and its rider where they are.
+      (player?.root.userData.paintBox as ((box: number | undefined) => void) | undefined)?.(color);
+    },
     moved: () => voiceBoard.leave(),
   });
-  menu.querySelector("[data-act='photo']")!.addEventListener("click", () => {
+  function openBoard() {
+    const road = phase !== "menu";
+    if (phase === "race" || phase === "grid") {
+      // The shift stands still under it, without the pause sheet.
+      togglePause();
+      pauseSheet.classList.add("is-hidden");
+    } else if (phase === "menu") menu.classList.add("is-hidden");
+    else return;
+    boardSheet.classList.toggle("is-road", road);
+    boardSheet.classList.toggle("is-tale", inTale());
+    boardSheet.querySelector("[data-act='board-close']")!.textContent = road ? "كمّل الشغل" : "تمام";
+    boardSheet.classList.remove("is-hidden");
+    ownBoard.open("lines");
+  }
+  function closeBoard() {
+    if (boardSheet.classList.contains("is-hidden")) return false;
     voiceBoard.leave();
+    boardSheet.classList.add("is-hidden");
+    if (phase === "paused") togglePause();
+    else {
+      menu.classList.remove("is-hidden");
+      paintPlayer();
+    }
+    return true;
+  }
+  for (const root of [menu, hud])
+    root.querySelector<HTMLButtonElement>("[data-act='board']")!.addEventListener("click", (event) => {
+      (event.currentTarget as HTMLElement).blur();
+      openBoard();
+    });
+  boardSheet.querySelector("[data-act='board-close']")!.addEventListener("click", () => closeBoard());
+  boardSheet.querySelector("[data-act='photo']")!.addEventListener("click", () => {
+    closeBoard();
     openPhoto();
   });
   const quietBoard = () => document.hidden && voiceBoard.leave();
   document.addEventListener("visibilitychange", quietBoard);
   disposables.push({ dispose: () => document.removeEventListener("visibilitychange", quietBoard) });
   const showPage = (page: string) => {
-    if (page === "board") ownBoard.paint();
-    else voiceBoard.leave();
     menu.dataset.page = page;
     menu.querySelectorAll<HTMLButtonElement>("button[data-page]").forEach((el) => {
       el.classList.toggle("selected", el.dataset.page === page);
