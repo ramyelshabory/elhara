@@ -4024,3 +4024,14 @@ a.download {
 .garage-card li:has(button.plan) {
   flex-wrap: wrap;
 }
+
+.dash-tools .board-key {
+  display: grid;
+  place-items: center;
+  border-color: #ffd84a;
+  color: #ffd84a;
+}
+
+.dash-tools .board-key svg {
+  width: 1.3rem;
+}

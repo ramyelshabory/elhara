@@ -1,3 +1,4 @@
+import { ICONS } from "./menu-icons.ts";
 import { RADIO_NAMES, nextMode, type RadioMode } from "./radio.ts";
 import { arabic } from "./service-menu.ts";
 
@@ -14,6 +15,7 @@ export function mountDashboard(hud: HTMLElement, state: DashState, changed: (wha
   bar.innerHTML =
     `<div class="target-bar" role="img"><i><b data-k="t-fill"></b><u></u></i><small data-k="t-text"></small></div>` +
     `<div class="dash-tools">` +
+    `<button type="button" class="board-key" data-act="board" aria-label="لوحتي">${ICONS.board}</button>` +
     `<button type="button" data-d="camera">🎥</button>` +
     `<button type="button" data-d="radio">📻</button>` +
     `<button type="button" data-d="lights">💡</button>` +
