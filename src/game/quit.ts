@@ -59,6 +59,17 @@ export function mountQuit(host: HTMLElement, on: { leave: () => void; sleep: () 
 
   const close = () => box.classList.add("is-hidden");
 
+  /** One question with a safe answer first. */
+  const confirm = (title: string, text: string, yes: string, act: () => void, no = "لا، سيبها") => {
+    box.setAttribute("aria-label", title);
+    box.innerHTML = `<div><b>${title}</b><p>${text}</p><button type='button' class='stay'>${no}</button><button type='button' class='leave'>${yes}</button></div>`;
+    box.classList.remove("is-hidden");
+    const stay = box.querySelector<HTMLButtonElement>(".stay")!;
+    stay.addEventListener("click", close);
+    box.querySelector(".leave")!.addEventListener("click", act);
+    stay.focus();
+  };
+
   const goodbye = () => {
     box.classList.add("is-bye");
     box.innerHTML = "<div><b>مع السلامة يا أسطى!</b><p>كل حاجة محفوظة واللعبة واقفة. المتصفح ده مش بيسمح لها تقفل نفسها، فاقفل الصفحة إنت.</p><button type='button' class='stay'>ارجع العب</button></div>";
@@ -85,16 +96,10 @@ export function mountQuit(host: HTMLElement, on: { leave: () => void; sleep: () 
   };
 
   return {
+    confirm,
     /** Asks first. `driving` is true in the middle of a shift, which does not wait for the player. */
     ask(driving: boolean) {
-      box.innerHTML =
-        `<div><b>تقفل اللعبة؟</b><p>${driving ? "الوردية دي هتنتهي هنا. فلوسك ومراحلك محفوظة." : "فلوسك ومراحلك محفوظة."}</p>` +
-        "<button type='button' class='stay'>لا، كمّل لعب</button><button type='button' class='leave'>اقفل اللعبة</button></div>";
-      box.classList.remove("is-hidden");
-      const stay = box.querySelector<HTMLButtonElement>(".stay")!;
-      stay.addEventListener("click", close);
-      box.querySelector(".leave")!.addEventListener("click", () => void quit());
-      stay.focus();
+      confirm("تقفل اللعبة؟", driving ? "الوردية دي هتنتهي هنا. فلوسك ومراحلك محفوظة." : "فلوسك ومراحلك محفوظة.", "اقفل اللعبة", () => void quit(), "لا، كمّل لعب");
     },
     /** The phone's back button closes the question. False when it was not open. */
     back() {
