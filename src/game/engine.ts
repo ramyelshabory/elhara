@@ -23,7 +23,7 @@ import { DRIVER_LINES, LIFE_CHEER, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MA
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { COACH_KEY, FULL_MENU_AT, LESSONS, coachHoldsClock, coachShare, coachStep, menuStage, type CoachStep } from "./coach";
 import { GAME_VERSION, NOTES_KEY, RUN_KEY, addNote, readNotes, reportText } from "./crash-notes";
-import { DETAIL, DETAIL_KEY, DETAIL_LOOK, DETAIL_START, newDetail, tuneDetail } from "./detail";
+import { COOL_KEY, DETAIL, DETAIL_KEY, DETAIL_LOOK, DETAIL_START, frameGap, newDetail, tuneUnder, warmTop, warmth } from "./detail";
 import {
   DRIVER_IFTAR, IN_TIME_TIP, LANTERN_PRIZES, RAMADAN_CHOICES, RAMADAN_DAY_SECONDS, RAMADAN_KEY, TABLE_HOST, cannonFires, isFasting, isHurry, isQuiet, nextPrize, ramadanOn, ramadanSays, readLanterns,
   seasonOf, secondsToIftar, tablesOpen, takeLantern, type LanternState, type RamadanChoice,
@@ -578,6 +578,7 @@ export function mountRace(host: HTMLElement) {
     fold("set", "الإعدادات") +
     "<div data-fold-body='set'>" +
     "<button type='button' class='download' data-act='lesson'>إعادة شرح اللعب</button>" +
+    "<button type='button' class='download' data-act='cool'></button>" +
     "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم · لتجربة الموبايل</button>" +
     "<button type='button' class='download' data-act='camera'></button>" +
     "<button type='button' class='download' data-act='haggle'></button>" +
@@ -815,7 +816,14 @@ export function mountRace(host: HTMLElement) {
     /* the plain start is fine */
   }
   let quality: Quality = pickedQuality ?? deviceQuality;
-  const drawRatio = () => Math.min(window.devicePixelRatio || 1, pickedQuality ? { low: 1, medium: 1.25, high: 1.5 }[quality] : DETAIL[detail.level]!.ratio);
+  /** Battery saver: half the pictures, and a plainer one. */
+  let cool = false;
+  try {
+    cool = localStorage.getItem(COOL_KEY) === "on";
+  } catch {
+    /* ignore */
+  }
+  const drawRatio = () => Math.min(window.devicePixelRatio || 1, cool ? DETAIL[3]!.ratio : 9, pickedQuality ? { low: 1, medium: 1.25, high: 1.5 }[quality] : DETAIL[detail.level]!.ratio);
   let laps = 1;
   let aiLevel: "easy" | "normal" | "hard" = "normal";
   let playMode: "race" | "taxi" = "taxi";
@@ -9390,6 +9398,8 @@ export function mountRace(host: HTMLElement) {
   let fps = 60;
   let lookTime = 0;
   let lookFrames = 0;
+  /** Seconds of driving that the phone has not cooled down from yet. */
+  let driven = 0;
 
   function useDetail() {
     renderer.setPixelRatio(drawRatio());
@@ -9413,7 +9423,8 @@ export function mountRace(host: HTMLElement) {
     if (lookTime <= 0) return;
     lookFrames += 1;
     if (lookTime < DETAIL_LOOK) return;
-    const next = tuneDetail(detail, lookFrames / lookTime);
+    // Thirty a second is all that the saver asks for, so it counts as full speed.
+    const next = tuneUnder(detail, (lookFrames / lookTime) * (cool ? 2 : 1), warmTop(driven, cool));
     lookTime = lookFrames = 0;
     const moved = next.level !== detail.level;
     detail = next;
@@ -9428,6 +9439,9 @@ export function mountRace(host: HTMLElement) {
 
   function frame(now: number) {
     if (!running) return;
+    const driving = phase === "race" || phase === "grid";
+    if (now - last < frameGap(driving ? "drive" : phase === "paused" ? "still" : "calm", cool)) return;
+    driven = warmth(driven, (now - last) / 1000, phase === "race");
     watchSpeed((now - last) / 1000);
     const delta = Math.min(0.1, (now - last) / 1000);
     last = now;
@@ -9752,6 +9766,20 @@ export function mountRace(host: HTMLElement) {
     menu.querySelector("[data-act='perf']")!.setAttribute("aria-pressed", String(showPerf));
   }
   menu.querySelector("[data-act='perf']")!.addEventListener("click", togglePerf);
+
+  const coolKey = menu.querySelector<HTMLButtonElement>("[data-act='cool']")!;
+  const paintCoolKey = () => {
+    coolKey.textContent = cool ? "توفير البطارية: شغال | ٣٠ إطار وموبايل أبرد" : "توفير البطارية: مقفول";
+    coolKey.setAttribute("aria-pressed", String(cool));
+  };
+  coolKey.addEventListener("click", () => {
+    cool = !cool;
+    writeLocal(COOL_KEY, cool ? "on" : "off");
+    if (!pickedQuality) detail = tuneUnder(detail, 50, warmTop(driven, cool));
+    useDetail();
+    paintCoolKey();
+  });
+  paintCoolKey();
 
   const cameraKey = menu.querySelector<HTMLButtonElement>("[data-act='camera']")!;
   const paintCameraKey = () => (cameraKey.textContent = `الكاميرا: ${CAMERA_NAMES[dash.camera]}`);

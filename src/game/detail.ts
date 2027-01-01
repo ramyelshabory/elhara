@@ -39,3 +39,20 @@ export function tuneDetail(now: Detail, fps: number): Detail {
   const good = now.good + 1;
   return good >= 3 && now.level < now.top ? { ...now, level: now.level + 1, good: 0 } : { ...now, good };
 }
+
+export const COOL_KEY = "hara-cool";
+/** Milliseconds that must pass between two pictures. A fast screen does not need more than sixty a second, and nothing moves in a pause. */
+export const frameGap = (screen: "drive" | "calm" | "still", cool: boolean) => (screen === "still" ? 90 : screen === "calm" || cool ? 28 : 10);
+
+/** The finest step allowed after this many seconds of driving. A phone that was worked hard for long gets hot, so the picture eases off before that. */
+export const warmTop = (driven: number, cool: boolean) => (cool || driven > 12 * 60 ? 3 : driven > 5 * 60 ? 4 : DETAIL.length - 1);
+
+/** Time spent driving heats the phone, and time spent in menus or away cools it. */
+export const warmth = (now: number, took: number, driving: boolean) => (driving && took <= 1 ? now + took : Math.max(0, now - took * 1.5));
+
+/** Like `tuneDetail`, under a limit that may be lifted later. */
+export function tuneUnder(now: Detail, fps: number, limit: number): Detail {
+  const top = Math.min(now.top, limit);
+  const next = tuneDetail({ ...now, level: Math.min(now.level, top), top }, fps);
+  return { ...next, top: next.top < top ? next.top : now.top };
+}
