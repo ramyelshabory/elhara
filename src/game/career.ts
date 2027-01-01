@@ -75,7 +75,7 @@ export function fameOf(reputation: number) {
   return { level: at + 1, name: RANKS[at]!.name, next: RANKS[at + 1]?.from ?? null };
 }
 
-export const vipChance = (reputation: number) => Math.min(0.45, 0.08 + reputation / 1000);
+const vipChance = (reputation: number) => Math.min(0.45, 0.08 + reputation / 1000);
 export const rollVipChance = (reputation: number, roll = Math.random()) => roll < vipChance(reputation);
 export const VIP_FARE = 2.5;
 export const VIP_COLOR = 0xffc928;

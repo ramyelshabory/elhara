@@ -2752,24 +2752,12 @@ button:not(:disabled),
     max-height: calc(100dvh - 1rem);
   }
 
-  .logo h1 {
-    font-size: 2rem;
-  }
-
-  .logo p {
-    margin-top: 0.4rem;
-  }
-
   .menu .welcome {
     margin: 0.7rem 0;
   }
 
   .menu .locked {
     margin-top: 0.6rem;
-  }
-
-  .menu .go {
-    min-height: 3rem;
   }
 
   /* The way on is always in reach, however long the score is. */

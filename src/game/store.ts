@@ -15,7 +15,7 @@ export const goodOf = (id: GoodId) => GOODS.find((good) => good.id === id)!;
 const SPACE = [6, 15, 25, 50] as const;
 export const spaceFor = (garage: number) => SPACE[Math.min(garage, SPACE.length - 1)]!;
 
-export type Haggle = "easy" | "normal" | "tight";
+type Haggle = "easy" | "normal" | "tight";
 export type Ask = { key: number; who: string; good: GoodId; /** A repair also pays for the work. */ job: "part" | "fix"; mood: Haggle; /** Highest markup this customer accepts. Never shown. */ limit: number; days: number };
 export type Store = { day: number; stock: Record<GoodId, number>; rates: Record<GoodId, number>; deal: GoodId | ""; asks: Ask[]; made: number };
 

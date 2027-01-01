@@ -1,4 +1,4 @@
-export const STAGE_GOALS = [400, 1200, 3000, 6000];
+const STAGE_GOALS = [400, 1200, 3000, 6000];
 
 export const TUK_LADDER = [
   { id: "tuk-balad", name: "توك البلد", price: 0 },

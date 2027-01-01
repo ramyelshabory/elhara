@@ -64,7 +64,7 @@ const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, turn = 
 
 /** Where the two loose pieces lie on the counter, in the front's own axes. The road is at plus z. */
 const PIECE_AT = [-0.42, 0.42];
-export const COUNTER = 0.78;
+const COUNTER = 0.78;
 
 /** A shop full of its goods, a restaurant counter with orders ready, or the door of a home. */
 function frontShape(kind: FrontKind, name: string, color: number) {

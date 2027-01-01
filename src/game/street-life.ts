@@ -111,8 +111,8 @@ export function fishSign() {
   return tex;
 }
 
-/** The fish restaurant: a blue front on the sidewalk, fish on ice, and a charcoal grill. It opens toward -x. */
-function fishHouse(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
+/** What every stall is put together with. Metal and bulbs keep their own look, and the rest can be baked into one mesh. */
+function stallKit(paint: Paint, bulbMat: THREE.Material) {
   const group = new THREE.Group();
   const shiny: THREE.Object3D[] = [];
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, turn?: [number, number, number]) => {
@@ -124,7 +124,14 @@ function fishHouse(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material)
     if (material === bulbMat || (material as THREE.MeshStandardMaterial).metalness > 0.3) shiny.push(mesh);
     return mesh;
   };
-  const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rough = 0.7, metal = 0.05) => add(new THREE.BoxGeometry(w, h, d), paint(color, rough, metal), x, y, z);
+  const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rough = 0.65, metal = 0.05) =>
+    add(new THREE.BoxGeometry(w, h, d), paint(color, rough, metal), x, y, z);
+  return { group, shiny, add, box };
+}
+
+/** The fish restaurant: a blue front on the sidewalk, fish on ice, and a charcoal grill. It opens toward -x. */
+function fishHouse(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
+  const { group, shiny, add, box } = stallKit(paint, bulbMat);
   const BLUE = 0x17689c;
   const WHITE = 0xf6f8f6;
 
@@ -172,21 +179,7 @@ function fishHouse(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material)
 
 /** The koshary cart: a glass front, a shining dome, steel pots of rice, pasta and lentils, and a wall of bowls. */
 function kosharyCart(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
-  const group = new THREE.Group();
-  /** Metal and bulbs keep their own look. Everything else can be baked into one mesh. */
-  const shiny: THREE.Object3D[] = [];
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, turn?: [number, number, number]) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    if (turn) mesh.rotation.set(...turn);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    if (material === bulbMat || (material as THREE.MeshStandardMaterial).metalness > 0.3) shiny.push(mesh);
-    return mesh;
-  };
-  const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rough = 0.6, metal = 0.05) =>
-    add(new THREE.BoxGeometry(w, h, d), paint(color, rough, metal), x, y, z);
+  const { group, shiny, add, box } = stallKit(paint, bulbMat);
   const round = (top: number, bottom: number, h: number, color: number, x: number, y: number, z: number, sides = 12, rough = 0.6, metal = 0.05) =>
     add(new THREE.CylinderGeometry(top, bottom, h, sides), paint(color, rough, metal), x, y, z);
   const BLUE = 0x1565a8;

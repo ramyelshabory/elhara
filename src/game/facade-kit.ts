@@ -15,7 +15,7 @@ export function cellRect(cell: Cell): [number, number, number, number] {
   return [order.indexOf(cell.kind) * 256, 576, 256, 256];
 }
 
-export type Vec = [number, number, number];
+type Vec = [number, number, number];
 /** Corners go bottom left, bottom right, top right, top left, as seen from the street. */
 export type Quad = { corners: [Vec, Vec, Vec, Vec]; cell: Cell; tint: number };
 export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea";

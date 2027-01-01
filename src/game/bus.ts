@@ -17,7 +17,7 @@ export const STOP_NAMES = [
 ] as const;
 
 export type BusPerson = { id: number; to: number; fare: number; woman: boolean; seat?: number };
-export type BusStop = { s: number; name: string; color: number; waiting: BusPerson[] };
+type BusStop = { s: number; name: string; color: number; waiting: BusPerson[] };
 export type BusLine = { stops: BusStop[]; riders: BusPerson[]; length: number; nextId: number; untilNext: number };
 type Dice = () => number;
 

@@ -6723,6 +6723,13 @@ export function mountRace(host: HTMLElement) {
   }
 
   /** The next food cart in the driving direction, so the arrow never asks for a turn back. */
+  /** The next pump when fuel is low, or the next workshop when a repair is due. */
+  function careStop(along: number) {
+    const want = fuel < FUEL_LOW ? "gas" : condition < BODY_LOW ? "fix" : "";
+    const pads = want ? pitPads.filter((pad) => pad.kind === want) : [];
+    return pads[nextBay(along, pads.map((pad) => pad.s), COURSE.length)];
+  }
+
   function nearestFood() {
     if (!player) return null;
     const open = ramadan && tablesOpen(cityHour);
@@ -7184,9 +7191,7 @@ export function mountRace(host: HTMLElement) {
       }
     }
     if (busNext.textContent !== hint) busNext.textContent = hint;
-    const pads = pitPads.filter((pad) => pad.kind === "gas");
-    const shops = pitPads.filter((pad) => pad.kind === "fix");
-    const pump = fuel < FUEL_LOW ? pads[nextBay(me.along, pads.map((pad) => pad.s), len)] : condition < BODY_LOW ? shops[nextBay(me.along, shops.map((pad) => pad.s), len)] : undefined;
+    const pump = careStop(me.along);
     const cart = hungry ? nearestFood() : null;
     if (pump) pointArrow(gasAim.set(pump.x, 0, pump.z), pump.kind === "fix" ? 0xc45512 : 0x2f6b3a);
     else if (cart && Math.hypot(me.x - cart.x, me.z - cart.z) < 30) pointArrow(gasAim.set(cart.x, 0, cart.z), 0x9c2f2a);
@@ -7260,9 +7265,7 @@ export function mountRace(host: HTMLElement) {
       if (leaver && bubbleLeft <= 0) speakPassenger(leaver.woman ? "على جنب لو سمحت يا أسطى" : "على جنب يا أسطى", leaver.woman ? "woman" : "man", 1.8);
     }
     if (busNext.textContent !== hintText) busNext.textContent = hintText;
-    const pads = pitPads.filter((pad) => pad.kind === "gas");
-    const shops = pitPads.filter((pad) => pad.kind === "fix");
-    const pump = fuel < FUEL_LOW ? pads[nextBay(me.along, pads.map((pad) => pad.s), COURSE.length)] : condition < BODY_LOW ? shops[nextBay(me.along, shops.map((pad) => pad.s), COURSE.length)] : undefined;
+    const pump = careStop(me.along);
     const cart = hungry ? nearestFood() : null;
     if (pump) pointArrow(gasAim.set(pump.x, 0, pump.z), pump.kind === "fix" ? 0xc45512 : 0x2f6b3a);
     else if (cart && Math.hypot(me.x - cart.x, me.z - cart.z) < 30) pointArrow(gasAim.set(cart.x, 0, cart.z), 0x9c2f2a);

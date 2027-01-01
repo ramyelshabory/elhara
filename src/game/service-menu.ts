@@ -51,7 +51,7 @@ const pct = (value: number) => Math.min(100, value);
 const digits = new Intl.NumberFormat("ar-EG", { useGrouping: false });
 export const arabic = (value: number) => digits.format(value);
 
-export const FRESH_TRIPS = 3;
+const FRESH_TRIPS = 3;
 /** The fish seller, when a driver stops. */
 export const FISH_WELCOME = "اتفضل يا أسطى، السمك لسه طالع من الميه!";
 export const ERRAND_PAYS = 40;

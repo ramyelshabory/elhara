@@ -9,7 +9,7 @@ export const SLIP = 15;
 const BED = -1.35;
 
 /** Metres from the shore into the water at this z. Negative on land. */
-export const offShore = (zone: WaterZone | null, z: number) => (zone ? Math.min(z - zone.from, zone.to - z) : -Infinity);
+const offShore = (zone: WaterZone | null, z: number) => (zone ? Math.min(z - zone.from, zone.to - z) : -Infinity);
 /** True in the water, or closer to it than `margin`. */
 export const isWet = (zone: WaterZone | null, z: number, margin = 0) => offShore(zone, z) > -margin;
 

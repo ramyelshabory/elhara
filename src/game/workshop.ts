@@ -151,7 +151,6 @@ export const fuelSaving = (parts: Parts) => at([1, 0.75, 0.65], parts.tank);
 export const nitroCharge = (parts: Parts) => at([1, 1.15, 1.7], parts.tank);
 /** How much of a jolt reaches the rider. */
 export const joltShare = (parts: Parts) => at([1, 0.7, 0.45], parts.brakes);
-export const bumpKeep = (parts: Parts) => at([0, 0.35, 0.8], parts.engine);
 
 export function fareWith(pay: number, shop: Workshop, night: number) {
   return Math.round(pay * tukRating(shop).fare * (1 + at([0, 0.1, 0.2], shop.parts.lights) * (night > 0.5 ? 1 : 0)));
