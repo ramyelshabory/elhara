@@ -120,7 +120,7 @@ CAIRO_TRACKS.push({
   half: 13.2,
   stops: ["باب اللوق", "ميدان الفلكي", "طلعت حرب", "القهوة", "الأوبرا", "العتبة", "سور الكتب", "الموسكي"],
   traffic: ["car-taxi", "car-city", "suv-white", "scoot-classic", "car-muscle", "car-taxi", "suv-black", "moto-work", "car-city", "suv-red"],
-  jam: 16,
+  jam: 26,
   // Up through Bab El-Louq and downtown, round by the Opera to Ataba, and back.
   knots: loop([0, 70], [0, 0], [0, -80], [0, -160], [16, -205], [60, -226], [130, -226], [200, -226], [244, -205], [260, -160], [260, -100], [240, -55], [200, -38], [150, -30], [112, -8], [100, 40], [100, 90], [86, 127], [50, 144], [14, 127]),
 });

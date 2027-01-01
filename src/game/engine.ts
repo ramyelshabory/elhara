@@ -849,8 +849,8 @@ export function mountRace(host: HTMLElement) {
   } catch {
     /* black by default */
   }
-  /** A big comfortable car asks for more. */
-  const fareScale = () => (job === "suv" ? 1.35 : 1) * (1 + gains().fare) * WEATHERS[weatherId].fareBonus;
+  /** A big comfortable car asks for more, and so does a crowded street. */
+  const fareScale = () => (job === "suv" ? 1.35 : 1) * (jam() ? 1.3 : 1) * (1 + gains().fare) * WEATHERS[weatherId].fareBonus;
   let gearbox: "auto" | "manual" = "auto";
   let gear = 1;
   let taxiClock = 0;
@@ -5434,6 +5434,10 @@ export function mountRace(host: HTMLElement) {
       banter(offer.name, late ? "late" : "board", voice, late ? "mad" : "glad");
     } else if (!late && !loud && ramadan && voice !== "crate" && (offer.iftar || offerSeed % 3 === 0)) {
       speakPassenger(ramadanSays(offer.iftar ? "hurry" : "greet", voice, offerSeed), voice, 2.1, offer.iftar ? "rush" : "glad");
+    } else if (job === "suv" && !late && !loud && voice !== "crate" && offerSeed % 3 === 0) {
+      const lines = SIGNAL_LINES.suv[voice];
+      const words = lines[Math.floor(Math.random() * lines.length)]!;
+      speakPassenger(words, voice, talkHold(words), "glad");
     } else {
       speakPassenger(loud ? linesFor(`loud-${voice}`)[0]! : boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late || loud ? "mad" : "glad");
       answer(late || loud ? "sorry" : "welcome", voice, 2);
@@ -6562,9 +6566,22 @@ export function mountRace(host: HTMLElement) {
       car.lane += clamp(clamp(lane, -edge, edge) - car.lane, -slide, slide);
       car.speed = THREE.MathUtils.damp(car.speed, pace, 4, dt);
       car.along += car.speed * dt;
+      if (jam() && Math.abs(me.speed) < 1.6 && car.along - me.along > 55 && Math.abs(car.home - mySide) > reachWide + 0.5) {
+        // You stopped, and the street did not: the far cars come up from behind and fill the lanes beside you.
+        const tail = traffic.reduce((back, other) => (other !== car && other.home === car.home && other.along < me.along ? Math.min(back, other.along - 7) : back), me.along - 15);
+        if (me.along - tail < 27) {
+          car.along = tail;
+          car.lane = car.home;
+          car.speed = car.cruise + 1.5;
+          car.brushed = false;
+        }
+      }
       if (me.along - car.along > 28) {
         const front = traffic.reduce((far, other) => Math.max(far, other.along), me.along + 14);
-        car.along = Math.min(front, me.along + 90) + (jam() ? 5 : 9) + Math.random() * 14;
+        // In a crowd each car joins the back of its own lane, so the street stays full and nobody lands on anybody.
+        car.along = jam()
+          ? traffic.reduce((far, other) => (other !== car && other.home === car.home ? Math.max(far, other.along + 7) : far), me.along + 58 + Math.random() * 34)
+          : Math.min(front, me.along + 90) + 9 + Math.random() * 14;
         car.lane = car.home;
         car.speed = car.cruise;
         car.brushed = false;
@@ -6594,7 +6611,7 @@ export function mountRace(host: HTMLElement) {
         if (car.hitCd <= 0 && (closing > 1.2 || push.side !== 0)) {
           car.hitCd = 1.4;
           if (push.side !== 0) me.speed *= 0.82;
-          scratch(6);
+          scratch(jam() ? 4 : 6);
           shake = Math.max(shake, 0.32);
           scrapeAt((me.x + x) / 2, (me.z + z) / 2);
           thud();
