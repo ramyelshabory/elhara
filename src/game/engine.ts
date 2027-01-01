@@ -31,7 +31,7 @@ import {
 import { buildRamadan, iftarTable, makePickups, tentCloth } from "./ramadan-scene";
 import { GIFTS, GIFT_KEY, giftToday, readGift, takeGift } from "./daily-gift";
 import { DEAL_MOOD, HAGGLE_KEY, TEMPERS, driverSays, haggleOver, pickTemper, riderSays, settleHaggle, type Move, type Outcome, type Temper } from "./haggle";
-import { CALLER_SPOT, MICRO_DOOR, buildMicroModel, microSeat } from "./micro-model";
+import { CALLER_SPOT, MICRO_DOOR, MICRO_TAIL, buildMicroModel, microSeat } from "./micro-model";
 import { MICRO_SEATS, callerSays, microDoor, microFare, microGoal, microSays, newMicro, rollOn, waitForMicro, wantOff, wantOn, type Micro } from "./micro";
 import { EYES, buildCabin, type CabinKind } from "./cabin";
 import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel, swimShare, type WaterZone } from "./water";
@@ -1292,6 +1292,7 @@ export function mountRace(host: HTMLElement) {
     blob.position.y = 0.075;
     root.add(blob);
     root.userData.doors = doors;
+    root.userData.tail = MICRO_TAIL;
     return { root, visual, wheels, rider: person };
   }
 
@@ -2041,7 +2042,9 @@ export function mountRace(host: HTMLElement) {
     const lamps = new THREE.Group();
     for (const side of [-1, 1]) {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.05), material);
-      lamp.position.set(side * (size.max.x - size.min.x) * 0.36, size.min.y + (size.max.y - size.min.y) * 0.36, size.max.z - 0.01);
+      const own = root.userData.tail as readonly [number, number, number] | undefined;
+      if (own) lamp.position.set(side * own[0], own[1], own[2]);
+      else lamp.position.set(side * (size.max.x - size.min.x) * 0.36, size.min.y + (size.max.y - size.min.y) * 0.36, size.max.z - 0.01);
       lamps.add(lamp);
     }
     mergeStatic(lamps);
@@ -10225,7 +10228,7 @@ export function mountRace(host: HTMLElement) {
     gearBox.classList.toggle("is-hidden", !showGears);
     hud.classList.toggle("has-gears", showGears && gearbox === "manual");
     gearBox.classList.toggle("is-auto", gearbox !== "manual");
-    if (showGears) gearEl.textContent = `${gearbox === "manual" ? "م" : "أ"}${gear}`;
+    if (showGears) gearEl.textContent = `${gearbox === "manual" ? "م" : "أ"}${arabic(gear)}`;
     trackEl.textContent = TRACKS[Math.floor(raceTime / 7) % TRACKS.length]!;
     streak.style.opacity = String(clamp((Math.abs(me.speed) - 7) / 12, 0, 0.55));
     drawRadar(me);
