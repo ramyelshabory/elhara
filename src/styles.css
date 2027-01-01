@@ -4035,3 +4035,36 @@ a.download {
 .dash-tools .board-key svg {
   width: 1.3rem;
 }
+
+/* Carrying the save to another phone */
+:has(> .notes-sheet:not(.is-hidden)) > .full-key {
+  left: calc(0.6rem + env(safe-area-inset-left));
+  transform: none;
+}
+
+.save-sheet .notes-card {
+  overflow: auto;
+}
+
+.save-sheet textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3.2rem;
+  margin: 0 0 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid #cdbb95;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #17181b;
+  font: 0.75rem / 1.4 ui-monospace, monospace;
+  resize: none;
+}
+
+.save-sheet .note:empty {
+  display: none;
+}
+
+.save-sheet .note {
+  color: #a8322b;
+  font-weight: 700;
+}

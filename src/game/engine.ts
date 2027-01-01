@@ -53,7 +53,7 @@ import { AHEAD, CHECK_FINE, CHECK_PACE, CHECK_PAY, CHEERS, CONVOY, GATE, ROAD_SA
 import { buildCheckpoint, dressWedding } from "./road-event-scene";
 import { mountGoalPin, placePin, type Goal } from "./goal-pin";
 import { mountRadio } from "./radio-player";
-import { RADIO_TRIP } from "./radio";
+import { RADIO_TRIP, SALUTES } from "./radio";
 import { buildFloats, buildWater, makeFoam } from "./water-scene";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
@@ -91,7 +91,7 @@ import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type
 import { drawGarage, type GarageTab } from "./garage-panel";
 import { backWords, cleanWords, rainGrip, OIL_DUE, tukRating, PAINTS, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
 import { loadAssets, type Assets, type PersonKind, type RideFile } from "./assets";
-import { Cast, newPerson, type Want } from "./cast";
+import { Cast, newPerson, wrapScarf, type Want } from "./cast";
 import type { CharacterAnimator, Clip } from "./character-animator";
 import { PARTS, benchPlace, bindTuk, type TukRig } from "./tuk-rig";
 import { SPRINGS, exhaustRate, gripHold, leanForward, leanOut, newSpring, skidDepth, slipShare, speedTremble, stepSpring, viewAngle, wheelLift, type Spring } from "./feel";
@@ -106,6 +106,8 @@ import { COMMENT_GAP, COMMENT_HOLD, MOOD_START, moodFace, newSense, riderType, s
 import { DAY_SECONDS, FIXED_HOUR, RUSH_FARE, START_HOUR, advanceHour, isRush, skyAt, type Sky, type TimeChoice } from "./day-night";
 import { STEAM_FROM, fishSign, isFood, kosharySign, type FoodKind, buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeSteam, type SteamSource } from "./street-life";
 import { shiftStars, starText } from "./stars";
+import { DAILY_KEY, countDaily, dailyCash, dailyOf, dailyText, readDaily } from "./daily";
+import { mountSaveSheet } from "./save-sheet";
 import { TEMPO_KEY, clockAt, paceOf, readTempo, targetAt } from "./tempo";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import type { StreetBox } from "./street-kit";
@@ -835,6 +837,9 @@ export function mountRace(host: HTMLElement) {
   let workshop: Workshop = readWorkshop(null);
   let fleet: Fleet = newFleet();
   let social = readSocial(null);
+  let daily = readDaily(null, dayKey());
+  /** Another save has been put in, and this page is about to start again: it must not write over it. */
+  let frozen = false;
   let store: Store = newStore();
   /** What the drivers made during this shift. */
   let crewMoney = 0;
@@ -892,6 +897,7 @@ export function mountRace(host: HTMLElement) {
     workshop = readWorkshop(localStorage.getItem("hara-workshop"));
     fleet = readFleet(localStorage.getItem("hara-fleet"));
     social = readSocial(localStorage.getItem(SOCIAL_KEY));
+    daily = readDaily(localStorage.getItem(DAILY_KEY), dayKey());
     store = readStore(localStorage.getItem("hara-store"));
     const savedFuel = localStorage.getItem("hara-fuel");
     const savedBody = localStorage.getItem("hara-body");
@@ -1538,6 +1544,7 @@ export function mountRace(host: HTMLElement) {
     if (people && !frozen) {
       const { actor, shirt } = newPerson(people);
       shirt?.color.setHex(shirtColor);
+      if (close && !inTale() && rankNow().level > 1) wrapScarf(actor.mesh, rankNow().rank.color);
       actor.play(actor.has(look.pose) ? look.pose : "sit", 0);
       actor.update(0);
       rig.driverSeat.add(actor.mesh);
@@ -3817,7 +3824,7 @@ export function mountRace(host: HTMLElement) {
   function parkShowcase() {
     const working = playMode === "taxi";
     const kit = playMode === "taxi" ? taxiKit() : variantById(variantId);
-    const look = `${kit.id}/${driverNow().id}/${driverNow().shirt}/${kit.box ?? ""}/${working ? `${workshop.paint}/${workshop.sticker}/${workshop.parts.speaker}/${workshop.parts.lights}/${JSON.stringify(profile.accounts[job].upgrades)}` : ""}`;
+    const look = `${kit.id}/${driverNow().id}/${driverNow().shirt}/${inTale() ? 0 : rankNow().level}/${kit.box ?? ""}/${working ? `${workshop.paint}/${workshop.sticker}/${workshop.parts.speaker}/${workshop.parts.lights}/${JSON.stringify(profile.accounts[job].upgrades)}` : ""}`;
     if (!showcase || showcase.kind !== kit.family || showcase.who !== rider || showcase.variant !== look) {
       dropShowcase();
       const built = buildVehicle(kit.family, rider, kit, true);
@@ -4626,7 +4633,7 @@ export function mountRace(host: HTMLElement) {
   const radio = mountRadio(host, {
     context: () => audioCtx,
     out: gateOf,
-    place: () => ({ road: trackId, hour: cityHour }),
+    place: () => ({ road: trackId, hour: cityHour, salute: inTale() ? undefined : SALUTES[rankNow().rank.id]?.[driverNow().gender === "girl" ? 1 : 0] }),
     talking: () => bubbleLeft > 0 || (!!audioCtx && audioCtx.currentTime < clipEnds),
     hidden: () => false,
   });
@@ -5523,6 +5530,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function saveRig() {
+    if (frozen) return;
     if (inTale()) {
       // A day in the story counts only when it is over. Leaving in the middle starts the same day again.
       if (phase === "menu") {
@@ -5542,6 +5550,7 @@ export function mountRace(host: HTMLElement) {
       localStorage.setItem("hara-workshop", JSON.stringify(workshop));
       localStorage.setItem("hara-fleet", JSON.stringify(fleet));
       localStorage.setItem(SOCIAL_KEY, JSON.stringify(social));
+      localStorage.setItem(DAILY_KEY, JSON.stringify(daily));
       localStorage.setItem("hara-store", JSON.stringify(store));
       localStorage.setItem("hara-ratings", JSON.stringify(ratings));
       localStorage.setItem("hara-regulars", JSON.stringify(bonds));
@@ -5577,7 +5586,7 @@ export function mountRace(host: HTMLElement) {
       taxiMoney += done.bonus;
       finishCheer();
       haptics.bump();
-      popGoal(host, `خلّصت عقد ${known.title}`, done.bonus);
+      popGoal(host, `خلّصت عقد ${known.title}`, done.bonus, "عقد خلص على خير");
       speak(WORK_SAID.done, "man", "glad", known.title);
     } else if (done.counted && (known.trips < 10 || done.trips % 6 === 0)) shout(`📄 ${known.title}: ${arabic(done.trips)} من ${arabic(known.trips)}`, 1.8);
     else if (!done.counted && known.trips < 10) shout(`📄 الرحلة دي ماتحسبتش: ${known.note}`, 2.2);
@@ -5657,6 +5666,18 @@ export function mountRace(host: HTMLElement) {
       career.totalDrops += 1;
       life[profile.driverId]!.drops += 1;
       career.reputation += trip.vip ? 5 : 1;
+    }
+    if (!inTale() && !learning()) {
+      const today = countDaily(daily, { road: trackId, ride: job, ...trip });
+      daily = today.state;
+      if (today.cash) {
+        wallet += today.cash;
+        earned += today.cash;
+        career.reputation += today.fame;
+        finishCheer();
+        haptics.bump();
+        popGoal(host, "خلّصت تحدي النهارده", today.cash, "تحدي جديد كل يوم");
+      } else if (today.moved) shout(`🔥 تحدي النهارده: ${arabic(daily.progress)} من ${arabic(dailyOf(daily.day).goal)}`, 1.6);
     }
     if (trip.clean) journey("clean");
     if (trip.far) journey("far");
@@ -10088,7 +10109,7 @@ export function mountRace(host: HTMLElement) {
 
   /** One step back, the way the phone's back button means it. False when there is nowhere left to go but out. */
   function goBack() {
-    if (leaving.back() || photoBox.back() || closeBoard()) return true;
+    if (leaving.back() || photoBox.back() || closeBoard() || saveSheet.back()) return true;
     if (!notesSheet.classList.contains("is-hidden")) {
       closeNotes();
       return true;
@@ -10246,10 +10267,12 @@ export function mountRace(host: HTMLElement) {
     notesSheet.querySelector("pre")!.textContent = notesNow();
     notesSheet.classList.remove("is-hidden");
   }
+  const saveSheet = mountSaveSheet(host, { keep: saveRig, freeze: () => (frozen = true) });
   const closeNotes = () => notesSheet.classList.add("is-hidden");
   const hideCrash = () => menu.querySelector(".crash-card")!.classList.add("is-hidden");
   menu.querySelectorAll("[data-act='notes']").forEach((button) => button.addEventListener("click", openNotes));
   menu.querySelector("[data-act='notes-no']")!.addEventListener("click", hideCrash);
+  menu.querySelector("[data-act='move']")!.addEventListener("click", saveSheet.open);
   notesSheet.querySelector("[data-n='close']")!.addEventListener("click", closeNotes);
   notesSheet.querySelector("[data-n='clear']")!.addEventListener("click", () => {
     notes = [];
@@ -11084,6 +11107,21 @@ export function mountRace(host: HTMLElement) {
     const html =
       `<p class="label">مهام النهارده <small>⭐ ${fame.name} | ${arabic(career.reputation)}${fame.next ? ` / ${arabic(fame.next)}` : ""}</small></p>` +
       `<ul>${career.missions.map((item) => `<li class="${item.claimed ? "is-done" : ""}"><b>${item.claimed ? "✓ " : ""}${item.title}</b><span>${item.claimed ? "اتصرفت" : `${arabic(Math.floor(item.progress))} / ${arabic(item.goal)}`}</span><em>${arabic(item.reward)} ج</em><i style="width:${Math.round((item.progress / item.goal) * 100)}%"></i></li>`).join("")}</ul>`;
+    daily = readDaily(JSON.stringify(daily), dayKey());
+    const task = dailyOf(daily.day);
+    const dailyBox = menu.querySelector<HTMLElement>("#daily-card")!;
+    dailyBox.innerHTML =
+      `<p class="label"><span>🔥 تحدي النهارده${daily.streak > 1 ? ` <small>${arabic(daily.streak)} أيام ورا بعض</small>` : ""}</span>${daily.done ? "<small>خلصته، وبكرة غيره</small>" : `<button type="button" class="choice daily-go">${RIDE_WORDS[task.ride]} على ${roadName(task.road)}</button>`}</p>` +
+      `<ul><li class="${daily.done ? "is-done" : ""}"><b>${daily.done ? "✓ " : ""}${dailyText(task)}</b><span>${daily.done ? "اتصرفت" : `${arabic(daily.progress)} / ${arabic(task.goal)}`}</span><em>${arabic(daily.done ? dailyCash(task, daily.streak) : dailyCash(task, daily.streak + 1))} ج</em><i style="width:${Math.round((daily.progress / task.goal) * 100)}%"></i></li></ul>`;
+    dailyBox.querySelector("button")?.addEventListener("click", () => {
+      if (openStage() < 2) {
+        shout("الطرق بتفتح بعد أول كام توصيلة", 1.8);
+        return;
+      }
+      menu.querySelector<HTMLButtonElement>(`[data-track='${task.road}']`)?.click();
+      menu.querySelector<HTMLButtonElement>(`[data-job='${task.ride}']`)?.click();
+      showPage("ride");
+    });
     workCard(
       menu.querySelector<HTMLElement>("#work-card")!,
       social,

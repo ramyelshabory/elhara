@@ -66,7 +66,7 @@ export function buildHome() {
     "<div class='choices minutes' id='minutes'></div>" +
     "<p class='label'><small data-k='target-hint'></small></p>" +
     "</div>" +
-    "<div id='career' class='career'></div><div id='work-card' class='career'></div>" +
+    "<div id='daily-card' class='career'></div><div id='career' class='career'></div><div id='work-card' class='career'></div>" +
     "<div id='gift-card'></div>" +
     "<p class='ramadan-row is-hidden'></p>" +
     "</div>" +
