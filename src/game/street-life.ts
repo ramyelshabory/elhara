@@ -1,9 +1,9 @@
 import * as THREE from "three";
 
-export type FoodKind = "foul" | "liver" | "koshary" | "fish";
-export const isFood = (kind: string): kind is FoodKind => kind === "foul" || kind === "liver" || kind === "koshary" || kind === "fish";
+export type FoodKind = "foul" | "liver" | "koshary" | "fish" | "iftar";
+export const isFood = (kind: string): kind is FoodKind => kind === "foul" || kind === "liver" || kind === "koshary" || kind === "fish" || kind === "iftar";
 /** How high the steam starts over each cart. */
-export const STEAM_FROM: Record<FoodKind, number> = { foul: 1.62, liver: 1.25, koshary: 1.72, fish: 1.3 };
+export const STEAM_FROM: Record<FoodKind, number> = { foul: 1.62, liver: 1.25, koshary: 1.72, fish: 1.3, iftar: 0.95 };
 type Paint = (color: number, rough?: number, metal?: number) => THREE.Material;
 
 const COPPER = 0xc8763a;
@@ -294,7 +294,7 @@ export function iconTexture(kind: FoodKind | "fork" | "pin") {
   const g = board.getContext("2d");
   if (!g) return null;
   g.lineCap = "round";
-  g.fillStyle = kind === "foul" ? "#2f6b3a" : kind === "liver" ? "#9c2f2a" : kind === "koshary" ? "#1565a8" : kind === "fish" ? "#0e86b4" : kind === "fork" ? "#f2c14e" : "#ffffff";
+  g.fillStyle = kind === "foul" ? "#2f6b3a" : kind === "liver" ? "#9c2f2a" : kind === "koshary" ? "#1565a8" : kind === "fish" ? "#0e86b4" : kind === "iftar" ? "#4b2a86" : kind === "fork" ? "#f2c14e" : "#ffffff";
   g.beginPath();
   g.arc(64, 64, 56, 0, Math.PI * 2);
   g.fill();
@@ -355,6 +355,15 @@ export function iconTexture(kind: FoodKind | "fork" | "pin") {
     g.fillStyle = "#12303f";
     g.beginPath();
     g.arc(42, 60, 4, 0, Math.PI * 2);
+    g.fill();
+  } else if (kind === "iftar") {
+    g.fillStyle = "#ffd35c";
+    g.beginPath();
+    g.arc(60, 64, 32, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#4b2a86";
+    g.beginPath();
+    g.arc(74, 56, 27, 0, Math.PI * 2);
     g.fill();
   } else if (kind === "fork") {
     g.strokeStyle = "#12100e";

@@ -23,6 +23,11 @@ import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { COACH_KEY, FULL_MENU_AT, LESSONS, coachHoldsClock, coachShare, coachStep, menuStage, type CoachStep } from "./coach";
 import { GAME_VERSION, NOTES_KEY, RUN_KEY, addNote, readNotes, reportText } from "./crash-notes";
 import { DETAIL, DETAIL_KEY, DETAIL_LOOK, DETAIL_START, newDetail, tuneDetail } from "./detail";
+import {
+  DRIVER_IFTAR, IN_TIME_TIP, LANTERN_PRIZES, RAMADAN_CHOICES, RAMADAN_DAY_SECONDS, RAMADAN_KEY, TABLE_HOST, cannonFires, isFasting, isHurry, isQuiet, nextPrize, ramadanOn, ramadanSays, readLanterns,
+  seasonOf, secondsToIftar, tablesOpen, takeLantern, type LanternState, type RamadanChoice,
+} from "./ramadan";
+import { buildRamadan, iftarTable, makePickups, tentCloth } from "./ramadan-scene";
 import { GIFTS, GIFT_KEY, giftToday, readGift, takeGift } from "./daily-gift";
 import { DEAL_MOOD, HAGGLE_KEY, TEMPERS, driverSays, haggleOver, pickTemper, riderSays, settleHaggle, type Move, type Outcome, type Temper } from "./haggle";
 import { CALLER_SPOT, MICRO_DOOR, buildMicroModel, microSeat } from "./micro-model";
@@ -55,7 +60,7 @@ import { SEATS, STEP_TIME, STOP_HALF, busyStop, layStops, leavingAt, newLine, ne
 import { BUS_SIZE, DOOR, buildBusModel, makePeople, seatSpot } from "./bus-model";
 import { BAY_HALF, ERRAND_PAYS, FISH_WELCOME, FOOD_BAY_BACK, STEADY_SHARE, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
 import { COMMENT_GAP, COMMENT_HOLD, MOOD_START, moodFace, newSense, riderType, senseRide, shiftMood, tipFor, type RideEvent } from "./rider-mood";
-import { FIXED_HOUR, RUSH_FARE, START_HOUR, advanceHour, isRush, skyAt, type Sky, type TimeChoice } from "./day-night";
+import { DAY_SECONDS, FIXED_HOUR, RUSH_FARE, START_HOUR, advanceHour, isRush, skyAt, type Sky, type TimeChoice } from "./day-night";
 import { STEAM_FROM, fishSign, isFood, kosharySign, type FoodKind, buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeSteam, type SteamSource } from "./street-life";
 import { shiftStars, starText } from "./stars";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
@@ -486,6 +491,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p></div>" +
     "<div class='crash-card is-hidden'><p>اللعبة وقفت فجأة المرة اللي فاتت. تحب تبعت تقرير يساعدنا نصلّحها؟</p><button type='button' data-act='notes'>شوف التقرير</button><button type='button' data-act='notes-no'>مش دلوقتي</button></div>" +
     "<div id='gift-card' data-from='1'></div>" +
+    "<p class='ramadan-row is-hidden' data-from='1'></p>" +
     "<p class='welcome' data-only='0'>توك توك وشارع وزباين. أول مشوار هنعلّمك فيه كل حاجة.</p>" +
     "<div class='tabs' data-from='1'>" +
     "<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
@@ -538,6 +544,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم · لتجربة الموبايل</button>" +
     "<button type='button' class='download' data-act='camera'></button>" +
     "<button type='button' class='download' data-act='haggle'></button>" +
+    "<button type='button' class='download' data-act='ramadan'></button>" +
     "<button type='button' class='download' data-act='notes'>تقارير الأعطال</button>" +
     "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
     "<div class='choices times'>" +
@@ -729,6 +736,21 @@ export function mountRace(host: HTMLElement) {
   let variantId = "tuk-balad";
   let trackId = "hara";
   let timeOfDay: TimeChoice = "cycle";
+  // The Ramadan season: lanterns, the cannon, and free tables.
+  let ramadanChoice: RamadanChoice = "auto";
+  let lanterns: LanternState = { season: 0, count: 0 };
+  try {
+    const saved = localStorage.getItem(RAMADAN_KEY) as RamadanChoice;
+    if (RAMADAN_CHOICES.includes(saved)) ramadanChoice = saved;
+    lanterns = readLanterns(localStorage.getItem("hara-lanterns"), seasonOf(new Date()));
+  } catch {
+    /* follows the calendar */
+  }
+  let ramadan = ramadanOn(ramadanChoice);
+  let ramadanGlow: ((night: number) => void) | null = null;
+  let pickups: ReturnType<typeof makePickups> | null = null;
+  let fedToday = new Set<string>();
+  const daySeconds = () => (ramadan && playMode === "taxi" ? RAMADAN_DAY_SECONDS : DAY_SECONDS);
   let hour = START_HOUR;
   /** The city's own clock. It runs even when the player has stopped the sky at noon or at night. */
   let cityHour = START_HOUR;
@@ -826,7 +848,7 @@ export function mountRace(host: HTMLElement) {
   let tripHorned = false;
   let driftHeld = false;
   let offerSeed = 1;
-  type LiveOffer = Offer & { pickS: number; side: number; born: number; passed: boolean; temper?: Temper; /** The part of the fare that was agreed on. */ deal?: number; end?: Outcome["end"] };
+  type LiveOffer = Offer & { pickS: number; side: number; born: number; passed: boolean; temper?: Temper; /** The part of the fare that was agreed on. */ deal?: number; /** Wants to be home before the cannon. */ iftar?: boolean; end?: Outcome["end"] };
   let lives: LiveOffer[] = [];
   let active: LiveOffer | null = null;
   let taxiMoney = 0;
@@ -2216,6 +2238,7 @@ export function mountRace(host: HTMLElement) {
     shopGlass.emissiveIntensity = night * 1.1;
     canopyGlow.emissiveIntensity = night * 1.3;
     poolMat.opacity = night * 0.55;
+    ramadanGlow?.(night);
     (stars.material as THREE.PointsMaterial).opacity = Math.max(0, (night - 0.4) * 1.6);
     stars.visible = night > 0.42 && WEATHERS[weatherId].tint < 0.5;
     for (const light of streetLights) light.intensity = night * 8;
@@ -2236,7 +2259,7 @@ export function mountRace(host: HTMLElement) {
   /** Moves the clock, the sun, and the few real lights to where the player is. */
   function updateSky(dt: number, x: number, z: number, yaw: number, running: boolean) {
     if (timeOfDay === "cycle" && running) {
-      hour = advanceHour(hour, dt);
+      hour = advanceHour(hour, dt, daySeconds());
       skyTick -= dt;
       if (skyTick <= 0) {
         skyTick = 0.1;
@@ -3217,7 +3240,7 @@ export function mountRace(host: HTMLElement) {
       });
     }
 
-    const cartIcons = { foul: spriteMat(iconTexture("foul")), liver: spriteMat(iconTexture("liver")), koshary: spriteMat(iconTexture("koshary")), fish: spriteMat(iconTexture("fish")) };
+    const cartIcons = { foul: spriteMat(iconTexture("foul")), liver: spriteMat(iconTexture("liver")), koshary: spriteMat(iconTexture("koshary")), fish: spriteMat(iconTexture("fish")), iftar: spriteMat(iconTexture("iftar")) };
     const nameBoard = kosharySign();
     const nameMat = new THREE.MeshStandardMaterial({ map: nameBoard, roughness: 0.5, emissive: new THREE.Color(0xffffff), emissiveMap: nameBoard, emissiveIntensity: 0.22 });
     disposables.push(nameMat);
@@ -3225,17 +3248,21 @@ export function mountRace(host: HTMLElement) {
     const fishBoard = fishSign();
     const fishMat = new THREE.MeshStandardMaterial({ map: fishBoard, roughness: 0.5, emissive: new THREE.Color(0xffffff), emissiveMap: fishBoard, emissiveIntensity: 0.25 });
     disposables.push(fishMat);
+    const tentMap = ramadan ? tentCloth() : null;
+    const tentMat = new THREE.MeshStandardMaterial({ map: tentMap, roughness: 0.9, side: THREE.DoubleSide, emissive: new THREE.Color(0xffffff), emissiveMap: tentMap, emissiveIntensity: 0.14 });
+    disposables.push(tentMat);
+    if (tentMap) disposables.push(tentMap);
     const placeFood = (kind: FoodKind, cartS: number, sideSign: number) => {
       // Food stands clear of the service bays, of the water, and of the food before it.
-      const room = kind === "fish" ? 9 : 6;
+      const room = kind === "fish" || kind === "iftar" ? 9 : 6;
       if (hazards.some((other) => isFood(other.kind) && Math.sign(other.side) === sideSign && Math.abs(loopGap(other.s, cartS, COURSE.length)) < room)) return;
       if (onServiceBay(cartS, COURSE.length) || onServiceBay(cartS - FOOD_BAY_BACK, COURSE.length) || wetAt(cartS, 8) || wetAt(cartS - FOOD_BAY_BACK, 8)) return;
       const point = sampleAt(cartS);
       const side = sideSign * (ROAD_HALF + (kind === "fish" ? 1.78 : 1.72));
-      const group = buildFoodCart(kind, mat, cartBulbMat, kind === "fish" ? fishMat : nameMat);
+      const group = kind === "iftar" ? iftarTable(mat, cartBulbMat, tentMat) : buildFoodCart(kind, mat, cartBulbMat, kind === "fish" ? fishMat : nameMat);
       if (group.userData.shiny) bakeColors(group, bakedMat, group.userData.shiny as THREE.Object3D[]);
       const sign = new THREE.Sprite(cartIcons[kind]);
-      sign.position.set(0, kind === "fish" ? 3.5 : kind === "koshary" ? 2.86 : 2.62, 0);
+      sign.position.set(0, kind === "fish" ? 3.5 : kind === "iftar" ? 2.95 : kind === "koshary" ? 2.86 : 2.62, 0);
       sign.scale.setScalar(0.62);
       group.add(sign);
       const x = point.x + point.rx * side;
@@ -3264,6 +3291,14 @@ export function mountRace(host: HTMLElement) {
       const home = ((i + 0.28) * COURSE.length) / fishCount;
       for (let step = 0; step < COURSE.length / fishCount / 4 && hazards.length === before; step++) placeFood("fish", wrapS(home + step * 4), i % 2 ? -1 : 1);
     }
+    if (ramadan) {
+      const tables = Math.max(2, Math.round(COURSE.length / 150));
+      for (let i = 0; i < tables; i++) {
+        const before = hazards.length;
+        const home = ((i + 0.6) * COURSE.length) / tables;
+        for (let step = 0; step < 10 && hazards.length === before; step++) placeFood("iftar", wrapS(home + step * 4), i % 2 ? 1 : -1);
+      }
+    }
     for (let s = 30; s < COURSE.length - 18; s += plan.cartGap) {
       placeFood("foul", s, -1);
       placeFood("liver", s + (plan.cartGap > 60 ? 56 : 24), 1);
@@ -3272,17 +3307,50 @@ export function mountRace(host: HTMLElement) {
     const kosharyGap = plan.cartGap > 60 ? plan.cartGap : plan.cartGap * 2;
     for (let s = 30 + plan.cartGap * 0.62; s < COURSE.length - 18; s += kosharyGap) placeFood("koshary", s, -1);
     // Whoever stood there steps aside, to the edge of the sidewalk or along it.
+    const seated = new Set<Person>();
+    for (const table of hazards) {
+      if (table.kind !== "iftar") continue;
+      // The neighbours take a seat, on both benches.
+      const near = persons.filter((person) => person.spot === "street" && !seated.has(person) && Math.hypot(person.x - table.x, person.z - table.z) < 45).sort((a, b) => Math.hypot(a.x - table.x, a.z - table.z) - Math.hypot(b.x - table.x, b.z - table.z));
+      near.slice(0, 5).forEach((person, i) => {
+        const at = sampleAt(table.s + (i - 2) * 0.72);
+        const away = Math.sign(table.side);
+        const bench = i % 2 ? -1 : 1;
+        const out = table.side + away * bench * 0.68;
+        seated.add(person);
+        delete person.walk;
+        person.x = at.x + at.rx * out;
+        person.z = at.z + at.rz * out;
+        person.yaw = Math.atan2(away * bench * at.rx, away * bench * at.rz);
+      });
+    }
     for (const person of persons) {
-      if (person.walk) continue;
-      const stall = hazards.find((item) => isFood(item.kind) && Math.hypot(item.x - person.x, item.z - person.z) < (item.kind === "fish" ? 2.6 : 1.5));
+      if (person.walk || seated.has(person)) continue;
+      const stall = hazards.find((item) => isFood(item.kind) && Math.hypot(item.x - person.x, item.z - person.z) < (item.kind === "fish" || item.kind === "iftar" ? 2.6 : 1.5));
       if (!stall) continue;
-      const at = sampleAt(stall.s + (stall.kind === "fish" ? 2.9 : 1.9));
+      const at = sampleAt(stall.s + (stall.kind === "fish" || stall.kind === "iftar" ? 2.9 : 1.9));
       const out = Math.sign(stall.side) * (ROAD_HALF + 0.8 + rand() * 0.9);
       person.x = at.x + at.rx * out;
       person.z = at.z + at.rz * out;
     }
 
     mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
+
+    ramadanGlow = null;
+    if (pickups) {
+      scene.remove(pickups.group);
+      pickups.dispose();
+      pickups = null;
+    }
+    if (ramadan) {
+      const made = buildRamadan(COURSE.length, ROAD_HALF, sampleAt, (s) => wetAt(s, 2));
+      city.add(made.group);
+      disposables.push(...made.owned);
+      ramadanGlow = made.glow;
+      pickups = makePickups(Math.max(6, Math.round(COURSE.length / 90)));
+      pickups.group.visible = false;
+      scene.add(pickups.group);
+    }
 
     // The pyramids are seen from the far end of their street.
     viewFar = theme === "haram" ? 560 : WATER ? 420 : 240;
@@ -4411,13 +4479,102 @@ export function mountRace(host: HTMLElement) {
 
   /** Fares double in the rush hour. Signs change at once, and a rider keeps the price he got in at. */
   function updateRush(dt: number) {
-    cityHour = advanceHour(cityHour, dt);
+    const before = cityHour;
+    cityHour = advanceHour(cityHour, dt, daySeconds());
+    const fired = ramadan && cannonFires(before, cityHour);
     const now = isRush(cityHour);
     if (now === rushNow) return;
     rushNow = now;
     lives.forEach((offer, index) => paintSign(index, offer));
+    if (fired) {
+      fireCannon();
+      return;
+    }
+    if (now && ramadan && isHurry(cityHour)) {
+      shout("الناس مروّحة تفطر! الأجرة ×٢ ووصّل قبل المدفع", 2.2);
+      tone(1318, 0.25, "triangle", 0.05);
+      return;
+    }
     shout(now ? "ساعة الذروة! الأجرة ×٢" : "الذروة خلصت، الأجرة رجعت عادي", now ? 2 : 1.2);
     if (now) tone(1318, 0.25, "triangle", 0.05);
+  }
+
+  /** Sunset: the cannon, and the street empties while everyone eats. */
+  function fireCannon() {
+    fedToday = new Set();
+    refillLanterns();
+    tone(46, 1.1, "sine", 0.3);
+    tone(70, 0.5, "triangle", 0.16);
+    noiseBurst(0.7, 0.3, 120);
+    noiseBurst(1.6, 0.08, 420, 0.12);
+    shake = Math.max(shake, 0.5);
+    if (player) for (const side of [-1, 1]) sparks.burst(player.x - Math.sin(player.yaw) * 9 + side * 2.5, 3.4, player.z - Math.cos(player.yaw) * 9);
+    shout("مدفع الإفطار! 🌙 موائد الإفطار فتحت ببلاش", 2.6);
+    if (bubbleLeft > 0) return;
+    if (taxiStep === "drop" && active && !active.haul && !guest() && passenger) {
+      const who = passenger.voice === "woman" ? "woman" : "man";
+      speakPassenger(ramadanSays("cannon", who, 0), who, 2.2, "glad");
+    } else speak(DRIVER_IFTAR, driverVoice(), "glad", "driver");
+  }
+
+  function refillLanterns() {
+    if (!pickups) return;
+    const gap = COURSE.length / pickups.items.length;
+    pickups.items.forEach((item, i) => {
+      item.s = wrapS((i + 0.3 + Math.random() * 0.4) * gap);
+      item.side = (Math.random() * 2 - 1) * (ROAD_HALF - 2.4);
+      const at = sampleAt(item.s);
+      item.x = at.x + at.rx * item.side;
+      item.z = at.z + at.rz * item.side;
+      item.root.position.set(item.x, 0, item.z);
+      item.taken = false;
+    });
+  }
+
+  function updateLanterns() {
+    if (!pickups || !player) return;
+    pickups.move(raceTime);
+    for (const item of pickups.items) {
+      if (item.taken || Math.hypot(item.x - player.x, item.z - player.z) > 1.7) continue;
+      item.taken = true;
+      const got = takeLantern(lanterns);
+      lanterns = got.state;
+      wallet += got.cash;
+      saveRig();
+      try {
+        localStorage.setItem("hara-lanterns", JSON.stringify(lanterns));
+      } catch {
+        /* counted for this visit only */
+      }
+      sparks.burst(item.x, 1.6, item.z);
+      tone(1046, 0.1, "triangle", 0.05);
+      tone(1568, 0.22, "triangle", 0.05, 0.09);
+      const next = nextPrize(lanterns.count);
+      if (got.prize) {
+        finishCheer();
+        shout(`🏮 ${arabic(lanterns.count)} فانوس! جايزة ${arabic(got.prize)} ج`, 2.4);
+      } else shout(`🏮 ${arabic(lanterns.count)}${next ? ` من ${arabic(next.at)}` : ""} · +${arabic(got.cash)} ج`, 1);
+    }
+  }
+
+  /** A free plate for whoever is still on the road. */
+  function sitAtTable(bay: Bay) {
+    usedBay = bay.id;
+    if (!tablesOpen(cityHour)) {
+      shout("المائدة بتفتح بعد المدفع", 1.2);
+      return;
+    }
+    if (fedToday.has(bay.id)) {
+      shout("فطرت هنا خلاص، بالهنا والشفا", 1.2);
+      return;
+    }
+    fedToday.add(bay.id);
+    food = 100;
+    nitro = Math.max(nitro, 1);
+    steady = Math.max(steady, 60);
+    serviceSound("food");
+    speak(TABLE_HOST, "man", "glad", "صاحب المائدة");
+    shout("إفطار على حسابنا 🌙 شبع ونيترو كاملين", 2);
   }
 
   const fareOnSign = (offer: LiveOffer) => Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (rushNow ? RUSH_FARE : 1));
@@ -5096,6 +5253,7 @@ export function mountRace(host: HTMLElement) {
   function board(offer: LiveOffer) {
     active = offer;
     active.rush = rushNow;
+    active.iftar = ramadan && !learning() && isHurry(cityHour) && !offer.haul && riderFrom(offer.name) === "egypt";
     taxiStep = "drop";
     tripHits = 0;
     tripDrifts = 0;
@@ -5126,7 +5284,8 @@ export function mountRace(host: HTMLElement) {
     company = offer.haul ? null : { extra: party - 1, color: offer.color };
     if (offer.client) fareWho.textContent = `${offer.name} · لـ${offer.client}`;
     fareWhere.textContent = party > 1 && !offer.haul ? `${arabic(party)} أنفار · ${offer.ask}` : offer.ask;
-    if (offer.rush) fareWhere.textContent = `🔥 ذروة ×${arabic(RUSH_FARE)} · ${fareWhere.textContent}`;
+    if (offer.iftar) fareWhere.textContent = `🌙 بقشيش قبل المدفع · ${offer.ask}`;
+    else if (offer.rush) fareWhere.textContent = `🔥 ذروة ×${arabic(RUSH_FARE)} · ${fareWhere.textContent}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.2;
     const voice = dressPassenger(offer);
@@ -5150,6 +5309,8 @@ export function mountRace(host: HTMLElement) {
       speakPassenger(words, voice, talkHold(words), offer.end === "full" ? "talk" : "glad");
     } else if (guest()) {
       banter(offer.name, late ? "late" : "board", voice, late ? "mad" : "glad");
+    } else if (!late && !loud && ramadan && voice !== "crate" && (offer.iftar || offerSeed % 3 === 0)) {
+      speakPassenger(ramadanSays(offer.iftar ? "hurry" : "greet", voice, offerSeed), voice, 2.1, offer.iftar ? "rush" : "glad");
     } else {
       speakPassenger(loud ? linesFor(`loud-${voice}`)[0]! : boardLine(voice, late, offerSeed + Math.round(shiftElapsed)), voice, 1.9, late || loud ? "mad" : "glad");
       answer(late || loud ? "sorry" : "welcome", voice, 2);
@@ -5246,8 +5407,9 @@ export function mountRace(host: HTMLElement) {
     const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1) * (offer.deal ?? 1));
     const before = earned;
     const person = voice !== "crate";
+    const inTime = !!offer.iftar && !forcedLate && isHurry(cityHour);
     const cash = person ? tipFor(pay, mood, fresh > 0) : 0;
-    const tip = Math.round(tipWith(cash, workshop, riderType(offer.name, offer.perk)) * driverNow().tipBonus * (1 + gains().tip)) + (person && !forcedLate ? thrillTips : 0);
+    const tip = Math.round(tipWith(cash, workshop, riderType(offer.name, offer.perk)) * driverNow().tipBonus * (1 + gains().tip)) + (person && !forcedLate ? thrillTips : 0) + (inTime ? Math.round(pay * IN_TIME_TIP) : 0);
     if (!pedals()) workshop.oil += 1;
     const goods = errand && person && !forcedLate ? ERRAND_PAYS : 0;
     if (person && fresh > 0) fresh -= 1;
@@ -5275,7 +5437,8 @@ export function mountRace(host: HTMLElement) {
     fareChip.classList.remove("is-hidden");
     farePop = 2.6;
     if (offer.giza && !forcedLate) shout("وصلت الأهرامات! 🐫", 2);
-    if (!guest() || !banter(offer.name, late ? "dropLate" : "drop", voice, late ? "mad" : "glad")) speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
+    if (inTime && voice !== "crate") speakPassenger(ramadanSays("onTime", voice, offerSeed), voice, 2.3, "glad");
+    else if (!guest() || !banter(offer.name, late ? "dropLate" : "drop", voice, late ? "mad" : "glad")) speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
     if (!forcedLate) countMoney(pay + tip, tip, { clean: tripHits === 0, far: offer.meters >= 200, vip: !!offer.vip });
     if (!passenger) dressPassenger(offer);
     if (customer.parent !== scene) scene.attach(customer);
@@ -5469,6 +5632,10 @@ export function mountRace(host: HTMLElement) {
   const BAY_NAME: Record<BayKind, string> = { gas: "البنزينة", market: "السوبر ماركت", fix: "مركز الصيانة", food: "فول وكبدة" };
 
   function openService(bay: Bay) {
+    if (bay.cart === "iftar") {
+      sitAtTable(bay);
+      return;
+    }
     const deals = dealsFor(bay.kind, kitNow(), workshop.parts, bay.cart);
     const title = bay.cart === "fish" ? "مطعم السمك" : bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
     usedBay = bay.id;
@@ -6220,7 +6387,17 @@ export function mountRace(host: HTMLElement) {
     const me = player;
     const meLong = me.kind === "bus" ? BUS_SIZE.long : me.kind === "car" ? 1.55 : me.kind === "tuktuk" ? 1.05 : 0.9;
     const meWide = me.kind === "bus" ? BUS_SIZE.wide : me.kind === "car" ? 0.72 : me.kind === "tuktuk" ? 0.58 : 0.4;
+    const quiet = ramadan && isQuiet(cityHour);
     for (const car of traffic) {
+      // Everyone is at the table. Cars out of sight stay out until the street wakes up.
+      const gapTo = car.along - me.along;
+      if (quiet && (gapTo > 55 || gapTo < -14)) {
+        car.along = me.along + 400;
+        car.root.visible = false;
+        continue;
+      }
+      car.root.visible = true;
+      if (gapTo > 300) car.along = me.along + 75 + Math.random() * 60;
       car.closeCd = Math.max(0, car.closeCd - dt);
       car.hitCd = Math.max(0, car.hitCd - dt);
       const reachLong = car.halfLong + meLong;
@@ -6367,7 +6544,6 @@ export function mountRace(host: HTMLElement) {
   /** The fierce rival races for the riders ahead of the player. Half of those he reaches go with him. */
   function updatePoacher(dt: number) {
     if (playMode !== "taxi" || lineJob() || !dash.rival || learning()) return;
-    if (taxiStep !== "choose" && taxiStep !== "drop") return;
     if (taxiStep === "choose" && !lives.length) return;
     ensurePoacher();
     if (!poacher || !player) return;
@@ -6466,7 +6642,8 @@ export function mountRace(host: HTMLElement) {
   /** The next food cart in the driving direction, so the arrow never asks for a turn back. */
   function nearestFood() {
     if (!player) return null;
-    const carts = bays.filter((bay) => bay.kind === "food");
+    const open = ramadan && tablesOpen(cityHour);
+    const carts = bays.filter((bay) => bay.kind === "food" && (bay.cart !== "iftar" || (open && !fedToday.has(bay.id))));
     return carts[nextBay(player.along, carts.map((bay) => bay.s), COURSE.length)] ?? null;
   }
 
@@ -7298,6 +7475,7 @@ export function mountRace(host: HTMLElement) {
     if (!handling && !lesson) {
       shiftLeft = Math.max(0, shiftLeft - dt);
       updateRush(dt);
+      updateLanterns();
     }
     // Time is up: whoever is on board still gets home, then the shift closes.
     if (shiftLeft <= 0) {
@@ -7309,12 +7487,13 @@ export function mountRace(host: HTMLElement) {
       if (!lastCall && taxiStep === "drop") shout("الوردية خلصت · وصّل آخر زبون", 1.6);
       lastCall = true;
     }
-    if (!handling && !lesson) {
+    if (!handling && !lesson && !(ramadan && isFasting(cityHour))) {
       food = Math.max(0, food - FOOD_USE * (steady > 0 ? STEADY_SHARE : 1) * dt);
       steady = Math.max(0, steady - dt);
     }
-    if (food >= FOOD_LOW) hungry = false;
-    if (!hungry && food < FOOD_LOW) {
+    const fasting = ramadan && isFasting(cityHour);
+    if (food >= FOOD_LOW || fasting) hungry = false;
+    if (!hungry && !fasting && food < FOOD_LOW) {
       hungry = true;
       hungerNag = 14;
       shout("الشبع قليل · وقف عند عربية أكل", 1.6);
@@ -7329,6 +7508,8 @@ export function mountRace(host: HTMLElement) {
       }
     }
     updateTraffic(dt);
+    // He drives on through every trip and errand. Standing still he would block the road.
+    if (taxiStep !== "choose") updatePoacher(dt);
     bumpPoacher(dt);
     if (taxiStep === "alight") {
       updatePassenger(dt);
@@ -7523,6 +7704,9 @@ export function mountRace(host: HTMLElement) {
     const playerLane = lanes[playerSlot]!;
     hour = START_HOUR;
     cityHour = START_HOUR;
+    fedToday = new Set();
+    refillLanterns();
+    if (pickups) pickups.group.visible = playMode === "taxi" && !learning();
     rushNow = false;
     applyAtmosphere();
     player = spawnActor(kit, rider, start.x + start.rx * playerLane, start.z + start.rz * playerLane, 0, true);
@@ -8222,7 +8406,9 @@ export function mountRace(host: HTMLElement) {
       if (bagEl.textContent !== bag) bagEl.textContent = bag;
       shiftEl.textContent = `${arabic(taxiDrops)} ${lineJob() ? "وصلوا" : "زبون"}${hungry ? " · جعان" : ""}`;
       comboEl.textContent = lineJob() ? `كسبت ${arabic(taxiMoney)} ج` : `x${combo}`;
-      const clock = `${rushNow ? `\u2066🔥×${arabic(RUSH_FARE)}\u2069 ` : ""}\u2066${shiftClock(Number.isFinite(shiftLeft) ? shiftLeft : shiftElapsed)}\u2069`;
+      const clock = ramadan && isHurry(cityHour)
+        ? `🌙 المدفع بعد ${arabic(secondsToIftar(cityHour))} ث`
+        : `${rushNow ? `\u2066🔥×${arabic(RUSH_FARE)}\u2069 ` : ""}\u2066${shiftClock(Number.isFinite(shiftLeft) ? shiftLeft : shiftElapsed)}\u2069`;
       if (clockEl.textContent !== clock) clockEl.textContent = clock;
       clockEl.classList.toggle("is-low", shiftLeft < 60);
       clockEl.classList.toggle("is-rush", rushNow);
@@ -8681,6 +8867,7 @@ export function mountRace(host: HTMLElement) {
   /** Comes up by itself once a day, on a quiet menu, and never for someone who has not driven yet. */
   function offerGift() {
     paintGift();
+    paintRamadan();
     const today = dayKey();
     if (giftShown === today || phase !== "menu" || inTale() || openStage() === 0 || !giftToday(gift)) return;
     if (!loading.classList.contains("is-hidden") || !menu.querySelector(".crash-card")!.classList.contains("is-hidden")) return;
@@ -8740,6 +8927,24 @@ export function mountRace(host: HTMLElement) {
     paintHaggleKey();
   });
   paintHaggleKey();
+
+  const ramadanKey = menu.querySelector<HTMLButtonElement>("[data-act='ramadan']")!;
+  function paintRamadan() {
+    ramadanKey.textContent = `أجواء رمضان: ${{ auto: "في ميعادها", on: "شغالة", off: "مقفولة" }[ramadanChoice]}`;
+    const row = menu.querySelector(".ramadan-row")!;
+    const next = nextPrize(lanterns.count);
+    row.classList.toggle("is-hidden", !ramadan);
+    row.textContent = `🌙 رمضان كريم · ${arabic(lanterns.count)}${next ? ` من ${arabic(next.at)} ${next.at > 10 ? "فانوس" : "فوانيس"} لجايزة ${arabic(next.cash)} ج` : ` فانوس، وأخدت الـ${arabic(LANTERN_PRIZES.length)} جوايز`}`;
+  }
+  ramadanKey.addEventListener("click", () => {
+    ramadanChoice = RAMADAN_CHOICES[(RAMADAN_CHOICES.indexOf(ramadanChoice) + 1) % RAMADAN_CHOICES.length]!;
+    writeLocal(RAMADAN_KEY, ramadanChoice);
+    const was = ramadan;
+    ramadan = ramadanOn(ramadanChoice);
+    if (was !== ramadan) buildCity();
+    paintRamadan();
+  });
+  paintRamadan();
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.code === "F3") {
