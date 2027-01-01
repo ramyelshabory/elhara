@@ -62,6 +62,10 @@ import { buildHome } from "./home-screen";
 import { makeClipCache } from "./clip-cache";
 import { makeRecorder, openVoices } from "./my-voice";
 import { mountVoiceBoard } from "./voice-board";
+import { mountBoard } from "./board-panel";
+import { ANGLES, MOODS, SHOT, frameOn, paintCard, screenFov, standIn, type AngleId, type MoodId, type Size } from "./photo";
+import { mountPhoto } from "./photo-sheet";
+import { splitAtZ } from "./two-paints";
 import { mountPictureGuard } from "./picture-guard";
 import { mountSettings } from "./settings-panel";
 import { CHOICE_KEYS, LOOK_KEY, SHIRT_RACK, dressed, readLook } from "./look";
@@ -182,6 +186,8 @@ type Variant = {
   sz: number;
   spoiler: boolean;
   stats: Stats;
+  /** The box of a trike, when it is not the colour of the rest. */
+  box?: number;
 };
 
 const MICRO_KIT = "micro-line";
@@ -1176,13 +1182,16 @@ export function mountRace(host: HTMLElement) {
     const visual = new THREE.Group();
     root.add(visual);
     visual.scale.set(0.98 + (kit.sx - 1) * 0.35, 0.98 + (kit.sy - 1) * 0.25, 0.98 + (kit.sz - 1) * 0.35);
-    let gloss = trikePaints.get(kit.paint);
-    if (!gloss) {
-      gloss = new THREE.MeshPhysicalMaterial({ color: kit.paint, roughness: 0.4, metalness: 0.1, clearcoat: 0.5, clearcoatRoughness: 0.25, envMapIntensity: 0.7 });
-      trikePaints.set(kit.paint, gloss);
-      disposables.push(gloss);
-    }
-    const { body, wheels } = buildCargoTrike(gloss, kit.accent, mat);
+    const glossOf = (color: number) => {
+      let gloss = trikePaints.get(color);
+      if (!gloss) {
+        gloss = new THREE.MeshPhysicalMaterial({ color, roughness: 0.4, metalness: 0.1, clearcoat: 0.5, clearcoatRoughness: 0.25, envMapIntensity: 0.7 });
+        trikePaints.set(color, gloss);
+        disposables.push(gloss);
+      }
+      return gloss;
+    };
+    const { body, wheels } = buildCargoTrike(glossOf(kit.paint), kit.accent, mat, glossOf(kit.box ?? kit.paint));
     mergeStatic(body, [], true);
     visual.add(body);
     for (const wheel of wheels) visual.add(wheel.pivot);
@@ -1368,6 +1377,10 @@ export function mountRace(host: HTMLElement) {
   }
 
   /** A vehicle from public/assets. `close` is the full one, for the player and the menu. `still` is for traffic. */
+  /** In the trike's own model the box and the frame end here, behind the driver. Its front is +z. */
+  const BOX_ENDS = -0.11;
+  const twoPaints = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+
   function buildRide(kit: Variant, who: RiderId, close: boolean, still: boolean) {
     const name = rideFile(kit);
     const files = assets?.rides.get(name);
@@ -1381,8 +1394,8 @@ export function mountRace(host: HTMLElement) {
       return null;
     }
     const look = RIDE_LOOK[kit.family];
-    const own = (part: "Paint" | "Stripe", make: () => THREE.Material) => {
-      const key = `${part}/${part === "Paint" ? kit.paint : kit.accent}`;
+    const own = (part: "Paint" | "Stripe", make: () => THREE.Material, color = part === "Paint" ? kit.paint : kit.accent) => {
+      const key = `${part}/${color}`;
       let material = ridePaints.get(key);
       if (!material) {
         material = make();
@@ -1399,7 +1412,19 @@ export function mountRace(host: HTMLElement) {
       node.receiveShadow = true;
       node.castShadow = !/Glass|Lamp|Amber|Plate|Bead/.test(skin.name);
       if (skin.name === "Paint") {
-        node.material = own("Paint", () => new THREE.MeshPhysicalMaterial({ name: "Paint", color: kit.paint, roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide }));
+        const painted = (color: number) => own("Paint", () => new THREE.MeshPhysicalMaterial({ name: "Paint", color, roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide }), color);
+        if (kit.box === undefined) node.material = painted(kit.paint);
+        else {
+          let shape = twoPaints.get(node.geometry);
+          if (!shape) {
+            shape = splitAtZ(node.geometry, BOX_ENDS);
+            twoPaints.set(node.geometry, shape);
+            disposables.push(shape);
+          }
+          node.geometry = shape;
+          node.userData.keepGeometry = true;
+          node.material = [painted(kit.box), painted(kit.paint)];
+        }
       } else if (skin.name === "Stripe") {
         node.material = own("Stripe", () => {
           const stripe = skin.clone();
@@ -3637,7 +3662,7 @@ export function mountRace(host: HTMLElement) {
   function parkShowcase() {
     const working = playMode === "taxi";
     const kit = playMode === "taxi" ? taxiKit() : variantById(variantId);
-    const look = `${kit.id}/${driverNow().id}/${driverNow().shirt}/${working ? `${workshop.paint}/${workshop.sticker}/${workshop.parts.speaker}/${workshop.parts.lights}/${JSON.stringify(profile.accounts[job].upgrades)}` : ""}`;
+    const look = `${kit.id}/${driverNow().id}/${driverNow().shirt}/${kit.box ?? ""}/${working ? `${workshop.paint}/${workshop.sticker}/${workshop.parts.speaker}/${workshop.parts.lights}/${JSON.stringify(profile.accounts[job].upgrades)}` : ""}`;
     if (!showcase || showcase.kind !== kit.family || showcase.who !== rider || showcase.variant !== look) {
       dropShowcase();
       const built = buildVehicle(kit.family, rider, kit, true);
@@ -6326,7 +6351,7 @@ export function mountRace(host: HTMLElement) {
     };
     if (fixed) {
       const kit = variantById(fixed);
-      return { ...kit, stats: tuned(kit.stats) };
+      return { ...kit, stats: tuned(kit.stats), ...(work === "cargo" && !inTale() ? { box: picks.box } : {}) };
     }
     const current = variantById(variantId);
     const id = current.family === "tuktuk" && ownedTuks().includes(current.id) ? current.id : "tuk-balad";
@@ -6502,6 +6527,117 @@ export function mountRace(host: HTMLElement) {
     phrase.classList.remove("show");
     parkGarageRide();
     paintGaragePanel();
+  }
+
+  // --- The camera of the street.
+  let photo: { angle: AngleId; turn: number; size: Size; time: TimeChoice } | null = null;
+  const photoBox = mountPhoto(host, {
+    look: (angle, mood) => {
+      if (!photo) return;
+      if (photo.angle !== angle) photo.turn = 0;
+      photo.angle = angle;
+      timeOfDay = MOODS.find((item) => item.id === mood)!.time;
+      photoMood = mood;
+      applyAtmosphere();
+      // A still of a dark street is taken with a longer exposure.
+      if (mood === "night") renderer.toneMappingExposure *= 1.7;
+    },
+    turn: (by) => photo && (photo.turn += by),
+    shoot,
+    close: closePhoto,
+  });
+  let photoMood: MoodId = "gold";
+
+  function openPhoto() {
+    dropShowcase();
+    parkGarageRide();
+    const ride = garageRide!.root;
+    // A clear piece of street, on the right hand lane.
+    let s = 30;
+    while (s < COURSE.length * 0.9 && (atLights(s) || onServiceBay(s, COURSE.length, 12) || wetAt(s, 12) || hazards.some((hazard) => Math.hypot(hazard.x - sampleAt(s).x, hazard.z - sampleAt(s).z) < 9))) s += 6;
+    const street = sampleAt(s);
+    ride.position.set(street.x + street.rx * LANE * 0.5, 0, street.z + street.rz * LANE * 0.5);
+    ride.rotation.y = street.yaw;
+    const { x, y, z } = ride.rotation;
+    ride.rotation.set(0, 0, 0);
+    ride.updateWorldMatrix(true, true);
+    const size = new THREE.Box3();
+    ride.traverse((node) => {
+      if (node instanceof THREE.Mesh && !(node instanceof THREE.SkinnedMesh) && node.castShadow) size.expandByObject(node);
+    });
+    ride.rotation.set(x, y, z);
+    const at = size.getSize(new THREE.Vector3());
+    photo = { angle: "hero", turn: 0, size: { wide: at.x, tall: Math.max(at.y, job === "bicycle" || job === "scooter" ? 2.05 : job === "cargo" ? 1.75 : 0), long: at.z }, time: timeOfDay };
+    menu.classList.add("is-hidden");
+    document.body.classList.add("is-photo");
+    photoBox.open();
+  }
+
+  function closePhoto() {
+    if (!photo) return;
+    timeOfDay = photo.time;
+    photo = null;
+    dropGarageRide();
+    camera.clearViewOffset();
+    camera.fov = 62;
+    camera.updateProjectionMatrix();
+    applyAtmosphere();
+    document.body.classList.remove("is-photo");
+    menu.classList.remove("is-hidden");
+  }
+
+  /** Puts the camera where the picked angle wants it. */
+  function aimPhoto() {
+    const shotAt = ANGLES.find((item) => item.id === photo!.angle)!;
+    const spot = garageRide!.root.position;
+    const { size } = photo!;
+    const turn = shotAt.turn + photo!.turn;
+    // It stands on the right hand lane, so there is more street on its left.
+    const { far, fov } = standIn(size, turn, shotAt.fov, shotAt.near, ROAD_HALF + 1.2 + Math.sign(Math.sin(turn)) * LANE * 0.5);
+    const way = garageRide!.root.rotation.y + turn;
+    camera.up.set(0, 1, 0);
+    camera.position.set(spot.x - Math.sin(way) * far, shotAt.eye * Math.max(1, size.tall / 2), spot.z - Math.cos(way) * far);
+    // Low enough in the picture to leave the foot of it for the words.
+    camera.lookAt(spot.x, size.tall * 0.48 - far * Math.tan((fov * Math.PI) / 360) * 0.13, spot.z);
+    return fov;
+  }
+
+  function photoView(dt: number) {
+    if (!photo || !garageRide) return;
+    const fov = aimPhoto();
+    const frame = frameOn(viewW, viewH);
+    camera.fov = screenFov(fov, viewH, frame.h);
+    camera.setViewOffset(viewW, viewH, viewW / 2 - frame.x - frame.w / 2, viewH / 2 - frame.y - frame.h / 2, viewW, viewH);
+    const { x, z } = garageRide.root.position;
+    updateSky(dt, x, z, garageRide.root.rotation.y, true);
+    layoutPeople();
+  }
+
+  /** One still, drawn large and then made small, which also smooths its edges. */
+  async function shoot(): Promise<Blob | null> {
+    if (!photo || !garageRide) return null;
+    await Promise.all([document.fonts.load("400 122px 'Kafa7ty Title'", "الكفاحتي"), document.fonts.load("800 54px 'Kafa7ty Text'", "الكفاحتي")]).catch(() => undefined);
+    if (!photo) return null;
+    const card = document.createElement("canvas");
+    card.width = SHOT.w;
+    card.height = SHOT.h;
+    const g = card.getContext("2d");
+    if (!g) return null;
+    const scale = quality === "low" ? 1 : 1.5;
+    try {
+      camera.fov = aimPhoto();
+      camera.clearViewOffset();
+      camera.aspect = SHOT.w / SHOT.h;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(1);
+      renderer.setSize(SHOT.w * scale, SHOT.h * scale, false);
+      renderer.render(scene, camera);
+      paintCard(g, renderer.domElement, photoMood, { who: profile.customName || driverNow().name, rank: fameOf(career.reputation).name, words: job === "tuk" ? backWords(workshop) : "" });
+    } finally {
+      renderer.setPixelRatio(drawRatio());
+      resize();
+    }
+    return new Promise((done) => card.toBlob(done, "image/jpeg", 0.9));
   }
 
   function closeGarage() {
@@ -8764,6 +8900,10 @@ export function mountRace(host: HTMLElement) {
         garageView(dt);
         return;
       }
+      if (photo) {
+        photoView(dt);
+        return;
+      }
       previewT += dt;
       // The picked vehicle stands in the street next to the menu card: above it on an upright phone, beside it elsewhere.
       if (viewH > viewW && viewW < 800) camera.setViewOffset(viewW, viewH, 0, viewH * 0.31, viewW, viewH);
@@ -9423,6 +9563,7 @@ export function mountRace(host: HTMLElement) {
     viewW = w;
     viewH = h;
     renderer.setSize(w, h, false);
+    photoBox.fit();
     bloom?.fit();
   }
   resize();
@@ -9449,7 +9590,7 @@ export function mountRace(host: HTMLElement) {
 
   /** One step back, the way the phone's back button means it. False when there is nowhere left to go but out. */
   function goBack() {
-    if (leaving.back()) return true;
+    if (leaving.back() || photoBox.back()) return true;
     if (!notesSheet.classList.contains("is-hidden")) {
       closeNotes();
       return true;
@@ -10016,8 +10157,8 @@ export function mountRace(host: HTMLElement) {
       }),
     );
     if (document.activeElement !== nameBox) nameBox.value = profile.customName;
-    chips(
-      "#minutes",
+    for (const box of ["#minutes", "#board-minutes"]) chips(
+      box,
       SHIFT_CHOICES.map((minutes) => ({ id: String(minutes), html: minutes ? `<b>${arabic(minutes)}</b><small>${minutes > 10 ? "دقيقة" : "دقايق"}</small>` : "<b>∞</b><small>مفتوحة</small>" })),
       String(profile.shiftMinutes),
       (id) => {
@@ -10468,11 +10609,33 @@ export function mountRace(host: HTMLElement) {
     },
     changed: (clip) => clipSounds.drop(`mine ${clip}`),
   });
+  const ownBoard = mountBoard(menu, {
+    horn: () => ({ worn: workshop.horn, owned: workshop.looks }),
+    wear: (id) => {
+      const done = wearLook(workshop, "horn", id, 0);
+      if (!done) return;
+      workshop = done.shop;
+      saveRig();
+    },
+    hear: (id) => void playHorn(hornFor(job, id)),
+    shop: () => {
+      garageTab = "style";
+      openGarage();
+    },
+    box: () => ({ color: picks.box, original: variantById("moto-heavy").paint, trike: job === "cargo" }),
+    paintBox: (color) => keepLook({ box: color }),
+    moved: () => voiceBoard.leave(),
+  });
+  menu.querySelector("[data-act='photo']")!.addEventListener("click", () => {
+    voiceBoard.leave();
+    openPhoto();
+  });
   const quietBoard = () => document.hidden && voiceBoard.leave();
   document.addEventListener("visibilitychange", quietBoard);
   disposables.push({ dispose: () => document.removeEventListener("visibilitychange", quietBoard) });
   const showPage = (page: string) => {
-    if (page !== "board") voiceBoard.leave();
+    if (page === "board") ownBoard.paint();
+    else voiceBoard.leave();
     menu.dataset.page = page;
     menu.querySelectorAll<HTMLButtonElement>("button[data-page]").forEach((el) => {
       el.classList.toggle("selected", el.dataset.page === page);

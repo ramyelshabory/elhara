@@ -14,9 +14,9 @@ const AMBER = 0xff9a1f;
 
 /**
  * A work trike: a motorbike in front and a steel load bed behind.
- * The front is -z. `gloss` is the body paint. Wheels are returned apart so they can spin.
+ * The front is -z. `gloss` is the body paint, and `bed` the paint of the box and the frame behind the driver. Wheels are returned apart so they can spin.
  */
-export function buildCargoTrike(gloss: THREE.Material, stripe: number, paint: Paint) {
+export function buildCargoTrike(gloss: THREE.Material, stripe: number, paint: Paint, bed = gloss) {
   const body = new THREE.Group();
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, at: V, turn?: V) => {
     const mesh = new THREE.Mesh(geometry, material);
@@ -46,30 +46,30 @@ export function buildCargoTrike(gloss: THREE.Material, stripe: number, paint: Pa
   const [front, back, half] = [0.13, 1.35, 0.54];
   const long = back - front;
   const mid = (front + back) / 2;
-  box(half * 2, 0.06, long, gloss, [0, BED_TOP - 0.03, mid]);
+  box(half * 2, 0.06, long, bed, [0, BED_TOP - 0.03, mid]);
   for (const x of [-half, half]) {
     const out = Math.sign(x);
-    box(0.04, 0.3, long, gloss, [x, BED_TOP + 0.15, mid]);
-    for (const y of [0.03, 0.28]) box(0.06, 0.035, long, gloss, [x + out * 0.012, BED_TOP + y, mid]);
-    for (let i = 0; i < 4; i++) box(0.055, 0.24, 0.035, gloss, [x + out * 0.012, BED_TOP + 0.155, front + 0.1 + (i * (long - 0.2)) / 3], [i % 2 ? 0.5 : -0.5, 0, 0]);
-    box(0.045, 0.04, long, gloss, [x, BED_TOP + 0.46, mid]);
-    for (let i = 0; i < 4; i++) box(0.045, 0.17, 0.045, gloss, [x, BED_TOP + 0.38, front + 0.04 + (i * (long - 0.08)) / 3]);
+    box(0.04, 0.3, long, bed, [x, BED_TOP + 0.15, mid]);
+    for (const y of [0.03, 0.28]) box(0.06, 0.035, long, bed, [x + out * 0.012, BED_TOP + y, mid]);
+    for (let i = 0; i < 4; i++) box(0.055, 0.24, 0.035, bed, [x + out * 0.012, BED_TOP + 0.155, front + 0.1 + (i * (long - 0.2)) / 3], [i % 2 ? 0.5 : -0.5, 0, 0]);
+    box(0.045, 0.04, long, bed, [x, BED_TOP + 0.46, mid]);
+    for (let i = 0; i < 4; i++) box(0.045, 0.17, 0.045, bed, [x, BED_TOP + 0.38, front + 0.04 + (i * (long - 0.08)) / 3]);
     // Mudguard over the rear wheel.
-    box(0.2, 0.035, 0.46, gloss, [out * 0.5, 0.565, 0.86]);
-    box(0.2, 0.2, 0.03, gloss, [out * 0.5, 0.49, 0.61], [0.35, 0, 0]);
+    box(0.2, 0.035, 0.46, bed, [out * 0.5, 0.565, 0.86]);
+    box(0.2, 0.2, 0.03, bed, [out * 0.5, 0.49, 0.61], [0.35, 0, 0]);
     box(0.18, 0.17, 0.02, rubber, [out * 0.5, 0.42, 1.12]);
   }
   for (const z of [front, back]) {
-    box(half * 2, 0.3, 0.04, gloss, [0, BED_TOP + 0.15, z]);
-    box(half * 2 + 0.05, 0.035, 0.06, gloss, [0, BED_TOP + 0.285, z]);
+    box(half * 2, 0.3, 0.04, bed, [0, BED_TOP + 0.15, z]);
+    box(half * 2 + 0.05, 0.035, 0.06, bed, [0, BED_TOP + 0.285, z]);
   }
-  for (const x of [-0.27, 0.27]) box(0.4, 0.03, 0.055, gloss, [x, BED_TOP + 0.1, back + 0.01]);
+  for (const x of [-0.27, 0.27]) box(0.4, 0.03, 0.055, bed, [x, BED_TOP + 0.1, back + 0.01]);
 
   // The tall round-cornered frame behind the driver, with a padded back rest.
   const top = BED_TOP + 0.86;
-  pipe([[-half, BED_TOP, front], [-half, top - 0.16, front], [-half + 0.05, top - 0.04, front], [-half + 0.17, top, front], [half - 0.17, top, front], [half - 0.05, top - 0.04, front], [half, top - 0.16, front], [half, BED_TOP, front]], 0.032, gloss, 0.1);
-  box(half * 2, 0.035, 0.035, gloss, [0, BED_TOP + 0.53, front]);
-  for (const x of [-0.19, 0.19]) box(0.035, 0.56, 0.035, gloss, [x, BED_TOP + 0.56, front]);
+  pipe([[-half, BED_TOP, front], [-half, top - 0.16, front], [-half + 0.05, top - 0.04, front], [-half + 0.17, top, front], [half - 0.17, top, front], [half - 0.05, top - 0.04, front], [half, top - 0.16, front], [half, BED_TOP, front]], 0.032, bed, 0.1);
+  box(half * 2, 0.035, 0.035, bed, [0, BED_TOP + 0.53, front]);
+  for (const x of [-0.19, 0.19]) box(0.035, 0.56, 0.035, bed, [x, BED_TOP + 0.56, front]);
   box(0.36, 0.44, 0.07, leather, [0, BED_TOP + 0.52, front - 0.04]);
 
   // Black chassis under everything, and the rear axle.

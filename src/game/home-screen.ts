@@ -1,7 +1,7 @@
 import { ICONS, menuPicture } from "./menu-icons.ts";
 import { NAME_MAX, type RideAccountKey } from "./profile.ts";
 import { settingsPage } from "./settings-panel.ts";
-import { voicePage } from "./voice-board.ts";
+import { boardPage } from "./board-panel.ts";
 
 const rideCard = (id: RideAccountKey, name: string) =>
   `<button type='button' class='choice${id === "tuk" ? " selected" : ""}' data-job='${id}'><img src='${menuPicture(`ride-${id}`)}' alt='' width='84' height='50'><b>${name}</b></button>`;
@@ -75,7 +75,7 @@ export function buildHome() {
     "<div id='tuk-shop'><p class='label'>التوكتوك بتاعك</p>" +
     "<div class='choices variants' id='garage-list'></div></div>" +
     "</div></div>" +
-    voicePage() +
+    boardPage() +
     settingsPage() +
     "<div id='race-only' class='is-hidden'>" +
     "<p class='label'>شروط السباق</p>" +
