@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The whole game is inside the app and nothing leaves the phone. It may only shake it, and the player can turn that off. -->
+    <!-- The whole game is inside the app and nothing leaves the phone. It may shake it, and the player can turn that off.
+         It listens only while the player records a line, after asking, and the recording stays here too. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
     <application
@@ -10,6 +14,8 @@
         android:theme="@style/Game"
         android:supportsRtl="true"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/backup_rules"
+        android:fullBackupContent="@xml/backup_rules_old"
         android:appCategory="game"
         android:enableOnBackInvokedCallback="true">
         <activity

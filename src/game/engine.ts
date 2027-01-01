@@ -59,6 +59,10 @@ import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, rider
 import { mountBackKey, mountQuit } from "./quit";
 import { menuPicture } from "./menu-icons";
 import { buildHome } from "./home-screen";
+import { makeClipCache } from "./clip-cache";
+import { makeRecorder, openVoices } from "./my-voice";
+import { mountVoiceBoard } from "./voice-board";
+import { mountPictureGuard } from "./picture-guard";
 import { mountSettings } from "./settings-panel";
 import { CHOICE_KEYS, LOOK_KEY, SHIRT_RACK, dressed, readLook } from "./look";
 import { portrait } from "./portraits";
@@ -1958,11 +1962,25 @@ export function mountRace(host: HTMLElement) {
     tex.dispose();
     return envMap;
   }
-  const envMaps = {
+  const makeEnvs = () => ({
     day: makeEnv(["#7ec8ef", "#d7eeff", "#f7fbff", "#b7c9a4"], 0x9aaf98, 0xd6ecff, 0xfff4dd),
     sunset: makeEnv(["#6eafd4", "#f2b48a", "#e07a3a", "#5c4034"], 0x2c3138, 0xffd8c0, 0xffc08a),
     night: makeEnv(["#05070e", "#15203a", "#24345c", "#070b14"], 0x0c1018, 0x24345c, 0xb7c6e4),
-  };
+  });
+  const envMaps = makeEnvs();
+  let envSky: THREE.Texture | null = null;
+  /** The light of the real street in every shiny thing. */
+  function useSky(sky: THREE.Texture) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const reflections = pmrem.fromEquirectangular(sky).texture;
+    pmrem.dispose();
+    sky.dispose();
+    envSky = sky;
+    const old = envMaps.day;
+    envMaps.day = reflections;
+    disposables.push(reflections);
+    if (scene.environment === old) scene.environment = reflections;
+  }
   scene.environment = envMaps.day;
   scene.environmentIntensity = 1.05;
   disposables.push(envMaps.day, envMaps.sunset, envMaps.night);
@@ -3918,7 +3936,7 @@ export function mountRace(host: HTMLElement) {
     const clip = clipName(voice, text);
     try {
       if (CLIPS.has(clip)) {
-        void playClip(clip, voiceOf(voice, who));
+        void playClip(clip, voiceOf(voice, who), who !== "driver");
         return;
       }
       if (muted || typeof speechSynthesis === "undefined") return;
@@ -3941,7 +3959,9 @@ export function mountRace(host: HTMLElement) {
     }
   }
 
-  const clipSounds = new Map<string, Promise<AudioBuffer | null>>();
+  const clipSounds = makeClipCache<Promise<AudioBuffer | null>>();
+  const myVoices = openVoices();
+  const OWN = { pitch: 1, pace: 1 };
   let clipNow: AudioBufferSourceNode | null = null;
   let clipTurn = 0;
   /** When the line being said is over. */
@@ -3954,7 +3974,7 @@ export function mountRace(host: HTMLElement) {
         .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
         .then((data) => ctx.decodeAudioData(data))
         .catch(() => {
-          clipSounds.delete(name);
+          clipSounds.drop(name);
           return null;
         });
       clipSounds.set(name, sound);
@@ -3962,12 +3982,31 @@ export function mountRace(host: HTMLElement) {
     return sound;
   }
 
-  async function playClip(name: string, person: { pitch: number; pace: number }) {
+  /** The player's own take of a line, when there is one. */
+  function loadMine(ctx: AudioContext, name: string) {
+    const key = `mine ${name}`;
+    let sound = clipSounds.get(key);
+    if (!sound) {
+      sound = myVoices.get(name).then((take) => {
+        if (!take) return null;
+        const buffer = ctx.createBuffer(1, take.pcm.length, take.rate);
+        buffer.getChannelData(0).set(Float32Array.from(take.pcm, (one) => one / 32768));
+        return buffer;
+      });
+      clipSounds.set(key, sound);
+    }
+    return sound;
+  }
+
+  async function playClip(name: string, person: { pitch: number; pace: number }, rider = true) {
     ensureAudio();
     const ctx = audioCtx;
     if (!ctx) return;
     const turn = ++clipTurn;
-    const buffer = await loadClip(ctx, name);
+    const mine = rider && myVoices.has(name) ? await loadMine(ctx, name) : null;
+    const buffer = mine ?? (await loadClip(ctx, name));
+    // His own voice is left as it is.
+    if (mine) person = OWN;
     // A newer line, or a slow connection, makes this one pointless.
     if (!buffer || turn !== clipTurn || ctx.state === "closed") return;
     try {
@@ -9286,14 +9325,7 @@ export function mountRace(host: HTMLElement) {
     assets = ready;
     if (ready.people.size) cast = new Cast(scene, ready.people);
     if (ready.sky) {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const reflections = pmrem.fromEquirectangular(ready.sky).texture;
-      pmrem.dispose();
-      ready.sky.dispose();
-      const old = envMaps.day;
-      envMaps.day = reflections;
-      disposables.push(reflections);
-      if (scene.environment === old) scene.environment = reflections;
+      useSky(ready.sky);
     }
     dropShowcase();
     fillStreet();
@@ -9496,6 +9528,23 @@ export function mountRace(host: HTMLElement) {
   const onError = (event: ErrorEvent) => note(event.message, event.error instanceof Error ? event.error.stack : `${event.filename}:${event.lineno}`);
   const onRejection = (event: PromiseRejectionEvent) => note(event.reason instanceof Error ? event.reason.message : event.reason, event.reason instanceof Error ? event.reason.stack : "");
   const onLost = () => note("graphics context lost", "");
+  // The pictures come back by themselves, but the reflections were painted on the graphics card and are painted again.
+  disposables.push(
+    mountPictureGuard(host, canvas, {
+      lost: () => {
+        if (phase === "race" || phase === "grid") togglePause();
+        if (!inTale()) saveRig();
+      },
+      back: () => {
+        Object.assign(envMaps, makeEnvs());
+        disposables.push(envMaps.day, envMaps.sunset, envMaps.night);
+        scene.environment = null;
+        if (envSky) useSky(envSky);
+        applyAtmosphere();
+        renderer.shadowMap.needsUpdate = true;
+      },
+    }),
+  );
   window.addEventListener("error", onError);
   window.addEventListener("unhandledrejection", onRejection);
   canvas.addEventListener("webglcontextlost", onLost);
@@ -10398,7 +10447,32 @@ export function mountRace(host: HTMLElement) {
   menu.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((button) => button.addEventListener("click", () => showTab(button.dataset.tab!)));
   const homeBody = menu.querySelector<HTMLElement>(".home-body")!;
   /** The pages of a shift: one is open at a time, so nothing has to be scrolled for. */
+  const voiceBoard = mountVoiceBoard(menu, {
+    voices: myVoices,
+    recorder: makeRecorder(),
+    context: () => {
+      ensureAudio();
+      return audioCtx;
+    },
+    play: (clip) => void playClip(clip, OWN),
+    hush: (on) => {
+      if (on) {
+        clipTurn += 1;
+        try {
+          clipNow?.stop();
+        } catch {
+          /* already over */
+        }
+      }
+      if (audioCtx) gateOf(audioCtx).gain.value = on || muted ? 0 : 1;
+    },
+    changed: (clip) => clipSounds.drop(`mine ${clip}`),
+  });
+  const quietBoard = () => document.hidden && voiceBoard.leave();
+  document.addEventListener("visibilitychange", quietBoard);
+  disposables.push({ dispose: () => document.removeEventListener("visibilitychange", quietBoard) });
   const showPage = (page: string) => {
+    if (page !== "board") voiceBoard.leave();
     menu.dataset.page = page;
     menu.querySelectorAll<HTMLButtonElement>("button[data-page]").forEach((el) => {
       el.classList.toggle("selected", el.dataset.page === page);
