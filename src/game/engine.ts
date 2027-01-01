@@ -4833,9 +4833,9 @@ export function mountRace(host: HTMLElement) {
   const shopPad = makeBeacon();
   const gasPad = makeBeacon();
   // The goal shows from far away: a tall column of light, and arrows on the asphalt that run to it.
-  const goalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 30, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.34, fog: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  const goalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 30, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, fog: false, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
   goalBeam.position.y = 15;
-  const goalDisc = new THREE.Mesh(new THREE.RingGeometry(1.5, 2, 30), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+  const goalDisc = new THREE.Mesh(new THREE.RingGeometry(1.5, 2, 30), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide, depthWrite: false }));
   goalDisc.rotation.x = -Math.PI / 2;
   goalDisc.position.y = 0.12;
   const goalMark = new THREE.Group();
@@ -4843,7 +4843,7 @@ export function mountRace(host: HTMLElement) {
   goalMark.visible = false;
   const chevron = new THREE.Shape([[-1, -0.55], [0, 0.35], [1, -0.55], [1, -0.05], [0, 0.85], [-1, -0.05]].map(([x, y]) => new THREE.Vector2(x, y)));
   const CHEVRONS = 8;
-  const goalPath = new THREE.InstancedMesh(new THREE.ShapeGeometry(chevron).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }), CHEVRONS);
+  const goalPath = new THREE.InstancedMesh(new THREE.ShapeGeometry(chevron).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false }), CHEVRONS);
   goalPath.frustumCulled = false;
   goalPath.visible = false;
   scene.add(goalMark, goalPath);
@@ -4891,9 +4891,9 @@ export function mountRace(host: HTMLElement) {
     goalMark.position.set(goal.x, 0, goal.z);
     const beat = 1 + Math.sin(raceTime * 5) * 0.12;
     goalDisc.scale.setScalar(beat);
-    (goalBeam.material as THREE.MeshBasicMaterial).color.setHex(goal.color).lerp(goalTint.setHex(0xffffff), 0.3);
-    (goalBeam.material as THREE.MeshBasicMaterial).opacity = meters < 14 ? 0.12 : 0.34 + night * 0.2;
-    (goalDisc.material as THREE.MeshBasicMaterial).color.setHex(goal.color).lerp(goalTint.setHex(0xffffff), 0.35);
+    (goalBeam.material as THREE.MeshBasicMaterial).color.setHex(goal.color).lerp(goalTint.setHex(0xffffff), 0.12);
+    (goalBeam.material as THREE.MeshBasicMaterial).opacity = meters < 14 ? 0.14 : 0.45 + night * 0.1;
+    (goalDisc.material as THREE.MeshBasicMaterial).color.setHex(goal.color).lerp(goalTint.setHex(0xffffff), 0.15);
     // The arrows slide from the lanes to the curb where the stop is.
     goalPath.visible = ahead > 4 && ahead < 90 && swimNow < 0.5;
     if (goalPath.visible)
@@ -4903,11 +4903,11 @@ export function mountRace(host: HTMLElement) {
         const side = mark.side * Math.max(0, 1 - back / 42);
         goalStep.position.set(at.x + at.rx * side, 0.13, at.z + at.rz * side);
         goalStep.rotation.set(0, at.yaw, 0);
-        goalStep.scale.setScalar(back > ahead - 2 ? 0 : 1);
+        goalStep.scale.setScalar(back > ahead - 2 ? 0 : 1.25);
         goalStep.updateMatrix();
         goalPath.setMatrixAt(i, goalStep.matrix);
         const run = (((raceTime * 1.6 + i / CHEVRONS) % 1) + 1) % 1;
-        goalPath.setColorAt(i, goalTint.setHex(goal.color).multiplyScalar(0.75).lerp(airMix.setHex(0xffffff), run > 0.72 ? 0.85 : 0.15));
+        goalPath.setColorAt(i, goalTint.setHex(goal.color).lerp(airMix.setHex(0xffffff), run > 0.72 ? 0.9 : 0));
       }
     if (goalPath.visible) {
       goalPath.instanceMatrix.needsUpdate = true;
