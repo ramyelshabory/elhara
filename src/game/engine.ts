@@ -56,7 +56,7 @@ import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, pickFr
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
 import { guestPays, sendToGiza, sendAcross, sendFar, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
-import { mountQuit } from "./quit";
+import { mountBackKey, mountQuit } from "./quit";
 import { ICONS, menuPicture } from "./menu-icons";
 import { portrait } from "./portraits";
 import { inCairo, placeOffers, sightOn, vipTrip } from "./places";
@@ -9502,6 +9502,7 @@ export function mountRace(host: HTMLElement) {
       saveRig();
     },
     sleep: () => {
+      backKey.dispose();
       running = false;
       renderer.setAnimationLoop(null);
       hush();
@@ -9554,31 +9555,10 @@ export function mountRace(host: HTMLElement) {
     }
     return false;
   }
-  // The Android shell asks here first. In a browser, a spare step in the history catches the button.
+  // The Android shell asks here first. A browser has its own way to hear the button.
   (window as unknown as { kefahBack?: () => boolean }).kefahBack = goBack;
-  let spare = false;
-  const armBack = () => {
-    if (spare || "KefahApp" in window) return;
-    spare = true;
-    try {
-      history.pushState({ kefah: 1 }, "");
-    } catch {
-      spare = false;
-    }
-  };
-  const onPop = () => {
-    if (!spare) return;
-    spare = false;
-    if (goBack()) armBack();
-  };
-  window.addEventListener("popstate", onPop);
-  host.addEventListener("click", armBack);
-  disposables.push({
-    dispose: () => {
-      window.removeEventListener("popstate", onPop);
-      host.removeEventListener("click", armBack);
-    },
-  });
+  const backKey = mountBackKey(host, goBack);
+  disposables.push(backKey);
 
   type Shell = { share?: (text: string) => void; openPrivacy?: () => void };
   const shell = (window as unknown as { KefahApp?: Shell }).KefahApp;
