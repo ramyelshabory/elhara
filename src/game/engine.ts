@@ -37,27 +37,35 @@ import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel
 import { COUNTRY_PACE, buildCountryRide, isCountryRide } from "./country-rides";
 import { MOUTH, ROAD_NAMES, inMouth, isLinked, nearJunction, sideTo, wayOut, type LinkedRoad } from "./junction";
 import { chunkMeshes } from "./merge-static";
+import { VIP_TRIPS, addRating, average, opensVip, readRatings, tripStars } from "./rating";
+import { SPECIAL_FARE, afterRide, greeting, readBonds, regularOf, sendRegular } from "./regulars";
+import { newStitch, passClose, stitchTimes } from "./near-miss";
+import { MIST_SAID, RAIN_SAID, dawned, fareToday, isFeast, mistAt, mistDensity, priceToday, rollDay, type DayEvent } from "./economy";
+import { makeHaptics } from "./haptics";
+import { AHEAD, CHECK_FINE, CHECK_PACE, CHECK_PAY, CHEERS, CONVOY, GATE, ROAD_SAID, WEDDING_PACE, WEDDING_PAY, WEDDING_TIME, followed, judgeCheck, nextIn, type Happening } from "./road-events";
+import { buildCheckpoint, dressWedding } from "./road-event-scene";
+import { mountGoalPin, placePin, type Goal } from "./goal-pin";
 import { mountRadio } from "./radio-player";
 import { RADIO_TRIP } from "./radio";
 import { buildFloats, buildWater, makeFoam } from "./water-scene";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { CAMERAS, CAMERA_NAMES, mountDashboard, type DashState } from "./dashboard";
-import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, orderStars, pickFront, type Spot } from "./delivery";
+import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, pickFront, type Spot } from "./delivery";
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
 import { guestPays, sendToGiza, sendAcross, sendFar, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { CLEAN_STOP, JAM_CLOCK, LINE_BACK, OFFICER, RED_FINE, SIGNAL_LINES, STOP, lightAt, nearSignal, paceToLine } from "./signals";
 import { buildSignals } from "./signal-scene";
-import { LANE } from "./streets";
+import { BIG_ROAD, LANE, STREET } from "./streets";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
 import { CLIPS, clipName } from "./voice-clips";
-import { collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn, type Fleet } from "./fleet";
+import { addFine, collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn, type Fleet } from "./fleet";
 import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type Store } from "./store";
 import { drawGarage, type GarageTab } from "./garage-panel";
-import { OIL_DUE, tukRating, PAINTS, STICKERS, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
+import { backWords, cleanWords, rainGrip, OIL_DUE, tukRating, PAINTS, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
 import { loadAssets, type Assets, type PersonKind, type RideFile } from "./assets";
 import { Cast, newPerson, type Want } from "./cast";
 import type { CharacterAnimator, Clip } from "./character-animator";
@@ -222,7 +230,7 @@ const RACE_TRACKS: Track[] = [
     theme: "hara",
     name: "حارة وسط",
     detail: "مربع البيوت",
-    half: 10.3,
+    half: STREET,
     knots: [
       { x: 0, z: 48 },
       { x: 0, z: 8 },
@@ -248,7 +256,7 @@ const RACE_TRACKS: Track[] = [
     theme: "corniche",
     name: "الكورنيش",
     detail: "على البحر",
-    half: 13.1,
+    half: BIG_ROAD,
     knots: [
       { x: 0, z: 0 },
       { x: 48, z: -22 },
@@ -270,7 +278,7 @@ const RACE_TRACKS: Track[] = [
     theme: "alleys",
     name: "أزقة النزلة",
     detail: "زجزاج",
-    half: 8.1,
+    half: STREET,
     knots: [
       { x: 0, z: 12 },
       { x: 0, z: -56 },
@@ -572,6 +580,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='download' data-act='camera'></button>" +
     "<button type='button' class='download' data-act='haggle'></button>" +
     "<button type='button' class='download' data-act='ramadan'></button>" +
+    "<button type='button' class='download' data-act='buzz'></button>" +
     "<button type='button' class='download' data-act='bloom'></button>" +
     "<button type='button' class='download' data-act='notes'>تقارير الأعطال</button>" +
     "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
@@ -880,6 +889,22 @@ export function mountRace(host: HTMLElement) {
   let errand = false;
   let hungerNag = 0;
   let combo = 1;
+  /** Stars of the last trips, and how the five regulars feel about this driver. */
+  let ratings: number[] = [];
+  let bonds = readBonds(null);
+  try {
+    ratings = readRatings(localStorage.getItem("hara-ratings"));
+    bonds = readBonds(localStorage.getItem("hara-regulars"));
+  } catch {
+    /* a new driver */
+  }
+  let stitch = newStitch();
+  /** What is special about today, and how many city days it still lasts. */
+  let today: DayEvent | null = null;
+  let todayLeft = 0;
+  let lastNews = "";
+  let mistSaid = false;
+  const haptics = makeHaptics();
   let bestCombo = 1;
   let tripHits = 0;
   let tripDrifts = 0;
@@ -2259,6 +2284,19 @@ export function mountRace(host: HTMLElement) {
       now.horizon = veil(now.horizon, air.tint);
       now.fog = veil(now.fog, air.tint);
     }
+    const clock = timeOfDay === "cycle" ? hour : FIXED_HOUR[timeOfDay];
+    const mist = phase === "race" || phase === "paused" ? mistAt(clock, trackId) : 0;
+    const xenon = playMode === "taxi" && workshop.parts.lights > 0;
+    if (mist > 0) {
+      airTint.setHex(0xdfe3e4).multiplyScalar(1 - night * 0.8);
+      const pale = (hex: number, share: number) => airMix.setHex(hex).lerp(airTint, share * mist).getHex();
+      now.top = pale(now.top, 0.6);
+      now.mid = pale(now.mid, 0.85);
+      now.horizon = pale(now.horizon, 0.95);
+      now.fog = pale(now.fog, 0.95);
+      now.light.power *= 1 - mist * 0.4;
+      now.fogDensity *= mistDensity(mist, xenon);
+    }
     now.fogDensity *= air.fogScale;
     now.light.power *= air.sun;
     paintSky(now);
@@ -2288,8 +2326,9 @@ export function mountRace(host: HTMLElement) {
     stars.visible = night > 0.42 && WEATHERS[weatherId].tint < 0.5;
     for (const light of streetLights) light.intensity = night * 8;
     // The button keeps the lamps on by day too, which helps in dust and rain.
-    const beam = Math.max(night, dash.lights ? 0.75 : 0, WEATHERS[weatherId].fogScale > 1.5 ? 0.5 : 0);
-    headlight.intensity = headlight2.intensity = beam * (playMode === "taxi" && workshop.parts.lights > 0 ? 120 : 76);
+    const beam = Math.max(night, dash.lights ? 0.75 : 0, WEATHERS[weatherId].fogScale > 1.5 ? 0.5 : 0, mist * 0.8);
+    headlight.intensity = headlight2.intensity = beam * (xenon ? 150 : 76);
+    headlight.distance = headlight2.distance = xenon ? 58 : 34;
     lampMat.emissiveIntensity = 0.05 + beam * 4;
     glowMat.opacity = 0.3 + night * 0.65;
   }
@@ -3616,6 +3655,8 @@ export function mountRace(host: HTMLElement) {
     closeCd: number;
     hitCd: number;
     brushed: boolean;
+    /** One of a wedding. It is not replaced, and does not come back. */
+    party?: boolean;
     /** Seconds left of making room after a horn. */
     yieldFor: number;
     /** The name of your driver, when this tuk is yours. */
@@ -4212,6 +4253,8 @@ export function mountRace(host: HTMLElement) {
   let lastPlace = 8;
   let boostFlame: THREE.Mesh | null = null;
   let crowdEnergy = 0;
+  /** How hard the engine turns, from idle at 0. */
+  let revs = 0;
 
   function tone(freq: number, dur: number, type: OscillatorType, volume: number, wait = 0) {
     if (!audioCtx) return;
@@ -4467,6 +4510,8 @@ export function mountRace(host: HTMLElement) {
     menu.classList.remove("is-hidden");
     document.body.classList.remove("is-driving");
     hideTaxi();
+    goalPin.hide();
+    goalMark.visible = goalPath.visible = false;
     hush();
     phrase.classList.remove("show", "count");
     clearActors();
@@ -4569,6 +4614,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function clearTraffic() {
+    clearHappening();
     for (const car of traffic) releaseRoot(car.root);
     traffic.length = 0;
     clearCrossers();
@@ -4582,10 +4628,36 @@ export function mountRace(host: HTMLElement) {
     poacher = null;
   }
 
+  /** The radio tells what is special today. It holds for two days of the city. */
+  function newDay() {
+    todayLeft = 2;
+    if (inTale() || learning()) {
+      today = null;
+      return;
+    }
+    today = rollDay(lastNews, isFeast());
+    lastNews = today?.id ?? "";
+    store = { ...store, tyreUp: today?.tyres ?? 1 };
+    lives.forEach((offer, index) => paintSign(index, offer));
+    if (!today) return;
+    shout(`${today.icon} ${today.title}`, 3);
+    radio.announce(today.said);
+    if (dash.radio === "off" && !radioOff) {
+      dash.radio = "host";
+      dashboard.paint();
+    }
+  }
+
   /** Fares double in the rush hour. Signs change at once, and a rider keeps the price he got in at. */
   function updateRush(dt: number) {
     const before = cityHour;
     cityHour = advanceHour(cityHour, dt, daySeconds());
+    if (dawned(before, cityHour) && --todayLeft <= 0) newDay();
+    if (!mistSaid && timeOfDay === "cycle" && mistAt(cityHour, trackId) > 0.3) {
+      mistSaid = true;
+      shout(workshop.parts.lights > 0 ? "🌫️ شبورة! الزينون بيخترقها" : "🌫️ شبورة! هدّي السرعة", 2);
+      radio.announce(MIST_SAID);
+    }
     const fired = ramadan && cannonFires(before, cityHour);
     const now = isRush(cityHour);
     if (now === rushNow) return;
@@ -4682,7 +4754,9 @@ export function mountRace(host: HTMLElement) {
     shout("إفطار على حسابنا 🌙 شبع ونيترو كاملين", 2);
   }
 
-  const fareOnSign = (offer: LiveOffer) => Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (rushNow ? RUSH_FARE : 1));
+  const fareOnSign = (offer: LiveOffer) => Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (rushNow ? RUSH_FARE : 1) * dayFare(offer));
+  /** What the news of the day and a friend's special order add to the fare. */
+  const dayFare = (offer: LiveOffer) => fareToday(today, { road: trackId, meters: offer.meters }) * (offer.special ? SPECIAL_FARE : 1);
 
   function paintSign(index: number, offer: LiveOffer) {
     const stand = stands[index];
@@ -4758,6 +4832,104 @@ export function mountRace(host: HTMLElement) {
   const dropPad = makeBeacon();
   const shopPad = makeBeacon();
   const gasPad = makeBeacon();
+  // The goal shows from far away: a tall column of light, and arrows on the asphalt that run to it.
+  const goalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 30, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, fog: false, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
+  goalBeam.position.y = 15;
+  const goalDisc = new THREE.Mesh(new THREE.RingGeometry(1.5, 2, 30), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide, depthWrite: false }));
+  goalDisc.rotation.x = -Math.PI / 2;
+  goalDisc.position.y = 0.12;
+  const goalMark = new THREE.Group();
+  goalMark.add(goalBeam, goalDisc);
+  goalMark.visible = false;
+  const chevron = new THREE.Shape([[-1, -0.55], [0, 0.35], [1, -0.55], [1, -0.05], [0, 0.85], [-1, -0.05]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const CHEVRONS = 8;
+  const goalPath = new THREE.InstancedMesh(new THREE.ShapeGeometry(chevron).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false }), CHEVRONS);
+  goalPath.frustumCulled = false;
+  goalPath.visible = false;
+  scene.add(goalMark, goalPath);
+  const goalPin = mountGoalPin(hud);
+  const goalAim = new THREE.Vector3();
+  const goalTint = new THREE.Color();
+  const goalStep = new THREE.Object3D();
+
+  /** Where the driver has to stop now, whatever he drives. */
+  function goalNow(): Goal | null {
+    if (playMode !== "taxi" || phase !== "race" || learning()) return null;
+    if (taxiStep === "shop") return { x: servicePoint.x, z: servicePoint.z, icon: "🔧", text: "الصيانة", color: 0xc45512 };
+    if (taxiStep === "gas") return { x: servicePoint.x, z: servicePoint.z, icon: "⛽", text: "البنزينة", color: 0x2f7d3f };
+    if (taxiStep === "drop" && active && !handling) {
+      const at = dropPad.position;
+      if (active.via) return { x: at.x, z: at.z, icon: "↪", text: `لف على ${ROAD_NAMES[active.via.road]}`, color: 0x1c5fb8 };
+      return { x: at.x, z: at.z, icon: "🏁", text: active.haul ? "سلّم هنا" : "نزّل هنا", color: 0xd8321c };
+    }
+    if (micro && player) {
+      const goal = microGoal(micro, player.along);
+      if (!goal) return null;
+      const spot = curbSpot(goal.s);
+      return { x: spot.x, z: spot.z, icon: goal.way === "off" ? "🏁" : "🙋", text: goal.way === "off" ? "نزّل هنا" : "حمّل من هنا", color: goal.way === "off" ? 0xd8321c : 0x2f7d3f };
+    }
+    if (line && player) {
+      const at = nextStop(line, player.along);
+      const stop = lineStops[at];
+      return stop ? { x: stop.x, z: stop.z, icon: "🚏", text: line.stops[at]!.name, color: 0x1c5fb8 } : null;
+    }
+    return null;
+  }
+
+  /** Draws the goal on the screen, in the air and on the road. Runs after the camera has moved. */
+  function drawGoal() {
+    const goal = goalNow();
+    goalMark.visible = goalPath.visible = !!goal;
+    if (!goal || !player) {
+      goalPin.hide();
+      return;
+    }
+    const mark = nearestCourse(goal.x, goal.z);
+    const road = loopGap(player.along, mark.s, COURSE.length);
+    const ahead = road < -45 ? road + COURSE.length : road;
+    const meters = Math.round(Math.max(Math.abs(ahead), Math.hypot(goal.x - player.x, goal.z - player.z)));
+    goalMark.position.set(goal.x, 0, goal.z);
+    const beat = 1 + Math.sin(raceTime * 5) * 0.12;
+    goalDisc.scale.setScalar(beat);
+    (goalBeam.material as THREE.MeshBasicMaterial).color.setHex(goal.color).lerp(goalTint.setHex(0xffffff), 0.12);
+    (goalBeam.material as THREE.MeshBasicMaterial).opacity = meters < 14 ? 0.14 : 0.45 + night * 0.1;
+    (goalDisc.material as THREE.MeshBasicMaterial).color.setHex(goal.color).lerp(goalTint.setHex(0xffffff), 0.15);
+    // The arrows slide from the lanes to the curb where the stop is.
+    goalPath.visible = ahead > 4 && ahead < 90 && swimNow < 0.5;
+    if (goalPath.visible)
+      for (let i = 0; i < CHEVRONS; i++) {
+        const back = 4 + i * 5.5;
+        const at = sampleAt(wrapS(mark.s - back));
+        const side = mark.side * Math.max(0, 1 - back / 42);
+        goalStep.position.set(at.x + at.rx * side, 0.13, at.z + at.rz * side);
+        goalStep.rotation.set(0, at.yaw, 0);
+        goalStep.scale.setScalar(back > ahead - 2 ? 0 : 1.25);
+        goalStep.updateMatrix();
+        goalPath.setMatrixAt(i, goalStep.matrix);
+        const run = (((raceTime * 1.6 + i / CHEVRONS) % 1) + 1) % 1;
+        goalPath.setColorAt(i, goalTint.setHex(goal.color).lerp(airMix.setHex(0xffffff), run > 0.72 ? 0.9 : 0));
+      }
+    if (goalPath.visible) {
+      goalPath.instanceMatrix.needsUpdate = true;
+      if (goalPath.instanceColor) goalPath.instanceColor.needsUpdate = true;
+    }
+    camera.updateMatrixWorld();
+    const aim = (x: number, y: number, z: number) => {
+      goalAim.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+      const behind = goalAim.z > -0.5;
+      goalAim.applyMatrix4(camera.projectionMatrix);
+      return placePin(goalAim.x, goalAim.y, behind);
+    };
+    let spot = aim(goal.x, 3.4, goal.z);
+    // Round a bend the way to the goal is the road itself, so the pin waits over the road ahead.
+    if (spot.edge && ahead > 55) {
+      const next = sampleAt(wrapS(player.along + 48));
+      spot = aim(next.x, 3.4, next.z);
+      spot = { ...spot, edge: null };
+    }
+    goalPin.show(goal, spot, meters, viewW, viewH);
+  }
+
   const taxiArrow = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.95, 4), new THREE.MeshBasicMaterial({ color: 0xf2c14e }));
   taxiArrow.visible = false;
   scene.add(taxiArrow);
@@ -5226,6 +5398,8 @@ export function mountRace(host: HTMLElement) {
       localStorage.setItem("hara-workshop", JSON.stringify(workshop));
       localStorage.setItem("hara-fleet", JSON.stringify(fleet));
       localStorage.setItem("hara-store", JSON.stringify(store));
+      localStorage.setItem("hara-ratings", JSON.stringify(ratings));
+      localStorage.setItem("hara-regulars", JSON.stringify(bonds));
     } catch {
       /* ignore quota */
     }
@@ -5296,6 +5470,12 @@ export function mountRace(host: HTMLElement) {
   function scratch(amount: number, bump = false) {
     if (playMode !== "taxi") return;
     condition = Math.max(0, condition - amount * (1 - gains().armor));
+    if (bump || amount < 4) haptics.bump();
+    else {
+      haptics.crash();
+      if (stitch.count > 1) shout("الغرز راحت!", 0.9);
+      stitch = newStitch();
+    }
     if (taxiStep === "drop" || taxiStep === "choose" || taxiStep === "line") {
       tripHits += 1;
       combo = breakCombo();
@@ -5365,6 +5545,7 @@ export function mountRace(host: HTMLElement) {
     tripDrifts = 0;
     tripHorned = false;
     thrillTips = 0;
+    stitch = { ...stitch, bonus: 0 };
     fareAge = 0;
     taxiClock = offer.clock + patience;
     patience = 0;
@@ -5415,7 +5596,11 @@ export function mountRace(host: HTMLElement) {
     if (loud) mood -= 14;
     heard.clear();
     banterCd = 4;
-    if (offer.end) {
+    const known = regularOf(offer.name);
+    if (known && voice !== "crate") {
+      const words = greeting(known, bonds[known.id] ?? 0);
+      speakPassenger(words, voice, talkHold(words), (bonds[known.id] ?? 0) < 0 ? "mad" : "glad");
+    } else if (offer.end) {
       // The bargain is closed with their own words, and that is the greeting.
       const words = riderSays(offer.end, voice, offerSeed);
       speakPassenger(words, voice, talkHold(words), offer.end === "full" ? "talk" : "glad");
@@ -5520,11 +5705,22 @@ export function mountRace(host: HTMLElement) {
     bestCombo = Math.max(bestCombo, combo);
     // A rider who gave up before the destination pays nothing.
     const base = forcedLate ? 0 : settleFare(offer, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
-    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1) * (offer.deal ?? 1));
+    const sewn = forcedLate ? 0 : stitch.bonus;
+    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1) * (offer.deal ?? 1) * dayFare(offer)) + sewn;
+    stitch = { ...stitch, bonus: 0 };
+    const given = forcedLate ? 1 : tripStars({ late, over: fareAge > offer.clock, hits: tripHits, mood: voice === "crate" ? 80 : mood });
+    let opened = false;
+    if (!inTale() && !learning()) {
+      const before = opensVip(ratings);
+      ratings = addRating(ratings, given);
+      opened = !before && opensVip(ratings);
+      const friend = regularOf(offer.name);
+      if (friend) bonds = afterRide(bonds, friend.id, given);
+    }
     const before = earned;
     const person = voice !== "crate";
     const inTime = !!offer.iftar && !forcedLate && isHurry(cityHour);
-    const cash = person ? tipFor(pay, mood, fresh > 0) : 0;
+    const cash = person ? Math.round(tipFor(pay, mood, fresh > 0) * (today?.tips ?? 1)) : 0;
     const tip = Math.round(tipWith(cash, workshop, riderType(offer.name, offer.perk)) * driverNow().tipBonus * (1 + gains().tip)) + (person && !forcedLate ? thrillTips : 0) + (inTime ? Math.round(pay * IN_TIME_TIP) : 0);
     if (!pedals()) workshop.oil += 1;
     const goods = errand && person && !forcedLate ? ERRAND_PAYS : 0;
@@ -5538,7 +5734,6 @@ export function mountRace(host: HTMLElement) {
     saveRig();
     tone(late ? 196 : 880, 0.1, "square", 0.05);
     tone(late ? 146 : 1174, 0.18, "triangle", 0.04);
-    comboEl.textContent = `x${combo}`;
     let extra = "";
     if (crossedStage(before, earned)) {
       const reward = stageReward(stageFor(before).level);
@@ -5549,11 +5744,12 @@ export function mountRace(host: HTMLElement) {
     alightNext = shiftLeft <= 0 ? "done" : extra ? "shop" : "offers";
     fareWho.textContent = offer.name;
     const far = !forcedLate && earnsLong(offer, tripHits) ? " · طريق طويل +٣٠٪" : "";
-    const stars = offer.light && !forcedLate ? `${"⭐".repeat(orderStars(late, tripHits))} · ` : "";
-    fareWhere.textContent = forcedLate ? (offer.haul ? "الطلب اتلغى · من غير أجرة" : "نزل قبل ما يوصل · من غير أجرة") : `${stars}+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${far}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
+    const stars = `${"★".repeat(given)}${"☆".repeat(5 - given)} · `;
+    fareWhere.textContent = forcedLate ? (offer.haul ? "الطلب اتلغى · من غير أجرة" : "نزل قبل ما يوصل · من غير أجرة") : `${stars}+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${sewn ? ` · غرز +${arabic(sewn)}` : ""}${far}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.6;
-    if (offer.giza && !forcedLate) shout("وصلت الأهرامات! 🐫", 2);
+    if (opened) shout("⭐ تقييمك بقى ٤٫٨! زباين VIP بيطلبوك", 2.6);
+    else if (offer.giza && !forcedLate) shout("وصلت الأهرامات! 🐫", 2);
     if (inTime && voice !== "crate") speakPassenger(ramadanSays("onTime", voice, offerSeed), voice, 2.3, "glad");
     else if (!guest() || !banter(offer.name, late ? "dropLate" : "drop", voice, late ? "mad" : "glad")) speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
     if (!forcedLate) countMoney(pay + tip, tip, { clean: tripHits === 0, far: offer.meters >= 200, vip: !!offer.vip });
@@ -5753,7 +5949,7 @@ export function mountRace(host: HTMLElement) {
       sitAtTable(bay);
       return;
     }
-    const deals = dealsFor(bay.kind, kitNow(), workshop.parts, bay.cart);
+    const deals = priceToday(today, bay.kind, dealsFor(bay.kind, kitNow(), workshop.parts, bay.cart));
     const title = bay.cart === "cafe" ? "قهوة الطريق" : bay.cart === "fish" ? "مطعم السمك" : bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
     usedBay = bay.id;
     if (!deals.length) {
@@ -6015,7 +6211,7 @@ export function mountRace(host: HTMLElement) {
     (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(color);
     taxiArrow.visible = true;
     fareWho.textContent = kind === "shop" ? "مركز الصيانة" : "البنزينة";
-    fareWhere.textContent = kind === "shop" ? `صيّن · ${repairCost(condition)} جنيه` : `فولّي · ${fuelCost(fuel)} جنيه`;
+    fareWhere.textContent = kind === "shop" ? `صيّن · ${Math.round(repairCost(condition) * (today?.repairs ?? 1))} جنيه` : `فولّي · ${Math.round(fuelCost(fuel) * (today?.gas ?? 1))} جنيه`;
     fareChip.classList.remove("is-hidden");
     farePop = 1.2;
   }
@@ -6046,13 +6242,16 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     offerSeed += 1;
-    const dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl", trackId === "haram") : dealOffers(offerSeed, trackId === "haram"));
+    let dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl", trackId === "haram") : dealOffers(offerSeed, trackId === "haram"));
     // The first customer of all is alone in the street, close by, and going nowhere far.
     if (learning()) dealt.splice(0, dealt.length, { ...dealt.reduce((near, offer) => (offer.meters < near.meters ? offer : near)), party: 1 });
     // Fame brings one important customer into the mix.
-    else if (rollVipChance(career.reputation)) {
-      const at = offerSeed % 4;
-      dealt[at] = { ...dealt[at]!, vip: true, color: VIP_COLOR };
+    else {
+      if (!haulJob() && !inTale()) dealt = sendRegular(dealt, bonds, offerSeed, pillion() ? rider === "girl" : undefined);
+      // In the free game the important customers come to drivers with a good name only.
+      const at = [0, 1, 2, 3].map((i) => (offerSeed + i) % 4).find((i) => dealt[i] && !regularOf(dealt[i]!.name)) ?? 0;
+      if (inTale() ? rollVipChance(career.reputation) : opensVip(ratings) && rollVipChance(career.reputation + 250))
+        dealt[at] = { ...dealt[at]!, vip: true, color: VIP_COLOR, ...(haulJob() || inTale() ? {} : VIP_TRIPS[offerSeed % VIP_TRIPS.length]!) };
     }
     const base = player?.along ?? 10;
     const len = Math.max(1, COURSE.length);
@@ -6064,7 +6263,8 @@ export function mountRace(host: HTMLElement) {
         lastS = pickS;
         return { ...offer, pickS, side: 1, born: shiftElapsed, passed: false };
       }
-      let pickS = base + (learning() ? 42 : 18) + index * 14;
+      // Nobody likes to wait in the rain, so they stand closer together.
+      let pickS = base + (learning() ? 42 : 18) + index * (weatherId === "rainy" ? 9 : 14);
       let guard = 0;
       while ((onServiceBay(((pickS % len) + len) % len, len) || atLights(pickS)) && guard < 8) {
         pickS += 7;
@@ -6107,7 +6307,7 @@ export function mountRace(host: HTMLElement) {
     }
     if (haggling && !learning())
       for (const offer of lives) {
-        const temper = !offer.haul && !offer.vip && riderFrom(offer.name) === "egypt" ? pickTemper(Math.random(), Math.random()) : null;
+        const temper = !offer.haul && !offer.vip && !regularOf(offer.name) && riderFrom(offer.name) === "egypt" ? pickTemper(Math.random(), Math.random()) : null;
         if (temper) offer.temper = temper;
       }
     loyal.clear();
@@ -6165,12 +6365,12 @@ export function mountRace(host: HTMLElement) {
     const extras = new THREE.Group();
     extras.scale.set(1 / built.visual.scale.x, 1 / built.visual.scale.y, 1 / built.visual.scale.z);
     const tall = size.max.y - size.min.y;
-    const sticker = STICKERS.find((item) => item.id === workshop.sticker && item.id);
-    if (sticker) {
-      let material = stickerMats.get(sticker.id);
+    const words = backWords(workshop);
+    if (words) {
+      let material = stickerMats.get(words);
       if (!material) {
-        material = new THREE.MeshStandardMaterial({ map: makeStripTexture(sticker.text), roughness: 0.5 });
-        stickerMats.set(sticker.id, material);
+        material = new THREE.MeshStandardMaterial({ map: makeStripTexture(words), roughness: 0.5 });
+        stickerMats.set(words, material);
         disposables.push(material);
       }
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.155), material);
@@ -6397,7 +6597,7 @@ export function mountRace(host: HTMLElement) {
         if ("grow" in event) speak("مبروك الجراج يا معلم!", "man", "glad");
       } else {
         const done =
-          "part" in event ? buyPart(workshop, event.part, wallet) : "paint" in event ? wearLook(workshop, "paint", event.paint, wallet) : "horn" in event ? wearLook(workshop, "horn", event.horn, wallet) : wearLook(workshop, "sticker", event.sticker, wallet);
+          "words" in event ? { shop: { ...workshop, words: cleanWords(event.words), sticker: "own" }, wallet } : "part" in event ? buyPart(workshop, event.part, wallet) : "paint" in event ? wearLook(workshop, "paint", event.paint, wallet) : "horn" in event ? wearLook(workshop, "horn", event.horn, wallet) : wearLook(workshop, "sticker", event.sticker, wallet);
         if (!done) return;
         if ("horn" in event) void playHorn(hornFor(job, event.horn));
         workshop = done.shop;
@@ -6408,7 +6608,7 @@ export function mountRace(host: HTMLElement) {
         if (garageRide && "part" in event) sparks.burst(garageRide.root.position.x, 0.7, garageRide.root.position.z);
       }
       paintGaragePanel();
-    });
+    }, today ? `${today.icon} ${today.title}` : "");
   }
 
   /** Walks the camera around the tuk, in the part of the screen the panel leaves free. */
@@ -6581,12 +6781,26 @@ export function mountRace(host: HTMLElement) {
     taxiArrow.quaternion.setFromUnitVectors(arrowUp, arrowDir);
   }
 
+  /** One more car on the road, outside the usual count. */
+  function addTraffic(id: string, lane: number, along: number, speed: number, lead: boolean) {
+    const kit = variantById(id);
+    const built = buildVehicle(kit.family, "boy", kit, false, true);
+    built.root.userData.family = kit.family;
+    dressWedding(built.visual, lead, mat);
+    for (const wheel of built.wheels) bakeColors(wheel.pivot, bakedMat);
+    const spinning = built.wheels.map((wheel) => wheel.pivot);
+    bakeColors(built.root, bakedMat, spinning);
+    mergeStatic(built.root, spinning, true);
+    scene.add(built.root);
+    traffic.push({ root: built.root, wheels: built.wheels, along, lane, home: lane, speed, cruise: speed, halfLong: isSuv(id) ? 1.9 : 1.55, halfWide: isSuv(id) ? 0.78 : 0.72, closeCd: 0, hitCd: 0, brushed: false, yieldFor: 0, ours: "", party: true });
+  }
+
   function ensureTraffic() {
     if (!player || playMode !== "taxi") return;
     const crowd = jam();
-    // Three more lanes carry three more cars. A crowded street is full, as far as the phone can carry it.
-    const want = learning() ? 0 : crowd ? Math.round(crowd * (quality === "low" || (!pickedQuality && detail.level < 2) ? 0.65 : 1)) : trafficForStage(stageFor(earned).level) + 3;
-    while (traffic.length < want) {
+    // A crowded street is full, as far as the phone can carry it.
+    const want = learning() ? 0 : crowd ? Math.round(crowd * (quality === "low" || (!pickedQuality && detail.level < 2) ? 0.65 : 1)) : trafficForStage(stageFor(earned).level);
+    while (traffic.filter((car) => !car.party).length < want) {
       // Your own drivers work the same streets.
       const ours = traffic.length === 1 || traffic.length === 4 ? fleet.tuks[traffic.length === 1 ? 0 : 1] : undefined;
       const id = trafficIds()[traffic.length % trafficIds().length]!;
@@ -6601,9 +6815,10 @@ export function mountRace(host: HTMLElement) {
       mergeStatic(built.root, spinning, true);
       scene.add(built.root);
       // The middle lanes are for passing through. The ones by the curbs are left for riders and bays.
-      const reach = Math.max(1, Math.floor((ROAD_HALF - 4.6) / LANE));
+      const inner = Math.round((ROAD_HALF * 2) / LANE) - 2;
+      const wide = inner * LANE;
       // The tractor keeps to the left, and the fast ones go down the middle.
-      const lane = id === "tractor" && !ours ? -LANE * 1.5 : ((traffic.length * 2) % (reach * 2 + 1) - reach) * LANE;
+      const lane = -wide / 2 + LANE * ((id === "tractor" && !ours ? 0 : traffic.length % inner) + 0.5);
       const along = player.along + 26 + traffic.length * (crowd ? 6.5 : 14);
       const point = sampleAt(along);
       built.root.position.set(point.x + point.rx * lane, 0, point.z + point.rz * lane);
@@ -6692,12 +6907,20 @@ export function mountRace(host: HTMLElement) {
         });
         if (light >= 0) pace = paceToLine(loopGap(car.along, street.signals[light]! - LINE_BACK, COURSE.length) - car.halfLong, lightAt(light, shiftElapsed).light, pace);
       }
+      // Everyone slows down and goes through the middle of a checkpoint.
+      if (check) {
+        const gate = loopGap(car.along, check.s, COURSE.length);
+        if (gate > -5 && gate < 24) {
+          lane = clamp(lane, 1.1 - GATE, GATE - 1.1);
+          pace = Math.min(pace, CHECK_PACE - 2);
+        }
+      }
       const edge = ROAD_HALF - 1;
       const slide = (car.yieldFor > 0 ? 2.6 : 1.4) * dt;
       car.lane += clamp(clamp(lane, -edge, edge) - car.lane, -slide, slide);
       car.speed = THREE.MathUtils.damp(car.speed, pace, 4, dt);
       car.along += car.speed * dt;
-      if (jam() && Math.abs(me.speed) < 1.6 && car.along - me.along > 55 && Math.abs(car.home - mySide) > reachWide + 0.5) {
+      if (!car.party && jam() && Math.abs(me.speed) < 1.6 && car.along - me.along > 55 && Math.abs(car.home - mySide) > reachWide + 0.5) {
         // You stopped, and the street did not: the far cars come up from behind and fill the lanes beside you.
         const tail = traffic.reduce((back, other) => (other !== car && other.home === car.home && other.along < me.along ? Math.min(back, other.along - 7) : back), me.along - 15);
         if (me.along - tail < 27) {
@@ -6713,7 +6936,7 @@ export function mountRace(host: HTMLElement) {
         car.lane = car.home;
         car.brushed = false;
       }
-      if (me.along - car.along > 28) {
+      if (!car.party && me.along - car.along > 28) {
         const front = traffic.reduce((far, other) => Math.max(far, other.along), me.along + 14);
         // In a crowd each car joins the back of its own lane, so the street stays full and nobody lands on anybody.
         car.along = jam()
@@ -6764,12 +6987,18 @@ export function mountRace(host: HTMLElement) {
       if (car.brushed && long > reachLong + 0.4) {
         car.brushed = false;
         car.closeCd = 2.4;
-        const pay = closePassPay(0, Math.max(me.speed, 9.1));
-        wallet += pay;
-        earned += pay;
-        taxiMoney += pay;
-        saveRig();
-        shout("عدّيت بالشعرة!", 0.7);
+        const sewn = passClose(stitch);
+        stitch = sewn.state;
+        // With a rider on board it waits for the end of the trip, and a crash takes it away.
+        if (taxiStep !== "drop") {
+          wallet += sewn.pay;
+          earned += sewn.pay;
+          taxiMoney += sewn.pay;
+          stitch = { ...stitch, bonus: 0 };
+          saveRig();
+        }
+        tone(620 + sewn.times * 90, 0.08, "triangle", 0.05);
+        shout(`غرزة ×${arabic(sewn.times)}! +${arabic(sewn.pay)} ج`, 0.9);
       }
     }
   }
@@ -6820,6 +7049,7 @@ export function mountRace(host: HTMLElement) {
         if (light === "stop") {
           const fine = Math.min(wallet, RED_FINE);
           wallet -= fine;
+          fleet = addFine(fleet, fine);
           saveRig();
           for (let k = 0; k < 3; k++) tone(2350 + (k % 2) * 260, 0.13, "square", 0.035, k * 0.15);
           shout(`🚨 كسرت الإشارة · مخالفة ${arabic(fine)} ج`, 2);
@@ -6902,6 +7132,130 @@ export function mountRace(host: HTMLElement) {
     });
   }
 
+  // --- What happens on the road: a checkpoint, or a wedding going the same way.
+  let happenIn = nextIn();
+  let lastHappening: Happening | "" = "";
+  let check: { s: number; x: number; z: number; done: boolean; scene: ReturnType<typeof buildCheckpoint>; people: ReturnType<typeof makePeople> } | null = null;
+  let wedding: { left: number; cheers: number; paid: boolean; met: boolean } | null = null;
+
+  function clearHappening() {
+    if (check) {
+      scene.remove(check.scene.group, check.people.group);
+      check.scene.dispose();
+      check.people.dispose();
+      check = null;
+    }
+    wedding = null;
+    for (const car of traffic) if (car.party) releaseRoot(car.root);
+    for (let i = traffic.length - 1; i >= 0; i--) if (traffic[i]!.party) traffic.splice(i, 1);
+  }
+
+  /** Sets the next one up, if the road ahead is straight, dry and free. */
+  function startHappening() {
+    const me = player!;
+    const kind = followed(lastHappening);
+    if (kind === "check") {
+      const s = wrapS(me.along + AHEAD);
+      const yaws = [-12, 0, 12].map((d) => sampleAt(wrapS(s + d)).yaw);
+      const bend = Math.max(...yaws.map((yaw) => Math.abs(Math.atan2(Math.sin(yaw - yaws[1]!), Math.cos(yaw - yaws[1]!)))));
+      const near = (at: number, room: number) => Math.abs(loopGap(s, at, COURSE.length)) < room;
+      const goal = taxiStep === "drop" ? nearestCourse(dropPad.position.x, dropPad.position.z).s : null;
+      if (bend > 0.08 || wetAt(s, 16) || onServiceBay(s, COURSE.length, 12) || atLights(s) || lives.some((offer) => near(offer.pickS, 15)) || (goal !== null && near(goal, 26)) || hazards.some((hazard) => hazard.kind === "bump" && near(hazard.s, 6))) return false;
+      const at = sampleAt(s);
+      const built = buildCheckpoint(ROAD_HALF, mat);
+      built.group.position.set(at.x, 0, at.z);
+      built.group.rotation.y = at.yaw;
+      mergeStatic(built.group, [], true);
+      const people = makePeople(2, 1.1, true);
+      people.draw(built.officers.map((spot, i) => ({ x: at.x + at.rx * spot.x - at.tx * spot.z, y: 0.1, z: at.z + at.rz * spot.x - at.tz * spot.z, yaw: at.yaw + Math.PI + (i ? 0.4 : -0.4), tiltX: 0, tiltZ: 0, color: 0xf2f4f6 })));
+      scene.add(built.group, people.group);
+      check = { s, x: at.x, z: at.z, done: false, scene: built, people };
+    } else {
+      if (!assets || wetAt(wrapS(me.along + 40), 30)) return false;
+      wedding = { left: WEDDING_TIME, cheers: 0, paid: false, met: false };
+      const lane = Math.round((ROAD_HALF * 2) / LANE) % 2 ? 0 : -LANE / 2;
+      for (let i = 0; i < CONVOY; i++) addTraffic(i === 0 ? "car-muscle" : i === 1 ? "suv-white" : "car-city", lane, me.along + 52 + (CONVOY - i) * 7.5, WEDDING_PACE, i === 0);
+    }
+    lastHappening = kind;
+    return true;
+  }
+
+  function updateHappening(dt: number) {
+    const me = player;
+    if (!me || learning() || inTale()) return;
+    if (!check && !wedding) {
+      happenIn -= dt;
+      if (happenIn <= 0) happenIn = startHappening() ? nextIn() : 2;
+      return;
+    }
+    if (check) {
+      check.scene.blink(raceTime);
+      const gap = loopGap(me.along, check.s, COURSE.length);
+      if (!check.done && gap < 62 && gap > 60) shout("🚓 لجنة مرور قدامك · هدّي لـ ٢٥", 2);
+      if (!check.done && gap <= 0.9) {
+        check.done = true;
+        const side = nearestCourse(me.x, me.z, me.along).side;
+        const verdict = judgeCheck(Math.abs(me.speed), side);
+        if (verdict === "clean") {
+          wallet += CHECK_PAY;
+          earned += CHECK_PAY;
+          taxiMoney += CHECK_PAY;
+          career.reputation += 2;
+          shout(`👮 رخصك سليمة · +${arabic(CHECK_PAY)} ج`, 1.6);
+        } else {
+          const fine = Math.min(wallet, CHECK_FINE);
+          wallet -= fine;
+          fleet = addFine(fleet, fine);
+          for (let k = 0; k < 3; k++) tone(2350 + (k % 2) * 260, 0.13, "square", 0.035, k * 0.15);
+          if (verdict === "crash") {
+            me.speed *= 0.3;
+            scratch(8);
+            shake = Math.max(shake, 0.5);
+            scrapeAt(me.x, me.z);
+            thud();
+          }
+          shout(`🚨 ${verdict === "fast" ? "سرعة زيادة" : "كسرت الحاجز"} · مخالفة ${arabic(fine)} ج`, 2);
+        }
+        saveRig();
+        if (bubbleLeft <= 0) speak(ROAD_SAID[verdict === "clean" ? "papers" : verdict], "man", verdict === "clean" ? "glad" : "mad", "الظابط");
+      }
+      if (gap < -45 || gap > AHEAD + 60) clearHappening();
+      return;
+    }
+    if (!wedding) return;
+    wedding.left -= dt;
+    const cars = traffic.filter((car) => car.party);
+    const close = cars.some((car) => Math.abs(car.along - me.along) < 30);
+    if (close && !wedding.met) {
+      wedding.met = true;
+      shout("👰 زفة! زمّر ٣ مرات معاهم وخد النقوط", 2.4);
+      if (bubbleLeft <= 0) speak(ROAD_SAID.wedding, "woman", "glad", "زفة");
+      void playHorn("zaffa", 0.5, false);
+    }
+    if (!cars.length || (wedding.left <= 0 && !close)) clearHappening();
+  }
+
+  /** The driver's horn joins the wedding. */
+  function cheerWedding(me: Actor) {
+    if (!wedding || wedding.paid || !traffic.some((car) => car.party && Math.abs(car.along - me.along) < 30)) return;
+    wedding.cheers += 1;
+    if (wedding.cheers < CHEERS) {
+      shout(`🎉 ${arabic(wedding.cheers)} من ${arabic(CHEERS)}`, 0.8);
+      return;
+    }
+    wedding.paid = true;
+    wallet += WEDDING_PAY;
+    earned += WEDDING_PAY;
+    taxiMoney += WEDDING_PAY;
+    mood = Math.min(100, mood + 10);
+    cheer = Math.max(cheer, 3);
+    saveRig();
+    finishCheer();
+    void playHorn("zaffa", 0.6, false);
+    shout(`🎊 نقوط الفرح +${arabic(WEDDING_PAY)} ج`, 2);
+    if (bubbleLeft <= 0) speak(ROAD_SAID.thanks, "man", "glad", "أبو العروسة");
+  }
+
   function parkPoacherBehind() {
     if (!poacher || !player) return;
     const along = player.along - 14;
@@ -6928,6 +7282,7 @@ export function mountRace(host: HTMLElement) {
     const sign = pitSign(inTale() ? "حمو" : "المنافس", "#d4251c");
     sign.scale.set(1.7, 0.85, 1);
     sign.position.y = job === "car" ? 2.5 : job === "suv" ? 2.65 : 2.75;
+    sign.name = "rival-sign";
     poacher.root.add(sign);
     shout("المنافس الشرس نزل الشارع!", 1.4);
     if (bubbleLeft <= 0) speak(RIVAL_LINES.start, "man", "mad", "المنافس");
@@ -7933,6 +8288,8 @@ export function mountRace(host: HTMLElement) {
     }
     updateTraffic(dt);
     updateSignals(dt);
+    updateHappening(dt);
+    haptics.update(dt, boosting);
     // He drives on through every trip and errand. Standing still he would block the road.
     if (taxiStep !== "choose") updatePoacher(dt);
     bumpPoacher(dt);
@@ -8183,6 +8540,12 @@ export function mountRace(host: HTMLElement) {
     swerveRest = 0;
     dash.radio = playMode === "race" ? "songs" : "off";
     radioOff = false;
+    stitch = newStitch();
+    mistSaid = false;
+    clearHappening();
+    happenIn = nextIn();
+    newDay();
+    if (playMode === "taxi" && weatherId === "rainy") radio.announce(RAIN_SAID);
     dashboard.paint();
     dashboard.showTarget(playMode === "taxi");
     hideTaxi();
@@ -8586,7 +8949,7 @@ export function mountRace(host: HTMLElement) {
 
     const speedFactor = clamp(Math.abs(player.speed) / 3.2, 0, 1);
     const hold = driverNow().swerveGrip;
-    const grip = WEATHERS[weatherId].grip * hold * (1 - swimNow * (1 - SWIM.grip));
+    const grip = (weatherId === "rainy" && playMode === "taxi" ? rainGrip(workshop.parts.tyres) : WEATHERS[weatherId].grip) * hold * (1 - swimNow * (1 - SWIM.grip));
     const reverse = player.speed >= 0 ? 1 : -1;
     player.yaw += steer * stats.turn * (1 - swimNow * (1 - SWIM.turn)) * hold * (drifting ? 1.25 : 1) * speedFactor * reverse * dt;
     if (drifting) {
@@ -8640,7 +9003,10 @@ export function mountRace(host: HTMLElement) {
       hornBtn?.classList.add("is-hot");
       window.setTimeout(() => hornBtn?.classList.remove("is-hot"), 280);
       hornSound();
-      if (playMode === "taxi") answerHorn(player);
+      if (playMode === "taxi") {
+        answerHorn(player);
+        cheerWedding(player);
+      }
     }
 
     for (const rival of rivals) {
@@ -8835,16 +9201,17 @@ export function mountRace(host: HTMLElement) {
                 ? "اختار"
                 : left == null
                   ? `${arabic(Math.max(0, Math.ceil(taxiClock)))} ث`
-                  : `${arabic(Math.max(0, Math.ceil(taxiClock)))} ث · ${arabic(left)} م`;
+                  : `${arabic(Math.max(0, Math.ceil(taxiClock)))} ث | ${arabic(left)} م`;
       fuelFill.style.width = `${Math.round(fuel)}%`;
       bodyFill.style.width = `${Math.round(condition)}%`;
       bodyFill.style.background = condition >= 55 ? "#3d9a4a" : condition >= 30 ? "#e07a32" : "#c8402f";
       foodFill.style.width = `${Math.round(food)}%`;
       foodFill.style.background = food >= FOOD_LOW ? "#e0a432" : "#c8402f";
-      const bag = [workshop.tyres < 20 ? "⭕ كاوتش" : "", pedals() || oilState(workshop.oil) === "ok" ? "" : oilState(workshop.oil) === "due" ? "🛢️ زيت" : "🔥 المكنة سخنت", fresh > 0 ? `🌲 ×${arabic(fresh)}` : "", errand ? "🛍️ طلبات" : "", patience > 0 ? "☕" : ""].filter(Boolean).join(" · ");
+      const bag = [stitch.count > 0 ? `🪡×${arabic(stitchTimes(stitch.count))}` : "", today ? today.icon : "", workshop.tyres < 20 ? "⭕ كاوتش" : "", pedals() || oilState(workshop.oil) === "ok" ? "" : oilState(workshop.oil) === "due" ? "🛢️ زيت" : "🔥 المكنة سخنت", fresh > 0 ? `🌲 ×${arabic(fresh)}` : "", errand ? "🛍️ طلبات" : "", patience > 0 ? "☕" : ""].filter(Boolean).join(" · ");
       if (bagEl.textContent !== bag) bagEl.textContent = bag;
       shiftEl.textContent = `${arabic(taxiDrops)} ${lineJob() ? "وصلوا" : "زبون"}${hungry ? " · جعان" : ""}`;
-      comboEl.textContent = lineJob() ? `كسبت ${arabic(taxiMoney)} ج` : `x${combo}`;
+      comboEl.textContent = lineJob() ? `كسبت ${arabic(taxiMoney)} ج` 
+        : `${ratings.length && !inTale() ? `⭐ ${average(ratings).toLocaleString("ar-EG")} | ` : ""}×${combo.toLocaleString("ar-EG")}`;
       const clock = ramadan && isHurry(cityHour)
         ? `🌙 المدفع بعد ${arabic(secondsToIftar(cityHour))} ث`
         : `${rushNow ? `\u2066🔥×${arabic(RUSH_FARE)}\u2069 ` : ""}\u2066${shiftClock(Number.isFinite(shiftLeft) ? shiftLeft : shiftElapsed)}\u2069`;
@@ -8913,6 +9280,10 @@ export function mountRace(host: HTMLElement) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-(boosting ? 4 : 2.5) * dt));
     camera.updateProjectionMatrix();
     placeTalk(dt);
+    drawGoal();
+    // Right in front of the lens the rival's sign would cover the road.
+    const plate = poacher?.root.getObjectByName("rival-sign");
+    if (plate && poacher) plate.visible = Math.hypot(poacher.x - camera.position.x, poacher.z - camera.position.z) > 7;
     const tremble = swimNow > 0.5 ? 0 : speedTremble(me.speed) * (boosting ? 1.5 : 1);
     if (tremble > 0) {
       camera.position.x += Math.sin(raceTime * 47) * tremble;
@@ -8944,10 +9315,16 @@ export function mountRace(host: HTMLElement) {
       if (kind === "bicycle") {
         engineGain.gain.value = 0.0001;
       } else {
-        engineOsc.frequency.value = base + spd * (kind === "car" || kind === "bus" ? 5.5 : 8);
-        engineOsc2.frequency.value = base * 2 + spd * 3.2;
-        engineFilter.frequency.value = 220 + spd * 70;
-        engineGain.gain.value = 0.016 + Math.min(0.035, spd * 0.0022);
+        // The pedal lifts the note at once, and a gear change lets it fall and climb again.
+        const pedal = throttle > 0 && brake === 0 ? 1 : 0;
+        const top = Math.max(6, taxiKit().stats.max);
+        const box = kind === "car" ? clamp((spd - (gear > 1 ? gearCap(gear - 1, top) * 0.72 : 0)) / Math.max(2, gearCap(gear, top) - (gear > 1 ? gearCap(gear - 1, top) * 0.72 : 0)), 0, 1) : clamp(spd / top, 0, 1.2);
+        revs = THREE.MathUtils.damp(revs, clamp(box * 0.78 + pedal * 0.24 + (boosting ? 0.2 : 0), 0, 1.3), pedal ? 7 : 4, dt);
+        const shake = Math.sin(raceTime * 38) * (1 - Math.min(1, spd / 3)) * 1.4;
+        engineOsc.frequency.value = base * (1 + revs * (kind === "car" || kind === "bus" ? 1.75 : 2)) + shake;
+        engineOsc2.frequency.value = base * 2 * (1 + revs * 1.2);
+        engineFilter.frequency.value = 210 + revs * 900 + pedal * 180;
+        engineGain.gain.value = 0.015 + revs * 0.026 + pedal * 0.008;
       }
       windGain.gain.value = Math.min(0.028, spd * 0.0016) + WEATHERS[weatherId].noise;
       const skidding = (brake > 0 && spd > 3) || (Math.abs(steer) > 0.65 && spd > 8);
@@ -9371,6 +9748,18 @@ export function mountRace(host: HTMLElement) {
     paintHaggleKey();
   });
   paintHaggleKey();
+
+  const buzzKey = menu.querySelector<HTMLButtonElement>("[data-act='buzz']")!;
+  const paintBuzzKey = () => {
+    buzzKey.textContent = haptics.on ? "اهتزاز الموبايل: شغال" : "اهتزاز الموبايل: مقفول";
+    buzzKey.setAttribute("aria-pressed", String(haptics.on));
+  };
+  buzzKey.classList.toggle("is-hidden", !haptics.possible);
+  buzzKey.addEventListener("click", () => {
+    haptics.toggle();
+    paintBuzzKey();
+  });
+  paintBuzzKey();
 
   const bloomKey = menu.querySelector<HTMLButtonElement>("[data-act='bloom']")!;
   const setBloom = (on: boolean) => {

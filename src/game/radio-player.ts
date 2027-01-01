@@ -60,6 +60,8 @@ export function mountRadio(host: HTMLElement, from: Sources) {
   let left = 0;
   let waiting = 0;
   let turn = 0;
+  /** News waits for the sentence on the air, and goes before the next joke. */
+  const news: string[] = [];
   let on: RadioMode = "off";
 
   const stop = (source: AudioBufferSourceNode | null) => {
@@ -145,6 +147,9 @@ export function mountRadio(host: HTMLElement, from: Sources) {
 
   return {
     lines: RADIO_LINES.length,
+    announce(text: string) {
+      if (!news.includes(text)) news.push(text);
+    },
     /** Called every frame. `mode` is off when the game is paused or over. */
     update(dt: number, mode: RadioMode) {
       const ctx = from.context();
@@ -186,6 +191,10 @@ export function mountRadio(host: HTMLElement, from: Sources) {
       }
       if (queue.length) {
         say(queue.shift()!);
+        return;
+      }
+      if (news.length && !from.talking()) {
+        say(news.shift()!);
         return;
       }
       rest -= dt;

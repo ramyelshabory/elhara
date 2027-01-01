@@ -24,6 +24,9 @@ npm run build    # يعمل public/hara-race.html: اللعبة كاملة في 
 - `src/game/rider-lines.ts`: جمل الزباين. `voice-clips.ts`: التسجيلات الموجودة في `public/voices`.
 - `src/game/feel.ts` و `drive-fx.ts`: وزن المركبة والثبات، وعلامات الكاوتش والدخان والفوانيس. `bloom.ts`: توهج اللمبات.
 - `src/game/radio.ts` و `radio-player.ts`: إذاعة الحارة، كلام المذيع والنكت والأغاني. التسجيلات في `public/radio`.
+- `src/game/goal-pin.ts`: علامة مكان النزول على الشاشة. `rating.ts` و `regulars.ts` و `near-miss.ts`: التقييم والزباين الدايمين وعدّاد الغرز.
+- `src/game/economy.ts`: أحداث اليوم والشبورة والعيد. `road-events.ts` و `road-event-scene.ts`: لجنة المرور والزفة. `haptics.ts`: الاهتزاز.
+- `public/sw.js`: بيحفظ آخر نسخة على الموبايل عشان اللينك يفتح من غير نت، ولازم يتنشر جنب `index.html`.
 - `src/game/junction.ts`: الميدان اللي بيربط الحارة وشارع الهرم والطريق الزراعي. `country-rides.ts`: الجرار والربع نقل.
 - `src/game/ramadan.ts` و `ramadan-scene.ts`: حدث رمضان. `water.ts` و `water-scene.ts`: طريق النيل والبحر.
 - `src/game/haggle.ts`: الفصال. `micro.ts`: الميكروباص. `daily-gift.ts`: الهدية اليومية. `crash-notes.ts`: تقارير الأعطال ورقم النسخة.

@@ -79,6 +79,11 @@ window.fetch=function(input,init){
 };
 </script>
 <script>${js}</script>
+<script>
+// Only on the web link. The Android app has the page inside it.
+if(location.protocol==="https:"&&"serviceWorker" in navigator&&!window.KefahApp&&!location.hostname.endsWith(".invalid"))
+  addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>undefined));
+</script>
 </body>
 </html>
 `;

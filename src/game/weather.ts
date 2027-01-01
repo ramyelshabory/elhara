@@ -26,7 +26,7 @@ export type WeatherSpec = {
 export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   sunny: { id: "sunny", icon: "☀️", label: "صافي", note: "أجرة عادية", fogTint: null, tint: 0, fogScale: 1, sun: 1, roadRoughness: 0.96, roadShade: 1, grip: 1, fareBonus: 1, particleCount: 0, fallSpeed: 0, wind: 0, noise: 0 },
   hot: { id: "hot", icon: "🥵", label: "حر", note: "أجرة +١٠٪", fogTint: 0xe8c796, tint: 0.45, fogScale: 1.2, sun: 1.12, roadRoughness: 0.98, roadShade: 1.05, grip: 1, fareBonus: 1.1, particleCount: 0, fallSpeed: 0, wind: 0, noise: 0 },
-  rainy: { id: "rainy", icon: "🌧️", label: "مطر", note: "زحليقة · أجرة +٢٥٪", fogTint: 0x6f8599, tint: 0.8, fogScale: 1.6, sun: 0.3, roadRoughness: 0.28, roadShade: 0.62, grip: 0.78, fareBonus: 1.25, particleCount: 900, fallSpeed: 24, wind: 3, noise: 0.024 },
+  rainy: { id: "rainy", icon: "🌧️", label: "مطر", note: "زحليقة · زباين أكتر · أجرة +٢٠٪", fogTint: 0x6f8599, tint: 0.8, fogScale: 1.6, sun: 0.3, roadRoughness: 0.28, roadShade: 0.62, grip: 0.837, fareBonus: 1.2, particleCount: 900, fallSpeed: 24, wind: 3, noise: 0.024 },
   cloudy: { id: "cloudy", icon: "☁️", label: "غيوم", note: "أجرة +٥٪", fogTint: 0x9aa8b5, tint: 0.72, fogScale: 1.3, sun: 0.42, roadRoughness: 0.85, roadShade: 0.9, grip: 0.95, fareBonus: 1.05, particleCount: 0, fallSpeed: 0, wind: 0, noise: 0.004 },
   dust: { id: "dust", icon: "🌪️", label: "خماسين", note: "رؤية أقل · أجرة +٣٠٪", fogTint: 0xc98f52, tint: 0.82, fogScale: 2.3, sun: 0.55, roadRoughness: 0.95, roadShade: 1.05, grip: 0.9, fareBonus: 1.3, particleCount: 600, fallSpeed: 1.6, wind: 11, noise: 0.02 },
 };

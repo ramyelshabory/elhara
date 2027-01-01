@@ -3479,3 +3479,130 @@ a.download {
 .road-veil.is-on {
   opacity: 1;
 }
+
+/* The pin over the place to stop at */
+.goal-pin {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  direction: rtl;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.5));
+}
+
+.goal-pin.is-hidden {
+  display: none;
+}
+
+.goal-pin div {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.22rem 0.6rem;
+  border: 2px solid #fff;
+  border-radius: 2rem;
+  background: var(--pin, #e0431c);
+  color: #fff;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+.goal-pin i {
+  font-style: normal;
+}
+
+.goal-pin b {
+  font-size: 1rem;
+}
+
+.goal-pin u {
+  width: 0;
+  height: 0;
+  border: 0.5rem solid transparent;
+  border-top: 0.75rem solid #fff;
+  border-bottom: 0;
+}
+
+.goal-pin.is-edge u {
+  display: none;
+}
+
+.goal-pin.is-near div {
+  animation: pin-near 0.5s infinite alternate;
+}
+
+@keyframes pin-near {
+  to {
+    box-shadow: 0 0 0 0.35rem rgba(255, 255, 255, 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .goal-pin.is-near div {
+    animation: none;
+  }
+}
+
+/* The owner's own words, and the books of the garage */
+.own-words {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0.4rem 0;
+}
+
+.own-words input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.own-words button {
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: #f2c14e;
+  color: #1a1a1a;
+  font: inherit;
+  font-weight: 700;
+}
+
+.garage-body em.in,
+.garage-body strong.in {
+  color: #86d993;
+}
+
+.garage-body em.out,
+.garage-body strong.out {
+  color: #ff9c86;
+}
+
+.garage-body .net {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.6rem 0.7rem;
+  border-radius: 0.6rem;
+  background: rgba(242, 193, 78, 0.22);
+}
+
+.garage-card nav[role="tablist"] {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.3rem;
+}
+
+.garage-card nav[role="tablist"] button {
+  min-width: 0;
+  padding-inline: 0.1rem;
+  font-size: clamp(0.66rem, 2.6vw, 0.82rem);
+  white-space: nowrap;
+}

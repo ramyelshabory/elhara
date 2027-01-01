@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- No permissions: the whole game is inside the app and nothing leaves the phone. -->
+    <!-- The whole game is inside the app and nothing leaves the phone. It may only shake it, and the player can turn that off. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
     <application

@@ -60,12 +60,12 @@ export const LINE_BOOK: LineCard[] = [
 
 const BOOK = new Map(LINE_BOOK.map((card) => [card.id, card]));
 
-const WOMEN = ["أم علي", "نورا", "سلمى", "فاطمة", "دينا", "ياسمين", "هبة", "مروة", "شيماء", "رنا", "آية", "إيما", "صوفي", "نوف", "حصة", "تهاني", "بلقيس", "هودن"];
+const WOMEN = ["أم علي", "نورا", "سلمى", "فاطمة", "دينا", "ياسمين", "هبة", "مروة", "شيماء", "رنا", "آية", "إيما", "صوفي", "نوف", "حصة", "تهاني", "بلقيس", "هودن", "دكتورة سارة", "أبلة منى"];
 
 /** Where a rider comes from decides how they talk. */
 export type Origin = "egypt" | "foreign" | "gulf" | "sudan" | "yemen" | "somalia";
 const ABROAD: Record<string, Origin> = {
-  جون: "foreign", مايك: "foreign", إيما: "foreign", صوفي: "foreign",
+  جون: "foreign", "مستر جون": "foreign", مايك: "foreign", إيما: "foreign", صوفي: "foreign",
   "بو فهد": "gulf", سعود: "gulf", نوف: "gulf", حصة: "gulf",
   عثمان: "sudan", تهاني: "sudan", قحطان: "yemen", بلقيس: "yemen", ليبان: "somalia", هودن: "somalia",
 };

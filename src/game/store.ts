@@ -17,7 +17,7 @@ export const spaceFor = (garage: number) => SPACE[Math.min(garage, SPACE.length 
 
 type Haggle = "easy" | "normal" | "tight";
 export type Ask = { key: number; who: string; good: GoodId; /** A repair also pays for the work. */ job: "part" | "fix"; mood: Haggle; /** Highest markup this customer accepts. Never shown. */ limit: number; days: number };
-export type Store = { day: number; stock: Record<GoodId, number>; rates: Record<GoodId, number>; deal: GoodId | ""; asks: Ask[]; made: number };
+export type Store = { day: number; stock: Record<GoodId, number>; rates: Record<GoodId, number>; deal: GoodId | ""; asks: Ask[]; made: number; /** What tyres cost today against an ordinary day. */ tyreUp?: number };
 
 export const LABOUR = 45;
 export const PRICES = [
@@ -39,7 +39,8 @@ export function newStore(): Store {
 }
 
 export const stockCount = (store: Store) => GOODS.reduce((sum, good) => sum + store.stock[good.id], 0);
-export const buyPrice = (store: Store, id: GoodId) => Math.max(1, Math.round(goodOf(id).base * store.rates[id]));
+const upNow = (store: Store, id: GoodId) => (id === "tyre" ? (store.tyreUp ?? 1) : 1);
+export const buyPrice = (store: Store, id: GoodId) => Math.max(1, Math.round(goodOf(id).base * store.rates[id] * upNow(store, id)));
 
 /** A new market day: prices move, sometimes there is a bargain, and customers come by. */
 export function openDay(store: Store, garage: number, dice: Dice = Math.random): { store: Store; came: Ask[] } {
@@ -73,9 +74,9 @@ export function buyGood(store: Store, id: GoodId, wallet: number, garage: number
   return { store: { ...store, stock: { ...store.stock, [id]: store.stock[id] + 1 } }, wallet: wallet - price };
 }
 
-export function askPrice(ask: Ask, price: PriceId) {
+export function askPrice(ask: Ask, price: PriceId, store?: Store) {
   const markup = PRICES.find((item) => item.id === price)!.markup;
-  return Math.round(goodOf(ask.good).base * markup) + (ask.job === "fix" ? LABOUR : 0);
+  return Math.round(goodOf(ask.good).base * markup * (store ? upNow(store, ask.good) : 1)) + (ask.job === "fix" ? LABOUR : 0);
 }
 
 /** The customer pays, or walks away for good. */
@@ -84,7 +85,7 @@ export function answerAsk(store: Store, key: number, price: PriceId, wallet: num
   if (!ask || store.stock[ask.good] <= 0) return null;
   const asks = store.asks.filter((item) => item !== ask);
   if (PRICES.find((item) => item.id === price)!.markup > ask.limit) return { store: { ...store, asks }, wallet, sold: false };
-  const money = askPrice(ask, price);
+  const money = askPrice(ask, price, store);
   return { store: { ...store, asks, stock: { ...store.stock, [ask.good]: store.stock[ask.good] - 1 }, made: store.made + money }, wallet: wallet + money, sold: true };
 }
 
