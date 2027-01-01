@@ -26,7 +26,7 @@ for (const track of CAIRO_TRACKS) {
 
   test(`${track.name}: closed loop that never meets itself`, () => {
     assert.deepEqual(track.knots[0], track.knots.at(-1));
-    assert.ok(track.id === "ring" ? Math.abs(length - 4000) < 40 : length > 450 && length < 1600, `${length}`);
+    assert.ok(track.id === "ring" ? Math.abs(length - 4000) < 40 : length > 450 && length < (track.id === "desert" ? 2990 : 1600), `${length}`);
     for (let i = 0; i < samples.length; i++) for (let j = i + 1; j < samples.length; j++) {
       const along = Math.min((j - i) * 3, length - (j - i) * 3);
       if (along > 90) assert.ok(Math.hypot(samples[i]!.x - samples[j]!.x, samples[i]!.z - samples[j]!.z) > track.half * 2 + FACE * 2 + 4, `${i} ${j}`);
@@ -46,7 +46,7 @@ for (const track of CAIRO_TRACKS) {
 
   test(`${track.name}: buildings stay off the road and off everything beside it`, () => {
     const kit = buildFacades(samples, track.half, track.theme, 5, false, plan);
-    assert.ok(kit.boxes.length > (track.id === "country" ? 120 : 500));
+    assert.ok(kit.boxes.length > ({ country: 120, ezba: 60, desert: 20 }[track.id] ?? 500));
     for (const wall of kit.walls) assert.ok(clear(wall.x, wall.z) - Math.min(wall.sx, wall.sz) / 2 > track.half + 1, `wall ${clear(wall.x, wall.z)} ${wall.sx} ${wall.sz}`);
     for (const quad of [...kit.quads, ...kit.glass.map((g) => ({ ...g, cell: null }))]) for (const [x, y, z] of quad.corners) {
       assert.ok(Number.isFinite(x + y + z));
@@ -64,3 +64,14 @@ for (const track of CAIRO_TRACKS) {
     assert.deepEqual(planStreet(track.theme, track.half, length, at), plan);
   });
 }
+
+test("the track runs by the canal for a thousand meters to the Nile, and five hundred back", () => {
+  const track = CAIRO_TRACKS.find((item) => item.id === "ezba")!;
+  const { length, at } = course(track.knots);
+  const plan = planStreet("ezba", track.half, length, at);
+  const [country, nile] = plan.openings;
+  assert.equal(country!.right, "country");
+  assert.equal(nile!.right, "nile");
+  assert.ok(Math.abs(nile!.s - country!.s - 1000) < 45, String(nile!.s - country!.s));
+  assert.ok(Math.abs(length - nile!.s + country!.s - 500) < 45, String(length - nile!.s + country!.s));
+});

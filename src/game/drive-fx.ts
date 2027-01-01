@@ -101,6 +101,7 @@ export function makeSkids(pieces = 260, life = 14) {
 const PUFFS = {
   tyre: { life: 0.95, size: 0.28, grow: 1.25, dark: 0.42, shade: 0.82, rise: 0.5 },
   pipe: { life: 0.6, size: 0.09, grow: 0.55, dark: 0.34, shade: 0.36, rise: 0.35 },
+  soil: { life: 1.1, size: 0.3, grow: 1.9, dark: 0.3, shade: -0.72, rise: 0.4 },
   dust: { life: 0.8, size: 0.25, grow: 1.1, dark: 0.14, shade: 0.74, rise: 0.25 },
 } as const;
 
@@ -117,7 +118,7 @@ export function makePuffs(count = 56) {
     depthWrite: false,
     uniforms: { map: { value: map }, tall: { value: 400 }, light: { value: 1 } },
     vertexShader: "attribute vec3 look; varying vec2 v; uniform float tall; void main(){ vec4 at = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * at; gl_PointSize = look.x * tall * projectionMatrix[1][1] / max(0.4, -at.z); v = look.yz; }",
-    fragmentShader: "uniform sampler2D map; uniform float light; varying vec2 v; void main(){ float a = texture2D(map, gl_PointCoord).r * v.x; if (a < 0.004) discard; gl_FragColor = vec4(vec3(v.y * light), a);\n#include <colorspace_fragment>\n}",
+    fragmentShader: "uniform sampler2D map; uniform float light; varying vec2 v; void main(){ float a = texture2D(map, gl_PointCoord).r * v.x; if (a < 0.004) discard; vec3 c = v.y < 0.0 ? vec3(1.0, 0.8, 0.56) * -v.y : vec3(v.y); gl_FragColor = vec4(c * light, a);\n#include <colorspace_fragment>\n}",
   });
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;

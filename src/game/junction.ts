@@ -1,5 +1,5 @@
 /** The roads that lead to each other, and where. Going straight past an opening stays on the road. */
-export type LinkedRoad = "hara" | "haram" | "country" | "ring" | "mehwar" | "road9" | "ninety" | "shubra";
+export type LinkedRoad = "hara" | "haram" | "country" | "ring" | "mehwar" | "road9" | "ninety" | "shubra" | "nile" | "ezba" | "desert" | "alex-corniche";
 /** One opening in the curb. `home` is where it likes to be, as a share of the lap. */
 type Joint = { home: number; left?: LinkedRoad; right?: LinkedRoad };
 /** The same opening on a road that was laid: `s` is in meters. */
@@ -12,8 +12,13 @@ export const JOINTS: Record<LinkedRoad, readonly Joint[]> = {
   // The old square, where three roads meet.
   hara: [{ home: 0.77, right: "haram", left: "country" }],
   haram: [{ home: 0.05, right: "hara", left: "country" }, { home: 0.74, right: "ring" }],
-  country: [{ home: 0.05, right: "haram", left: "hara" }, { home: 0.6, right: "ring" }],
-  mehwar: [{ home: 0.55, right: "ring" }],
+  country: [{ home: 0.05, right: "haram", left: "hara" }, { home: 0.34, right: "ezba" }, { home: 0.6, right: "ring" }],
+  mehwar: [{ home: 0.16, right: "desert" }, { home: 0.55, right: "ring" }],
+  // A thousand meters by the canal from the farm road to the Nile, and five hundred more back.
+  ezba: [{ home: 0.02, right: "country" }, { home: 0.67, right: "nile" }],
+  nile: [{ home: 0.8, right: "ezba" }],
+  desert: [{ home: 0.03, right: "mehwar" }, { home: 0.5, right: "alex-corniche" }],
+  "alex-corniche": [{ home: 0.1, right: "desert" }],
   road9: [{ home: 0.56, right: "ring" }],
   ninety: [{ home: 0.46, right: "ring" }],
   shubra: [{ home: 0.47, right: "ring" }],
@@ -23,6 +28,7 @@ export const isLinked = (road: string): road is LinkedRoad => road in JOINTS;
 export const ROAD_NAMES: Record<LinkedRoad, string> = {
   hara: "الحارة", haram: "شارع الهرم", country: "الطريق الزراعي", ring: "الطريق الدائري",
   mehwar: "الشيخ زايد", road9: "المعادي", ninety: "التجمع الخامس", shubra: "شبرا الخيمة",
+  nile: "طريق النيل", ezba: "جسر الترعة", desert: "الطريق الصحراوي", "alex-corniche": "كورنيش إسكندرية",
 };
 
 /** Half of the opening in the curb, in meters along the road. */

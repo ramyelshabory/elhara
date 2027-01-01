@@ -16,6 +16,7 @@ export function mountDashboard(hud: HTMLElement, state: DashState, changed: (wha
     `<div class="target-bar" role="img"><i><b data-k="t-fill"></b><u></u></i><small data-k="t-text"></small></div>` +
     `<div class="dash-tools">` +
     `<button type="button" class="board-key" data-act="board" aria-label="لوحتي">${ICONS.board}</button>` +
+    `<button type="button" class="tempo-key" data-act="tempo">🚗</button>` +
     `<button type="button" data-d="camera">🎥</button>` +
     `<button type="button" data-d="radio">📻</button>` +
     `<button type="button" data-d="lights">💡</button>` +

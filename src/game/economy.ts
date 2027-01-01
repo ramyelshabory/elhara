@@ -50,7 +50,7 @@ export function isFeast(date = new Date()) {
 
 /** Fog lies on the country road in the early morning, thickest at half past six. */
 export function mistAt(hour: number, road: string) {
-  if (road !== "country") return 0;
+  if (road !== "country" && road !== "ezba") return 0;
   const far = Math.abs(hour - 6.5);
   return far >= 2.5 ? 0 : Math.min(1, (2.5 - far) / 1.2);
 }
