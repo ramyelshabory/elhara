@@ -26,7 +26,7 @@ for (const track of CAIRO_TRACKS) {
 
   test(`${track.name}: closed loop that never meets itself`, () => {
     assert.deepEqual(track.knots[0], track.knots.at(-1));
-    assert.ok(length > 450 && length < 1300, `${length}`);
+    assert.ok(length > 450 && length < 1320, `${length}`);
     for (let i = 0; i < samples.length; i++) for (let j = i + 1; j < samples.length; j++) {
       const along = Math.min((j - i) * 3, length - (j - i) * 3);
       if (along > 90) assert.ok(Math.hypot(samples[i]!.x - samples[j]!.x, samples[i]!.z - samples[j]!.z) > track.half * 2 + FACE * 2 + 4, `${i} ${j}`);

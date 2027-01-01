@@ -45,7 +45,8 @@ test("a stretched voice is longer and keeps its pitch", () => {
 
 test("every horn is a real recording", () => {
   const files = [...RIDES.map((ride) => hornFor(ride, "")), ...HORNS.filter((item) => item.id).map((item) => hornFor("tuk", item.id))];
-  assert.equal(new Set(files).size, RIDES.length + HORNS.length - 1);
+  // The SUV shares the saloon's horn.
+  assert.equal(new Set(files).size, RIDES.length + HORNS.length - 2);
   for (const id of files) assert.ok(existsSync(new URL(`../../public/voices/${hornFile(id)}.mp3`, import.meta.url)), id);
 });
 

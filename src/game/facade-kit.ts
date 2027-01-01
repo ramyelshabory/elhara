@@ -18,7 +18,7 @@ export function cellRect(cell: Cell): [number, number, number, number] {
 type Vec = [number, number, number];
 /** Corners go bottom left, bottom right, top right, top left, as seen from the street. */
 export type Quad = { corners: [Vec, Vec, Vec, Vec]; cell: Cell; tint: number };
-export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea";
+export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea" | "downtown";
 /** A wall of glass panels. `u` and `v` say how many times the panel picture repeats. */
 export type GlassWall = { corners: [Vec, Vec, Vec, Vec]; u: number; v: number; tint: number };
 
@@ -34,6 +34,7 @@ export const SHOP_SETS: Record<Theme, readonly string[]> = {
   alex: ["سمك", "آيس كريم", "كافيه", "فطير", "أدوات بحر", "جيلاتي", "صيدلية", "مطعم"],
   haram: ["بردي", "عطور", "بازار", "فندق", "كشري", "هدايا", "صرافة", "مطعم"],
   nile: ["كازينو", "ترمس", "فلوكة", "ذرة مشوي", "عصير قصب", "كافيه", "سمك", "ورد"],
+  downtown: ["كتب قديمة", "قهوة", "كشري", "سينما", "نظارات", "أقمشة", "صاغة", "أحذية"],
   sea: ["عوّامات", "جمبري", "آيس كريم", "مايوهات", "شماسي", "فريسكا", "كافيه", "صيد"],
 };
 
@@ -61,6 +62,7 @@ const PLASTER: Record<Theme, number[]> = {
   alex: [0xf7f1e2, 0xf3e7c8, 0xe9ddc4, 0xf8f5ee, 0xdce6ea, 0xf0dcc0],
   haram: [0xe6cfa2, 0xd9bd8c, 0xefe0bf, 0xcfae80, 0xe9d6b4, 0xdcc6a4],
   nile: [0xf0dfc0, 0xe8cfa4, 0xdfe4d8, 0xf3e6cc, 0xe3b893, 0xd4c3a2],
+  downtown: [0xefe3c8, 0xe6d5b2, 0xf3ead6, 0xdcc9a4, 0xe9dccb, 0xd8cdb8],
   sea: [0xfafaf5, 0xeef4f6, 0xf6efe0, 0xdcebf1, 0xf3e4cf, 0xffffff],
 };
 const SHUTTERS = [0x3f7d5a, 0x7a4a2c, 0x3c6f94, 0x5b7a3a, 0x8a5a34];
@@ -138,7 +140,7 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     let run = 0;
     while (dist < total - 6) {
       const seed = n * 17 + (side > 0 ? 5 : 11);
-      const w = modern ? 13 + mix(seed) * 8 : theme === "road9" ? 7.4 + mix(seed) * 2.6 : 5.8 + mix(seed) * 1.7;
+      const w = modern ? 13 + mix(seed) * 8 : theme === "road9" ? 7.4 + mix(seed) * 2.6 : theme === "downtown" ? 8.2 + mix(seed) * 3 : 5.8 + mix(seed) * 1.7;
       const a = at(dist);
       const b = at(dist + w);
       const chord = Math.hypot(b.x - a.x, b.z - a.z);
@@ -199,7 +201,7 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     }
   }
 
-  if (!modern && theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "haram" && theme !== "nile" && theme !== "sea") hangBunting(kit, samples, roadHalf);
+  if (!modern && theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "haram" && theme !== "downtown" && theme !== "nile" && theme !== "sea") hangBunting(kit, samples, roadHalf);
   return kit;
 }
 
@@ -218,9 +220,9 @@ function raise(
   const rz = nx;
   const w = lot.w;
   const yaw = Math.atan2(-rz, rx);
-  const floors = theme === "haram" ? 2 + Math.floor(mix(seed + 1) * 4) : theme === "alex" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 5)) : theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : 2 + Math.floor(mix(seed + 1) * 4);
+  const floors = theme === "downtown" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "haram" ? 2 + Math.floor(mix(seed + 1) * 4) : theme === "alex" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 5)) : theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : 2 + Math.floor(mix(seed + 1) * 4);
   const height = GROUND + floors * FLOOR + 0.35;
-  const brick = theme === "shubra" ? n % 5 < 2 : theme !== "corniche" && theme !== "alex" && theme !== "road9" && n % 5 === 3;
+  const brick = theme === "shubra" ? n % 5 < 2 : theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "downtown" && n % 5 === 3;
   const wall = pick(PLASTER[theme], seed + 2);
   const shutter = pick(SHUTTERS, seed + 3);
   const shop = n % SHOPS.length;
@@ -308,6 +310,11 @@ function raise(
     });
   }
 
+  if (theme === "downtown") {
+    parisFront(kit, { spot, box }, w, height, floors, n, light);
+    return;
+  }
+
   // Roof life.
   if (n % 3 !== 2) {
     const [x, , z] = spot(-w * 0.24, 0, -0.9);
@@ -319,6 +326,39 @@ function raise(
     kit.boxes.push({ x, y: height + 0.85, z, yaw: yaw + 0.5, sx: 0.72, sy: 0.6, sz: 0.06, tint: 0xd5d9dc });
   }
   if (brick) for (const r of [-0.42, 0.42]) box(r * w, height + 0.5, -0.25, 0.16, 0.9, 0.16, 0xa9a297);
+}
+
+/** The old downtown look: pilasters, a cornice at every floor, a stone parapet, and a dome on some corners. */
+function parisFront(kit: FacadeKit, at: { spot: (r: number, y: number, o: number) => Vec; box: (r: number, y: number, o: number, sx: number, sy: number, sz: number, tint: number) => void }, w: number, height: number, floors: number, n: number, light: boolean) {
+  const { spot, box } = at;
+  const STONE = 0xf7f0df;
+  const tall = height - GROUND - 0.3;
+  for (const r of [-0.485, 0.485, ...(w > 9 ? [-0.165, 0.165] : [])]) {
+    box(r * w, GROUND + tall / 2 + 0.1, 0.1, 0.3, tall, 0.22, STONE);
+    box(r * w, height - 0.35, 0.16, 0.46, 0.34, 0.34, STONE);
+    if (!light) box(r * w, GROUND + 0.35, 0.16, 0.42, 0.3, 0.32, STONE);
+  }
+  for (let floor = 1; floor < floors; floor++) box(0, GROUND + 0.16 + floor * FLOOR, 0.08, w * 0.99, 0.1, 0.24, STONE);
+  box(0, height + 0.16, 0.26, w + 0.3, 0.2, 0.7, STONE);
+  box(0, height - 0.06, 0.18, w + 0.16, 0.16, 0.5, 0xe2d6bd);
+  if (!light) for (let k = 0; k < Math.floor(w / 0.55); k++) box(-w / 2 + 0.28 + k * 0.55, height + 0.5, 0.2, 0.14, 0.5, 0.14, STONE);
+  box(0, height + 0.8, 0.2, w, 0.12, 0.24, STONE);
+  const domed = n % 5 === 2;
+  const r = n % 2 ? -w * 0.3 : w * 0.3;
+  const [x, , z] = spot(r, 0, -1.4);
+  if (domed) {
+    kit.rounds.push({ x, y: height + 1, z, yaw: 0, sx: 2.7, sy: 1.9, sz: 2.7, tint: STONE });
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * (Math.PI / 2);
+      kit.rounds.push({ x, y: height + 2 + Math.sin(a) * 1.35, z, yaw: 0, sx: 2.9 * Math.cos(a), sy: 0.3, sz: 2.9 * Math.cos(a), tint: k % 2 ? 0x6f8f86 : 0x7d9c92 });
+    }
+    kit.rounds.push({ x, y: height + 3.9, z, yaw: 0, sx: 0.14, sy: 1.1, sz: 0.14, tint: 0xc9a24a });
+  } else if (n % 3) {
+    // A round-topped gable with a clock-like medallion.
+    box(0, height + 1.25, 0.12, 2.6, 0.9, 0.3, STONE);
+    box(0, height + 1.85, 0.12, 1.7, 0.4, 0.3, STONE);
+    box(0, height + 1.3, 0.3, 0.7, 0.5, 0.06, 0xc8ae78);
+  }
 }
 
 function balconyAt(

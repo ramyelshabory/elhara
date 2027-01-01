@@ -12,7 +12,7 @@ export const HORNS: Array<{ id: "" | HornId; name: string; note: string; price: 
 ];
 
 export const hornFile = (id: HornId) => `horn-${id}`;
-export const hornFor = (ride: RideAccountKey, chosen: string): HornId => HORNS.find((item) => item.id && item.id === chosen)?.id || ride;
+export const hornFor = (ride: RideAccountKey, chosen: string): HornId => HORNS.find((item) => item.id && item.id === chosen)?.id || (ride === "suv" ? "car" : ride);
 
 /** How far ahead the road opens up, in metres. */
 export const hornReach = (chosen: string) => (chosen === "air" ? 30 : chosen === "" ? 18 : 23);

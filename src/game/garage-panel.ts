@@ -41,7 +41,7 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
         `<p class="label">الكلاكس · دوس عليه وانت مركّبه تسمعه</p><div class="looks">${HORNS.map((item) => look("horn", item.id, item.name, item.price, shop.horn === item.id)).join("")}</div>`
       : `<p class="care">الكاوتش ${arabic(Math.round(shop.tyres))}٪ · الزيت بقاله ${arabic(shop.oil)} مشاوير${oilState(shop.oil) === "ok" ? "" : " · غيّره في مركز الصيانة"}</p>`;
 
-  const RIDE_NAMES: Record<RideAccountKey, string> = { tuk: "التوكتوك", cargo: "التروسيكل", bus: "الأتوبيس", micro: "الميكروباص", car: "التاكسي", bicycle: "العجلة", scooter: "السكوتر" };
+  const RIDE_NAMES: Record<RideAccountKey, string> = { tuk: "التوكتوك", cargo: "التروسيكل", bus: "الأتوبيس", micro: "الميكروباص", car: "التاكسي", suv: "الجيب", bicycle: "العجلة", scooter: "السكوتر" };
   const mods = () => {
     const percent = (value: number) => `${arabic(Math.round(value * 100))}٪`;
     const kmh = (speed: number) => arabic(Math.round(speed * 3.6));
@@ -147,7 +147,7 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
 
   const at = host.querySelector(".garage-body")?.scrollTop ?? 0;
   host.innerHTML =
-    `<div class="garage-card"><header><div><b>${rating.title.replace("توكتوك", { tuk: "توكتوك", cargo: "تروسيكل", bus: "أتوبيس", micro: "ميكروباص", car: "تاكسي", bicycle: "عجل", scooter: "سكوتر" }[mine.ride])}</b><span class="stars" aria-label="${arabic(rating.stars)} من ٥">${"★".repeat(rating.stars)}${"☆".repeat(5 - rating.stars)}</span></div><strong>${arabic(wallet)} ج</strong></header>` +
+    `<div class="garage-card"><header><div><b>${rating.title.replace("توكتوك", { tuk: "توكتوك", cargo: "تروسيكل", bus: "أتوبيس", micro: "ميكروباص", car: "تاكسي", suv: "جيب", bicycle: "عجل", scooter: "سكوتر" }[mine.ride])}</b><span class="stars" aria-label="${arabic(rating.stars)} من ٥">${"★".repeat(rating.stars)}${"☆".repeat(5 - rating.stars)}</span></div><strong>${arabic(wallet)} ج</strong></header>` +
     `<nav role="tablist"><button type="button" role="tab" data-tab="ride" aria-selected="${tab === "ride"}">التعديلات</button><button type="button" role="tab" data-tab="power" aria-selected="${tab === "power"}">الأداء</button><button type="button" role="tab" data-tab="style" aria-selected="${tab === "style"}">الشياكة</button><button type="button" role="tab" data-tab="fleet" aria-selected="${tab === "fleet"}">السواقين</button><button type="button" role="tab" data-tab="store" aria-selected="${tab === "store"}">المخزن${store.asks.length ? ` <i class="count">${arabic(store.asks.length)}</i>` : ""}</button></nav>` +
     `<div class="garage-body">${tab === "ride" ? mods() : tab === "store" ? shelf() : tab === "fleet" ? crew() : `<ul>${parts}</ul>${looks}`}</div>` +
     `<button type="button" class="close" data-close>تمام، ارجع</button></div>`;

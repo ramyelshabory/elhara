@@ -41,10 +41,11 @@ function clampPct(value: number) {
 }
 
 /** A loaded cargo trike is slow and a car is a little held back, so buying a faster tuk is worth it. */
-export function jobPace(job: "tuk" | "car" | "cargo" | "bus" | "micro" | "bicycle" | "scooter", loaded: boolean) {
+export function jobPace(job: "tuk" | "car" | "suv" | "cargo" | "bus" | "micro" | "bicycle" | "scooter", loaded: boolean) {
   if (job === "bus" || job === "micro") return 1;
   if (job === "cargo") return loaded ? 0.68 : 0.82;
   if (job === "car") return 0.86;
+  if (job === "suv") return 0.9;
   // Both are quick by nature. In traffic they keep close to the rest.
   if (job === "bicycle") return loaded ? 0.7 : 0.76;
   if (job === "scooter") return loaded ? 0.76 : 0.82;

@@ -3396,3 +3396,27 @@ a.download {
     border-radius: 0.6rem;
   }
 }
+
+/* The colours of the SUV, under the vehicles */
+.choices.suv-paints {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.choices.suv-paints.is-hidden {
+  display: none;
+}
+
+.suv-paints .choice {
+  padding: 0.35rem 0.25rem;
+  text-align: center;
+}
+
+.suv-paints .dot {
+  height: 0.9rem;
+  margin: 0 auto 0.2rem;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+}
+
+.suv-paints b {
+  font-size: 0.72rem;
+}

@@ -1,10 +1,14 @@
 import type { Lot, Theme } from "./facade-kit.ts";
 import type { StreetBox } from "./street-kit.ts";
 import { GATE_SHARE } from "./giza.ts";
+import { CROSS, nearSignal, placeSignals } from "./signals.ts";
 import type { WaterZone } from "./water.ts";
 
 type Knot = { x: number; z: number };
-export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[]; /** The part of the map that is water. */ water?: WaterZone };
+export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[]; /** How many vehicles fill a crowded street. */ jam?: number; /** The part of the map that is water. */ water?: WaterZone };
+
+/** One lane, in meters. Every street is at least seven of them wide. */
+export const LANE = 2.6;
 
 const loop = (...points: Array<[number, number]>): Knot[] => [...points, points[0]!].map(([x, z]) => ({ x, z }));
 
@@ -14,7 +18,7 @@ export const CAIRO_TRACKS: Track[] = [
     id: "ninety",
     name: "شارع التسعين",
     detail: "التجمع الخامس",
-    half: 9.6,
+    half: 13.5,
     theme: "ninety",
     stops: ["الجامعة", "البنوك", "المول", "المستشفى", "النافورة", "النادي", "القنصلية", "البوابة"],
     traffic: ["car-city", "car-taxi", "car-muscle", "scoot-pink"],
@@ -24,7 +28,7 @@ export const CAIRO_TRACKS: Track[] = [
     id: "mehwar",
     name: "محور الشيخ زايد",
     detail: "تحت المونوريل",
-    half: 10.4,
+    half: 14.3,
     theme: "mehwar",
     stops: ["المونوريل", "الهايبر", "الكمباوند", "كوبري المشاة", "المول", "النادي", "البوابة", "جهينة"],
     traffic: ["car-city", "car-muscle", "car-taxi", "car-city"],
@@ -34,7 +38,7 @@ export const CAIRO_TRACKS: Track[] = [
     id: "road9",
     name: "شارع ٩",
     detail: "المعادي جنب المترو",
-    half: 5.8,
+    half: 9.7,
     theme: "road9",
     stops: ["المحطة", "المكتبة", "الكافيهات", "الفيلات", "المخبز", "الثكنات", "المزلقان", "الجنينة"],
     traffic: ["car-taxi", "bike-hara", "car-city", "scoot-classic"],
@@ -44,7 +48,7 @@ export const CAIRO_TRACKS: Track[] = [
     id: "shubra",
     name: "الشارع الجديد",
     detail: "شبرا الخيمة",
-    half: 6.2,
+    half: 10.1,
     theme: "shubra",
     stops: ["الموقف", "الدائري", "السوق", "المصنع", "قطع الغيار", "الكشري", "المترو", "عرابي"],
     traffic: ["tuk-balad", "moto-work", "tuk-race", "car-taxi"],
@@ -57,7 +61,7 @@ CAIRO_TRACKS.push({
   theme: "alex",
   name: "كورنيش إسكندرية",
   detail: "بحر وستانلي",
-  half: 9.8,
+  half: 13.7,
   stops: ["بحري", "محطة الرمل", "الشاطبي", "الإبراهيمية", "ستانلي", "سيدي جابر", "سان ستيفانو", "المنتزه"],
   traffic: ["car-taxi", "car-city", "scoot-classic", "bike-hara"],
   knots: loop([0, 0], [65, -18], [155, -26], [250, -10], [335, 28], [380, 95], [345, 158], [245, 175], [120, 155], [20, 102], [-18, 45]),
@@ -68,7 +72,7 @@ CAIRO_TRACKS.push({
   theme: "haram",
   name: "شارع الهرم",
   detail: "آخره الأهرامات",
-  half: 9.2,
+  half: 13.1,
   stops: ["الجيزة", "المساحة", "نصر الدين", "الطالبية", "المريوطية", "المتحف", "أبو الهول", "الأهرامات"],
   traffic: ["car-taxi", "car-city", "tuk-balad", "moto-work"],
   // Two long straights. The Pyramids stand past the top end, so they grow all the way there.
@@ -88,7 +92,7 @@ CAIRO_TRACKS.push(
     theme: "nile",
     name: "طريق النيل",
     detail: "انزل الميه وعدّي عايم",
-    half: 7.4,
+    half: 11.3,
     stops: ["المعدّية", "الكورنيش", "الجزيرة", "البرج", "النادي", "الأوبرا", "المرسى", "الكازينو"],
     traffic: ["tuk-balad", "car-taxi", "car-city", "moto-work"],
     // Both long sides cross the river: out to the island, and back.
@@ -100,13 +104,26 @@ CAIRO_TRACKS.push(
     theme: "sea",
     name: "طريق البحر",
     detail: "لفّة كاملة جوه البحر",
-    half: 8.4,
+    half: 12.3,
     stops: ["الشاطئ", "الشاليهات", "الفنار", "المرسى", "السمك", "الكافتيريا", "الممشى", "البوابة"],
     traffic: ["car-taxi", "car-city", "scoot-classic", "tuk-balad"],
     water: { kind: "sea", from: -900, to: -72 },
     knots: loop([0, 60], [0, 0], [0, -60], [-4, -120], [12, -176], [54, -208], [108, -208], [150, -176], [166, -120], [162, -60], [162, 0], [162, 60], [146, 98], [106, 116], [56, 116], [16, 98]),
   },
 );
+
+CAIRO_TRACKS.push({
+  id: "downtown",
+  theme: "downtown",
+  name: "وسط البلد",
+  detail: "باب اللوق والعتبة بإشاراتها",
+  half: 13.2,
+  stops: ["باب اللوق", "ميدان الفلكي", "طلعت حرب", "القهوة", "الأوبرا", "العتبة", "سور الكتب", "الموسكي"],
+  traffic: ["car-taxi", "car-city", "suv-white", "scoot-classic", "car-muscle", "car-taxi", "suv-black", "moto-work", "car-city", "suv-red"],
+  jam: 26,
+  // Up through Bab El-Louq and downtown, round by the Opera to Ataba, and back.
+  knots: loop([0, 70], [0, 0], [0, -80], [0, -160], [16, -205], [60, -226], [130, -226], [200, -226], [244, -205], [260, -160], [260, -100], [240, -55], [200, -38], [150, -30], [112, -8], [100, 40], [100, 90], [86, 127], [50, 144], [14, 127]),
+});
 
 export type StreetPlan = {
   /** How far the buildings stand back on the left and on the right, past the usual sidewalk. */
@@ -126,6 +143,8 @@ export type StreetPlan = {
   /** People on the left sidewalk, on the right, and the most that may stand around. */
   crowd: { left: boolean; cap: number };
   lampTall: boolean;
+  /** Traffic lights, in meters along the street. */
+  signals: number[];
   cartGap: number;
 };
 
@@ -144,7 +163,7 @@ function wobble(index: number) {
 export function planStreet(theme: Theme, half: number, length: number, at: (s: number) => Spot, taken: (s: number) => boolean = () => false): StreetPlan {
   const plan: StreetPlan = {
     setback: [0, 0], avoid: [], bands: [], dashes: [], boxes: [], rounds: [], trees: [], boards: [], billboards: [], movers: [], parked: [], wires: [],
-    crowd: { left: true, cap: 180 }, lampTall: false, cartGap: 56,
+    crowd: { left: true, cap: 180 }, lampTall: false, cartGap: 56, signals: [],
   };
   const point = (s: number, off: number, along = 0) => {
     const p = at(s);
@@ -200,6 +219,112 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     plan.setback[0] = middle + road;
     plan.crowd.left = false;
   };
+
+  if (theme === "downtown") {
+    plan.crowd.cap = 180;
+    plan.cartGap = 72;
+    plan.signals = placeSignals(length, (s) => at(s).yaw, taken);
+    const open = (s: number) => taken(s) || nearSignal(s, plan.signals, length);
+    const zone = (s: number) => (s < length * 0.34 ? "louq" : s < length * 0.62 ? "centre" : "ataba");
+    plan.signals.forEach((s, i) => {
+      // A side street on both hands, with cars waiting in it.
+      const mid = (CROSS.from + CROSS.to) / 2;
+      for (const side of [-1, 1]) {
+        plan.avoid.push(lotAt(point(s + mid, side * (half + 11)), 20, CROSS.to - CROSS.from));
+        box(s + mid, side * (half + 10), 0.08, 19.6, 0.14, CROSS.to - CROSS.from - 0.6, ASPHALT);
+        for (let k = 0; k < 4; k++) box(s + mid, side * (half + 3 + k * 4.4), 0.16, 2.2, 0.02, 0.16, 0xe8e4da);
+        const p = point(s + mid + side * 1.7, side * (half + 5.4));
+        plan.parked.push({ id: ["car-taxi", "suv-white", "car-city", "car-muscle"][(i + (side > 0 ? 2 : 0)) % 4]!, x: p.x, z: p.z, yaw: p.yaw + (side * Math.PI) / 2 });
+        // What closes the view at its end.
+        box(s + mid, side * (half + 22), 7, 3, 14, 12, 0xe6d5b2);
+        for (let f = 0; f < 5; f++) for (const slide of [-3.4, 0, 3.4]) box(s + mid, side * (half + 20.4), 2.4 + f * 2.4, 0.1, 1.3, 1, f % 2 ? 0x5b7a6a : 0x3f4f5c, 0, slide);
+        // The mast: a pole at the curb and an arm over the lanes.
+        post(s, side * (half + 0.55), 3.1, 0.2, 6.2, 0x3b4046);
+        box(s, side * (half - 1.9), 6.05, 5, 0.13, 0.13, 0x3b4046);
+        for (const k of [0, 1, 2, 3]) box(s, side * (half + 0.55), 0.25 + k * 0.3, 0.23, 0.15, 0.23, k % 2 ? 0x17181b : 0xf0c014);
+      }
+    });
+    // Ficus trees, iron benches, and café tables by Bab El-Louq.
+    every(17, 8, (s, i) => {
+      if (open(s)) return;
+      const side = i % 2 ? 1 : -1;
+      if (zone(s) !== "ataba") tree(s, side * (half + 1.9), "ficus", 0.95 + wobble(i) * 0.3);
+      if (zone(s) === "louq") {
+        post(s + 4, -side * (half + 1.2), 0.72, 0.7, 0.05, 0xb98a4a);
+        post(s + 4, -side * (half + 1.2), 0.36, 0.07, 0.7, 0x3a3029);
+        for (const slide of [-0.65, 0.65]) box(s + 4, -side * (half + 1.2), 0.44, 0.42, 0.07, 0.42, 0x7a4a2c, 0, slide);
+      }
+    });
+    // Ataba: the wall of old books on the left, clothes and goods on both sides.
+    const spines = [0x8c2f2f, 0x2f4f6b, 0x2f6b4a, 0xc9a24a, 0x6b3a6a, 0xd8d0bc, 0x3a3a3a];
+    const rolls = [0xd23c2a, 0xf0a020, 0x4f9a3a, 0x2f68b4, 0x8a3a6a, 0xf4f4f0];
+    every(7, 3, (s, i) => {
+      if (zone(s) !== "ataba" || open(s)) return;
+      const books = s < length * 0.8;
+      for (const side of [-1, 1]) {
+        if (wobble(i * 3 + side) < 0.16) continue;
+        const off = side * (half + 1.05);
+        if (side < 0 && books) {
+          box(s, off - 0.35, 1.2, 0.14, 2.4, 4.6, 0x6b4a30);
+          box(s, off, 2.46, 1.3, 0.08, 4.8, i % 2 ? 0x2f7d4b : 0xb7432f);
+          for (let row = 0; row < 4; row++) {
+            box(s, off - 0.12, 0.42 + row * 0.5, 0.42, 0.04, 4.5, 0x8a5a34);
+            for (let k = 0; k < 9; k++) box(s, off - 0.12, 0.63 + row * 0.5, 0.3, 0.34 + wobble(i * 9 + k + row) * 0.08, 0.42, spines[(i + k * 3 + row) % spines.length]!, 0, -2 + k * 0.5);
+          }
+        } else if ((i + (side > 0 ? 1 : 0)) % 2) {
+          for (const slide of [-1, 1]) box(s, off, 0.8, 0.05, 1.6, 0.05, 0x9aa0a6, 0, slide);
+          box(s, off, 1.6, 0.05, 0.05, 2.05, 0x9aa0a6);
+          for (let k = 0; k < 8; k++) box(s, off, 1.2, 0.46, 0.72, 0.09, rolls[(i * 2 + k) % rolls.length]!, 0, -0.84 + k * 0.24);
+        } else {
+          box(s, off, 0.5, 0.95, 0.08, 2.4, 0x8a5a34);
+          for (let k = 0; k < 6; k++) post(s, off, 0.78, 0.2, 0.5, rolls[(i + k) % rolls.length]!, -0.95 + k * 0.38);
+          for (const slide of [-1.1, 1.1]) box(s, off, 1.15, 0.05, 2.3, 0.05, 0x6b4a30, 0, slide);
+          box(s, off, 2.32, 1.4, 0.06, 2.7, rolls[(i + 3) % rolls.length]!);
+        }
+      }
+    });
+    // El-Azhar flyover crosses over Ataba.
+    const over = length * 0.72;
+    box(over, 0, 10.9, 96, 0.9, 8.4, 0xc4bfb4);
+    for (const edge of [-4.1, 4.1]) box(over, 0, 11.7, 96, 0.8, 0.2, 0xdad5ca, 0, edge);
+    for (const off of [-half - 3.9, half + 3.9]) box(over, off, 5.1, 1.5, 10.2, 2.4, 0xbab5aa);
+    board(over - 4.35, 0, 10.8, 7, 1.15, ["كوبري الأزهر"], "#123f7a", "#ffffff");
+    plan.avoid.push(lotAt(point(over, 0), 96, 9.4));
+    plan.movers.push({ kind: "bridge", offset: 0, y: 11.35, speed: 9, count: 6, s: over });
+    // The square with the man in the tarboosh, on his stone.
+    const square = length * 0.4;
+    plan.avoid.push(lotAt(point(square, -half - 9), 17, 15));
+    const stand = -half - 8;
+    post(square, stand, 0.2, 9.4, 0.26, 0x6f9a52);
+    post(square, stand, 0.3, 6.4, 0.3, 0xd9d2c4);
+    box(square, stand, 1.9, 2, 3.2, 2, 0xb9a98a);
+    for (const y of [0.55, 3.45]) box(square, stand, y, 2.4, 0.26, 2.4, 0xcdbd9c);
+    box(square, stand, 4.35, 0.52, 1.5, 0.42, 0x4a4f48);
+    box(square, stand, 5.45, 0.72, 0.9, 0.46, 0x4a4f48);
+    post(square, stand, 6.15, 0.42, 0.46, 0x4a4f48);
+    post(square, stand, 6.52, 0.4, 0.36, 0x6b2a26);
+    for (const slide of [-5, 5]) post(square, stand, 0.9, 0.5, 1.4, 0x5f8f4a, slide);
+    // Metro stairs under a red M.
+    for (const [share, name] of [[0.06, "محمد نجيب"], [0.53, "العتبة"], [0.9, "السادات"]] as const) {
+      let s = length * share;
+      while (open(s)) s += 3;
+      box(s, half + 1.3, 0.5, 1.5, 0.9, 3.4, 0x8f959b);
+      box(s, half + 1.3, 0.97, 1.1, 0.04, 3, 0x1d1f22);
+      post(s, half + 0.75, 1.9, 0.1, 3.8, 0x565c62, -2);
+      board(s - 2, half + 0.75, 3.6, 1.1, 1.1, ["M"], "#c8202c", "#ffffff", 0, true);
+      board(s - 2, half + 0.75, 2.75, 1.7, 0.5, [name], "#123f7a", "#ffffff", 0, true);
+    }
+    every(23, 15, (s, i) => {
+      if (open(s) || open(s + 4) || zone(s) === "ataba" || Math.abs(s - square) < 14) return;
+      const p = point(s, -half - 1.25);
+      plan.parked.push({ id: ["car-city", "suv-black", "car-taxi", "scoot-classic"][i % 4]!, x: p.x, z: p.z, yaw: p.yaw });
+    });
+    gantry(length * 0.035, [["ميدان التحرير"], ["باب اللوق"], ["العتبة", "الأوبرا"]]);
+    gantry(length * 0.47, [["رمسيس"], ["العتبة"], ["الموسكي", "الأزهر"]]);
+    nameplate(24, ["باب اللوق", "وسط البلد"]);
+    nameplate(square - 12, ["ميدان", "طلعت حرب"]);
+    nameplate(length * 0.64, ["ميدان العتبة"]);
+  }
 
   if (theme === "nile" || theme === "sea") {
     const beach = theme === "sea";
