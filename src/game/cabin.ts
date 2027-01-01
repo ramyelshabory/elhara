@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 type Paint = (color: number, rough?: number, metal?: number) => THREE.Material;
-export type CabinKind = "tuk" | "cargo" | "bus" | "micro" | "car" | "scooter" | "bicycle";
+export type CabinKind = "tuk" | "cargo" | "bus" | "micro" | "car" | "suv" | "scooter" | "bicycle";
 
 /** Where the driver's eyes are, from the middle of the vehicle at road level. Front is -z. */
 export const EYES: Record<CabinKind, [number, number, number]> = {
@@ -10,6 +10,7 @@ export const EYES: Record<CabinKind, [number, number, number]> = {
   bus: [-0.42, 1.72, -1.5],
   micro: [-0.38, 1.56, -1.2],
   car: [-0.3, 1.14, 0.05],
+  suv: [-0.31, 1.34, 0.02],
   scooter: [0, 1.44, 0.15],
   bicycle: [0, 1.5, 0.15],
 };
@@ -20,6 +21,7 @@ const GLASS: Partial<Record<CabinKind, { wide: number; far: number; up: number; 
   bus: { wide: 1.3, far: 1.05, up: 0.64, dash: 0.52 },
   micro: { wide: 1.12, far: 0.95, up: 0.54, dash: 0.46 },
   car: { wide: 0.98, far: 0.9, up: 0.44, dash: 0.4 },
+  suv: { wide: 1.04, far: 0.96, up: 0.48, dash: 0.42 },
 };
 
 /** What a driver sees of their own vehicle. Kept low and thin, so the whole road stays in the picture. */
@@ -37,7 +39,7 @@ export function buildCabin(kind: CabinKind, coat: number, sleeve: number, paint:
   const cloth = paint(sleeve, 0.85);
   const dark = 0x1c1e22;
 
-  const round = kind === "bus" || kind === "micro" || kind === "car";
+  const round = kind === "bus" || kind === "micro" || kind === "car" || kind === "suv";
   const wheel = new THREE.Group();
   const hand = (x: number, y: number, z: number, into: THREE.Object3D) => {
     const fist = add(new THREE.SphereGeometry(0.05, 10, 8), skin, x, y, z, into);
@@ -49,7 +51,7 @@ export function buildCabin(kind: CabinKind, coat: number, sleeve: number, paint:
   if (round) {
     const big = kind === "bus" ? 0.23 : 0.18;
     wheel.position.set(ex, ey - (kind === "bus" ? 0.5 : 0.4), ez - 0.52);
-    wheel.rotation.x = kind === "car" ? -0.35 : -0.75;
+    wheel.rotation.x = kind === "car" || kind === "suv" ? -0.35 : -0.75;
     const rim = new THREE.Group();
     add(new THREE.TorusGeometry(big, 0.018, 8, 26), paint(dark, 0.6), 0, 0, 0, rim);
     box(big * 1.9, 0.035, 0.02, dark, 0, 0, 0, rim);

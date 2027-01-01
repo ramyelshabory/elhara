@@ -5,7 +5,7 @@ import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import type { CharacterFile } from "./character-animator.ts";
 
 /** Raise this number whenever a file under public/assets is replaced, so nobody keeps the old copy. */
-const ASSET_VERSION = 4;
+const ASSET_VERSION = 5;
 
 /** `far` is the lighter twin that rivals and traffic use. */
 const VEHICLE_FILES = {
@@ -14,6 +14,7 @@ const VEHICLE_FILES = {
   bus: { main: "models/vehicles/bus_main.glb" },
   sedan: { main: "models/vehicles/car_sedan.glb", far: "models/vehicles/car_sedan_far.glb" },
   sport: { main: "models/vehicles/car_sport.glb", far: "models/vehicles/car_sport_far.glb" },
+  suv: { main: "models/vehicles/car_suv.glb", far: "models/vehicles/car_suv_far.glb" },
   scooter: { main: "models/vehicles/scooter_main.glb", far: "models/vehicles/scooter_far.glb" },
   bicycle: { main: "models/vehicles/bicycle_main.glb", far: "models/vehicles/bicycle_far.glb" },
 } as const;
