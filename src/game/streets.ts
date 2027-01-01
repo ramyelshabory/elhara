@@ -99,7 +99,7 @@ CAIRO_TRACKS.push(
     name: "طريق النيل",
     detail: "انزل الميه وعدّي عايم",
     half: STREET,
-    stops: ["المعدّية", "الكورنيش", "الجزيرة", "البرج", "النادي", "الأوبرا", "المرسى", "الكازينو"],
+    stops: ["المعدّية", "الكورنيش", "الجزيرة", "البرج", "النادي", "الأوبرا", "المرسى", "الكافتيريا"],
     traffic: ["tuk-balad", "car-taxi", "car-city", "moto-work"],
     // Both long sides cross the river: out to the island, and back.
     water: { kind: "river", from: -188, to: -88 },
