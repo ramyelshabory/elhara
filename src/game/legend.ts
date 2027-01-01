@@ -91,7 +91,7 @@ export type LegendState = {
   /** The day he took the crown. */
   crown: number;
 };
-export type LegendLedger = { day: number; days: number; made: number; spent: number; bonus: number; how: "drove" | "rested" | "firm" };
+type LegendLedger = { day: number; days: number; made: number; spent: number; bonus: number; how: "drove" | "rested" | "firm" };
 
 export const newLegend = (): LegendState => ({
   day: 1, cash: 50, earned: 0, rep: 0, stage: 0, since: 1, drops: 0, levels: [0, 0, 0, 0], upgrades: {}, workshop: "", fuel: 60, body: 90,
@@ -128,7 +128,7 @@ export function dayIncome(state: LegendState) {
 }
 
 /** One day in money, for weighing events. */
-export const dayUnit = (state: LegendState) => (isFirm(state) ? dayIncome(state) : stageOf(state).base);
+const dayUnit = (state: LegendState) => (isFirm(state) ? dayIncome(state) : stageOf(state).base);
 export const homeCost = (state: LegendState) => (isFirm(state) ? 0 : 60 + state.stage * 20);
 
 export const levelPrice = (state: LegendState, asset: number) => (state.levels[asset]! >= MAX_LEVEL ? null : Number((stageOf(state).base * 5 * 1.33 ** state.levels[asset]!).toPrecision(2)));

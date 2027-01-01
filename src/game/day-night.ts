@@ -4,7 +4,7 @@ export const DAY_SECONDS = 120;
 export const START_HOUR = 10;
 
 /** The city's busy hours: to work in the morning, and home in the afternoon. */
-export const RUSH_HOURS = [[7, 10], [14, 18]] as const;
+const RUSH_HOURS = [[7, 10], [14, 18]] as const;
 export const RUSH_FARE = 2;
 export const isRush = (hour: number) => RUSH_HOURS.some(([from, to]) => wrapHour(hour) >= from && wrapHour(hour) < to);
 
@@ -55,7 +55,7 @@ const KEYS: Array<[number, Look]> = [
   [0, NIGHT], [4.8, NIGHT], [6.2, DAWN], [8.4, DAY], [15.8, DAY], [17.8, SUNSET], [19.2, DUSK], [20.6, NIGHT], [24, NIGHT],
 ];
 
-export function wrapHour(hour: number) {
+function wrapHour(hour: number) {
   return ((hour % 24) + 24) % 24;
 }
 

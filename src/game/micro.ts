@@ -7,13 +7,13 @@ const PEOPLE_APART = 16;
 const placesOn = (length: number) => Math.max(8, Math.min(18, Math.round(length / 45)));
 /** Metres before their place when a rider calls out, and the stretch where stopping suits them. */
 export const CALL_AT = 38;
-export const OFF_FROM = 12;
+const OFF_FROM = 12;
 export const OFF_PAST = -14;
 /** How close along the road the door must be to someone waving. */
 export const HAIL_REACH = 5;
 const COLORS = [0xe0503c, 0xe07a32, 0x3d9a4a, 0xe4378b, 0x2f7fd0, 0xf2c14e, 0x8b5cc8, 0x25a5a0] as const;
 
-export type Hail = { id: number; s: number; woman: boolean; color: number };
+type Hail = { id: number; s: number; woman: boolean; color: number };
 export type MicroRider = { id: number; woman: boolean; color: number; seat: number; /** Metres to where they get off. */ left: number; fare: number; called: boolean; missed: boolean };
 export type Micro = { riders: MicroRider[]; hails: Hail[]; length: number; nextId: number; until: number };
 type Dice = () => number;

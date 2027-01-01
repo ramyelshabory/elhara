@@ -50,7 +50,7 @@ export const secondsToIftar = (hour: number) => Math.max(0, Math.ceil(((IFTAR_HO
 export const IN_TIME_TIP = 0.3;
 
 // --- Lanterns on the road
-export const LANTERN_CASH = 5;
+const LANTERN_CASH = 5;
 export const LANTERN_PRIZES = [
   { at: 10, cash: 100 },
   { at: 50, cash: 250 },

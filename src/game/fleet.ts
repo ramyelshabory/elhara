@@ -21,7 +21,7 @@ export const GARAGES = [
   { name: "جراج الحتة كلها", slots: 10, price: 45_000, shop: 320 },
 ] as const;
 
-export type FleetTuk = { driver: DriverId; name: string; health: number; safe: number };
+type FleetTuk = { driver: DriverId; name: string; health: number; safe: number };
 export type Fleet = { garage: number; tuks: FleetTuk[]; /** Seconds into the current day. */ clock: number; /** Workshop money waiting. */ shop: number };
 
 export const newFleet = (): Fleet => ({ garage: 0, tuks: [], clock: 0, shop: 0 });

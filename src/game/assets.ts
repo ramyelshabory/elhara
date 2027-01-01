@@ -5,10 +5,10 @@ import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import type { CharacterFile } from "./character-animator.ts";
 
 /** Raise this number whenever a file under public/assets is replaced, so nobody keeps the old copy. */
-export const ASSET_VERSION = 4;
+const ASSET_VERSION = 4;
 
 /** `far` is the lighter twin that rivals and traffic use. */
-export const VEHICLE_FILES = {
+const VEHICLE_FILES = {
   tuk: { main: "models/vehicles/tuktuk_main.glb", far: "models/vehicles/tuktuk_far.glb" },
   trike: { main: "models/vehicles/trike_main.glb", far: "models/vehicles/trike_far.glb" },
   bus: { main: "models/vehicles/bus_main.glb" },
@@ -18,15 +18,15 @@ export const VEHICLE_FILES = {
   bicycle: { main: "models/vehicles/bicycle_main.glb", far: "models/vehicles/bicycle_far.glb" },
 } as const;
 export type RideFile = keyof typeof VEHICLE_FILES;
-export const PEOPLE_FILES = {
+const PEOPLE_FILES = {
   driver: "models/characters/driver.glb",
   man1: "models/characters/passenger_male_01.glb",
   man2: "models/characters/passenger_male_02.glb",
   woman1: "models/characters/passenger_female_01.glb",
 } as const;
 export type PersonKind = keyof typeof PEOPLE_FILES;
-export const STREET_SKY = "env/cairo_day_night.hdr";
-export const CLIPS_NEEDED = ["idle", "walk", "wave", "sit", "react"] as const;
+const STREET_SKY = "env/cairo_day_night.hdr";
+const CLIPS_NEEDED = ["idle", "walk", "wave", "sit", "react"] as const;
 
 export type Assets = {
   rides: Map<RideFile, { main?: THREE.Group; far?: THREE.Group }>;
@@ -37,7 +37,7 @@ export type Assets = {
 let draco: DRACOLoader | null = null;
 
 /** One decoder for the whole page. */
-export function dracoLoader(prefix = "") {
+function dracoLoader(prefix = "") {
   draco ??= new DRACOLoader().setDecoderPath(`${prefix}/draco/`);
   return draco;
 }

@@ -2,7 +2,7 @@ import { riderFrom, riderVoice } from "./rider-lines.ts";
 
 export type Perk = "clean" | "hurry" | "drift" | "quiet" | "none";
 
-export type Rider = {
+type Rider = {
   name: string;
   dest: string;
   color: number;
@@ -10,7 +10,7 @@ export type Rider = {
   ask: string;
 };
 
-export const RIDERS: Rider[] = [
+const RIDERS: Rider[] = [
   { name: "أم علي", dest: "القهوة", color: 0xe07a32, perk: "clean", ask: "من غير خبطات وهديك بقشيش" },
   { name: "حمادة", dest: "البقالة", color: 0x2f6b3a, perk: "hurry", ask: "لو وصلت قبل نص الوقت الأجرة دبل" },
   { name: "نورا", dest: "الصيدلية", color: 0xc23b5a, perk: "drift", ask: "كل انجراف بخمسة جنيه يا معلم" },
@@ -36,7 +36,7 @@ export const RIDERS: Rider[] = [
 ];
 
 /** Guests of Egypt. Each deal has one visitor from abroad, one from the Gulf, and one from a neighbour. */
-export const TOURISTS: Rider[] = [
+const TOURISTS: Rider[] = [
   { name: "جون", dest: "الأهرامات", color: 0x2f7fb5, perk: "none", ask: "سائح رايح الأهرامات" },
   { name: "إيما", dest: "المتحف", color: 0xe0705a, perk: "clean", ask: "سائحة · من غير خبطات وفيه بقشيش" },
   { name: "مايك", dest: "خان الخليلي", color: 0x4e8f3a, perk: "drift", ask: "سائح · كل انجراف بخمسة جنيه" },
@@ -88,7 +88,7 @@ export function sendToGiza(offer: Offer, meters: number | null): Offer {
   return { ...offer, meters, clock: longClock(meters), label: "للأهرامات", dest: "الأهرامات", ask: `🐫 للأهرامات${promise}`, giza: true };
 }
 
-export const TIERS = [
+const TIERS = [
   { meters: 60, clock: 26, label: "قريب" },
   { meters: 120, clock: 40, label: "متوسط" },
   { meters: 220, clock: 52, label: "بعيد" },
@@ -96,7 +96,6 @@ export const TIERS = [
   { meters: 359, clock: 80, label: "أطول مشوار" },
 ] as const;
 
-export type Tier = (typeof TIERS)[number];
 export type Offer = Rider & {
   meters: number;
   clock: number;
@@ -131,7 +130,7 @@ export const FOOD_START = 90;
 export const FOOD_USE = 0.6;
 export const FOOD_LOW = 25;
 
-export function shuffle<T>(list: readonly T[], seed: number) {
+function shuffle<T>(list: readonly T[], seed: number) {
   const out = list.slice();
   let state = (seed || 1) >>> 0;
   for (let i = out.length - 1; i > 0; i--) {
@@ -145,7 +144,7 @@ export function shuffle<T>(list: readonly T[], seed: number) {
 }
 
 /** Up to ten customers at once. Near, mid, and far stay in the mix. */
-export const OFFER_OPEN = 10;
+const OFFER_OPEN = 10;
 
 export function dealOffers(seed: number, toGiza = false): Offer[] {
   return withGuests(dealLocals(seed), seed, undefined, toGiza);
@@ -169,7 +168,7 @@ export function dealScooter(seed: number, womanDriving: boolean, toGiza = false)
 }
 
 /** Every extra head adds a third of the fare. */
-export function partyFare(base: number, party = 1) {
+function partyFare(base: number, party = 1) {
   return Math.round(base * (1 + 0.35 * (party - 1)));
 }
 
@@ -182,7 +181,7 @@ export function cargoFare(meters: number) {
   return 210;
 }
 
-export const CARGO: Rider[] = [
+const CARGO: Rider[] = [
   { name: "خضار", dest: "السوق", color: 0x2f6b3a, perk: "hurry", ask: "قبل نص الوقت والأجرة دبل" },
   { name: "أسمنت", dest: "العمارة", color: 0x8a8178, perk: "clean", ask: "من غير خبطات وفي بقشيش" },
   { name: "أجهزة", dest: "المحل", color: 0x1d4e89, perk: "none", ask: "وصّل الأجهزة سليمة" },
@@ -230,7 +229,7 @@ export function baseFare(meters: number) {
 }
 
 /** Time for a trip measured to the gate, a little kinder than an ordinary one, since the whole street is in the way. */
-export const longClock = (meters: number) => Math.round((meters * 95) / 359);
+const longClock = (meters: number) => Math.round((meters * 95) / 359);
 
 /** What people order from the restaurants, each with the place that cooks it. */
 const ORDERS: Array<Rider & { shop: string }> = [

@@ -44,7 +44,7 @@ export function settleHaggle(ask: number, temper: Temper, move: Move, roll: numb
 export const DEAL_MOOD: Record<Outcome["end"], number> = { happy: 12, mid: 4, full: -8, walk: 0 };
 
 type Said = Temper | Outcome["end"];
-export const HAGGLE_RIDER: Record<Said, Record<"man" | "woman", readonly string[]>> = {
+const HAGGLE_RIDER: Record<Said, Record<"man" | "woman", readonly string[]>> = {
   soft: {
     man: ["غالية شوية يا أسطى، ينفع أقل؟", "طب مفيش خصم للحلوين؟"],
     woman: ["غالية شوية يا أسطى، ينفع أقل؟", "طب مفيش خصم للحلوين؟"],
@@ -75,7 +75,7 @@ export const HAGGLE_RIDER: Record<Said, Record<"man" | "woman", readonly string[
   },
 };
 
-export const HAGGLE_DRIVER: Record<Move, readonly string[]> = {
+const HAGGLE_DRIVER: Record<Move, readonly string[]> = {
   agree: ["ماشي، عشان الوش السمح ده!", "خلاص يا باشا، يلا بينا!"],
   middle: ["لا عليك ولا عليا، في النص!", "نتقابل في نص السكة!"],
   firm: ["العدّة غالية يا باشا، ده آخر كلام!", "ده سعر الحبايب بس!"],

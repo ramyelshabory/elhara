@@ -3,7 +3,7 @@ import type { StreetBox } from "./street-kit.ts";
 import { GATE_SHARE } from "./giza.ts";
 import type { WaterZone } from "./water.ts";
 
-export type Knot = { x: number; z: number };
+type Knot = { x: number; z: number };
 export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[]; /** The part of the map that is water. */ water?: WaterZone };
 
 const loop = (...points: Array<[number, number]>): Knot[] => [...points, points[0]!].map(([x, z]) => ({ x, z }));
@@ -76,11 +76,11 @@ CAIRO_TRACKS.push({
 });
 
 export type Spot = { x: number; z: number; tx: number; tz: number; rx: number; rz: number; yaw: number };
-export type Band = { from: number; to: number; y: number; color: number };
-export type Tree = { x: number; z: number; kind: "palm" | "ficus"; size: number };
-export type Board = { lines: string[]; x: number; y: number; z: number; yaw: number; w: number; h: number; bg: string; ink: string; twoSided?: boolean };
-export type Mover = { kind: "monorail" | "metro" | "cars" | "bridge"; offset: number; y: number; speed: number; count: number; s?: number };
-export type Parked = { id: string; x: number; z: number; yaw: number };
+type Band = { from: number; to: number; y: number; color: number };
+type Tree = { x: number; z: number; kind: "palm" | "ficus"; size: number };
+type Board = { lines: string[]; x: number; y: number; z: number; yaw: number; w: number; h: number; bg: string; ink: string; twoSided?: boolean };
+type Mover = { kind: "monorail" | "metro" | "cars" | "bridge"; offset: number; y: number; speed: number; count: number; s?: number };
+type Parked = { id: string; x: number; z: number; yaw: number };
 
 CAIRO_TRACKS.push(
   {

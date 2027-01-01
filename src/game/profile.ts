@@ -32,7 +32,7 @@ export const DRIVERS: readonly DriverPreset[] = [
   { id: "d6", name: "مريم السريعة", gender: "girl", perk: "بنزين أقل وبقشيش أعلى", fuelFactor: 0.92, tipBonus: 1.1, swerveGrip: 1.05, person: "woman1", shirt: 0x1f9a94, voice: { pitch: 1.12, pace: 1.02, kind: "صوت بنت" } },
 ];
 
-export type RideAccount = { wallet: number; earned: number; level: number; upgrades: Record<string, number> };
+type RideAccount = { wallet: number; earned: number; level: number; upgrades: Record<string, number> };
 export type PlayerProfile = {
   driverId: string;
   customName: string;
@@ -99,7 +99,7 @@ export function shiftTargetFor(minutes: ShiftMinutes, ride: RideAccountKey, leve
   return Math.round(((minutes || 10) * PER_MINUTE[ride] * (1 + (level - 1) * 0.15)) / 10) * 10;
 }
 
-export const BONUS_AT = 0.7;
+const BONUS_AT = 0.7;
 
 /** Pays a quarter of the target, once, when the shift reaches 70 percent of it. */
 export function checkTargetBonus(earnedInShift: number, target: number, alreadyPaid: boolean) {

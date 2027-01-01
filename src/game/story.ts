@@ -55,7 +55,7 @@ export type StoryState = {
   body: number;
   last: Ledger | null;
 };
-export type Ledger = { day: number; made: number; goal: boolean; reward: number; house: number; fine: number };
+type Ledger = { day: number; made: number; goal: boolean; reward: number; house: number; fine: number };
 
 export const DEBT = 3000;
 export const newStory = (): StoryState => ({ day: 1, wallet: 0, earned: 0, debt: DEBT, due: 8, rep: 0, flags: [], seen: [], upgrades: {}, workshop: "", fuel: 60, body: 85, last: null });

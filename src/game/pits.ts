@@ -1,5 +1,5 @@
 /** A service strip sits on the course every 150 meters. */
-export const STATION_GAP = 150;
+const STATION_GAP = 150;
 
 export function stationMarks(length: number) {
   const marks: number[] = [];

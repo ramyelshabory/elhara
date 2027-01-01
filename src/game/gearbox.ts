@@ -1,4 +1,4 @@
-export const GEAR_COUNT = 5;
+const GEAR_COUNT = 5;
 
 /** Speed where this gear pulls hardest. Gear 1 is the crawl, gear 5 is the top. */
 export function gearSweet(gear: number) {
