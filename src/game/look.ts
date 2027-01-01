@@ -57,4 +57,4 @@ export const dressed = (driver: DriverPreset, look: Look): DriverPreset => {
 };
 
 /** Every choice of the settings page. Money, stages, the garage and the journeys are not here. */
-export const CHOICE_KEYS = [LOOK_KEY, "hara-camera", "hara-gfx", "hara-rival", "hara-sound", "hara-haggle", "hara-bloom", "hara-buzz", "hara-cool", "hara-ramadan"] as const;
+export const CHOICE_KEYS = [LOOK_KEY, "hara-speed", "hara-camera", "hara-gfx", "hara-rival", "hara-sound", "hara-haggle", "hara-bloom", "hara-buzz", "hara-cool", "hara-ramadan"] as const;
