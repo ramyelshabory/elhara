@@ -1,5 +1,5 @@
 import { arabic } from "./service-menu.ts";
-import { rentOf, BROKEN, DRIVERS, FLEET_STARS, GARAGES, driverOf, fixPrice, inSafe, journey, nextGarage, slotsLeft, tukPrice, type DriverId, type Fleet } from "./fleet.ts";
+import { rentOf, BROKEN, DRIVERS, FLEET_STARS, GARAGES, driverOf, fixPrice, inSafe, journey, nextGarage, payOn, slotsLeft, tukPrice, type DriverId, type Fleet } from "./fleet.ts";
 import { GOODS, PRICES, askPrice, askText, buyPrice, goodOf, partFor, spaceFor, stockCount, type GoodId, type PriceId, type Store } from "./store.ts";
 import type { RideAccountKey } from "./profile.ts";
 import { HORNS } from "./horns.ts";
@@ -7,10 +7,10 @@ import { RIDE_UPGRADES, upgradePrice, type Gains } from "./vehicle-upgrades.ts";
 import { WORDS_MAX, PAINTS, PARTS, STICKERS, nextStep, oilState, tukRating, type PartId, type Workshop } from "./workshop.ts";
 
 export type GarageTab = "ride" | "power" | "style" | "fleet" | "store" | "books";
-export type GarageAct = { tab: GarageTab } | { mod: string } | { part: PartId } | { paint: string } | { sticker: string } | { horn: string } | { words: string } | { hire: DriverId } | { fix: number } | { part4: number } | { buy: GoodId } | { sell: number; price: PriceId } | { grow: true } | { collect: true } | { close: true };
+export type GarageAct = { tab: GarageTab } | { mod: string } | { part: PartId } | { paint: string } | { sticker: string } | { horn: string } | { words: string } | { hire: DriverId } | { post: number; hood: string } | { fix: number } | { part4: number } | { buy: GoodId } | { sell: number; price: PriceId } | { grow: true } | { collect: true } | { close: true };
 
 /** The garage screen. It draws from the save each time and reports taps back. */
-export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fleet: Fleet, store: Store, wallet: number, mine: { ride: RideAccountKey; owned: Record<string, number>; gains: Gains; top: number; base: number }, act: (event: GarageAct) => void, today = "") {
+export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fleet: Fleet, store: Store, wallet: number, roads: Array<{ id: string; name: string; standing: number }>, mine: { ride: RideAccountKey; owned: Record<string, number>; gains: Gains; top: number; base: number }, act: (event: GarageAct) => void, today = "") {
   const rating = tukRating(shop);
   const dots = (have: number, all: number) => `<span class="dots" aria-hidden="true">${Array.from({ length: all }, (_, i) => `<i class="${i < have ? "on" : ""}"></i>`).join("")}</span>`;
   const parts = PARTS.filter((card) => card.group === tab)
@@ -91,8 +91,9 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
         const down = tuk.health <= BROKEN;
         return (
           `<li><span class="icon" aria-hidden="true">${down ? "🔧" : driver.icon}</span><div><b>${tuk.name} · ${driver.title}</b>` +
-          `<small>${down ? "التوك عطلان ومستني تصليح" : `يومية ${arabic(driver.pay)} ج · في الخزنة ${arabic(tuk.safe)}`}</small>` +
-          `<span class="bar${down ? " low" : ""}" role="img" aria-label="حالة التوك ${arabic(Math.round(tuk.health))}٪"><i style="width:${Math.round(tuk.health)}%"></i></span></div>` +
+          `<small>${down ? "التوك عطلان ومستني تصليح" : `يومية ${arabic(tuk.hood ? payOn(driver.pay, roads.find((road) => road.id === tuk.hood)?.standing ?? 0) : driver.pay)} ج · في الخزنة ${arabic(tuk.safe)}`}</small>` +
+          `<span class="bar${down ? " low" : ""}" role="img" aria-label="حالة التوك ${arabic(Math.round(tuk.health))}٪"><i style="width:${Math.round(tuk.health)}%"></i></span>` +
+          `<select class="post" data-post="${index}" aria-label="منطقة ${tuk.name}"><option value="">من غير منطقة</option>${roads.map((road) => `<option value="${road.id}"${road.id === tuk.hood ? " selected" : ""}>${road.name} | +${arabic(Math.round(road.standing / 4))}٪</option>`).join("")}</select></div>` +
           (tuk.health >= 90
             ? `<em>سليم</em>`
             : store.stock[partFor(tuk.health)] > 0
@@ -183,6 +184,7 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
   on("[data-buy]", (el) => ({ buy: el.dataset.buy as GoodId }));
   on("[data-sell]", (el) => ({ sell: Number(el.dataset.sell), price: el.dataset.price as PriceId }));
   on("[data-grow]", () => ({ grow: true }));
+  host.querySelectorAll<HTMLSelectElement>("[data-post]").forEach((el) => el.addEventListener("change", () => act({ post: Number(el.dataset.post), hood: el.value })));
   on("[data-collect]", () => ({ collect: true }));
   host.querySelector<HTMLFormElement>("[data-own]")?.addEventListener("submit", (event) => {
     event.preventDefault();

@@ -37,6 +37,9 @@ import { EYES, buildCabin, type CabinKind } from "./cabin";
 import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel, swimShare, type WaterZone } from "./water";
 import { COUNTRY_PACE, buildCountryRide, isCountryRide } from "./country-rides";
 import { EXITS, MOUTH, ROAD_NAMES, inMouth, isLinked, nearOpening, openingTo, wayOut, type LinkedRoad, type Opening } from "./junction";
+import { SOCIAL_KEY, WORK_FARE, WORK_SAID, closeShift, contractOf, deliver, putOff, readSocial, sign, startWork, suits, workHere } from "./contracts";
+import { HOOD_SAID, MISSION_WORTH, earnHood, friendPrice, hoodOf, standingIn, worthOf, type HoodTrip } from "./hoods";
+import { postings, workCard } from "./work-card";
 import { RANKS, RANK_KEY, RANK_SAID, climbed, rankName, rankOf, readSeen } from "./rank";
 import { drawRanks, rankStrip } from "./rank-panel";
 import { RING_CARS, RING_SAVING, LONGEST, SET_DOWN, beyond, ringLeg, ringPace, ringTrip, waiting } from "./ring";
@@ -83,7 +86,7 @@ import { BIG_ROAD, LANE, STREET } from "./streets";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
 import { CLIPS, clipName } from "./voice-clips";
-import { addFine, collect, fixTuk, growGarage, hire, inSafe, newFleet, readFleet, workOn, type Fleet } from "./fleet";
+import { addFine, collect, fixTuk, growGarage, hire, inSafe, newFleet, postTo, readFleet, workOn, type Fleet } from "./fleet";
 import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type Store } from "./store";
 import { drawGarage, type GarageTab } from "./garage-panel";
 import { backWords, cleanWords, rainGrip, OIL_DUE, tukRating, PAINTS, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
@@ -818,6 +821,7 @@ export function mountRace(host: HTMLElement) {
   let lastCall = false;
   let workshop: Workshop = readWorkshop(null);
   let fleet: Fleet = newFleet();
+  let social = readSocial(null);
   let store: Store = newStore();
   /** What the drivers made during this shift. */
   let crewMoney = 0;
@@ -853,7 +857,7 @@ export function mountRace(host: HTMLElement) {
   let tripHorned = false;
   let driftHeld = false;
   let offerSeed = 1;
-  type LiveOffer = Offer & { pickS: number; side: number; born: number; passed: boolean; temper?: Temper; /** The part of the fare that was agreed on. */ deal?: number; /** Wants to be home before the cannon. */ iftar?: boolean; end?: Outcome["end"] };
+  type LiveOffer = Offer & { /** The company he works for. */ work?: string; pickS: number; side: number; born: number; passed: boolean; temper?: Temper; /** The part of the fare that was agreed on. */ deal?: number; /** Wants to be home before the cannon. */ iftar?: boolean; end?: Outcome["end"] };
   let lives: LiveOffer[] = [];
   let active: LiveOffer | null = null;
   let taxiMoney = 0;
@@ -874,6 +878,7 @@ export function mountRace(host: HTMLElement) {
     rider = driverNow().gender;
     workshop = readWorkshop(localStorage.getItem("hara-workshop"));
     fleet = readFleet(localStorage.getItem("hara-fleet"));
+    social = readSocial(localStorage.getItem(SOCIAL_KEY));
     store = readStore(localStorage.getItem("hara-store"));
     const savedFuel = localStorage.getItem("hara-fuel");
     const savedBody = localStorage.getItem("hara-body");
@@ -4605,6 +4610,7 @@ export function mountRace(host: HTMLElement) {
   });
 
   function returnToMenu() {
+    endWork();
     phase = "menu";
     menu.querySelector("[data-act='camera']")!.textContent = `الكاميرا: ${CAMERA_NAMES[dash.camera]}`;
     endCoach(false);
@@ -4866,7 +4872,7 @@ export function mountRace(host: HTMLElement) {
     shout("إفطار على حسابنا 🌙 شبع ونيترو كاملين", 2);
   }
 
-  const fareOnSign = (offer: LiveOffer) => Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (rushNow ? RUSH_FARE : 1) * dayFare(offer));
+  const fareOnSign = (offer: LiveOffer) => Math.round(tripFare(offer) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (rushNow ? RUSH_FARE : 1) * dayFare(offer) * (offer.work ? WORK_FARE : 1));
   /** What the news of the day and a friend's special order add to the fare. */
   const dayFare = (offer: LiveOffer) => fareToday(today, { road: trackId, meters: offer.meters }) * (offer.special ? SPECIAL_FARE : 1);
 
@@ -4888,7 +4894,7 @@ export function mountRace(host: HTMLElement) {
     ctx.textAlign = "center";
     ctx.direction = "rtl";
     ctx.font = "700 78px Cairo, Noto Naskh Arabic, sans-serif";
-    ctx.fillText(`${offer.vip ? "VIP " : ""}${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`, 230, 108, 330);
+    ctx.fillText(offer.work ? `📄 ${contractOf(offer.work)?.short ?? ""}` : `${offer.vip ? "VIP " : ""}${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`, 230, 108, 330);
     ctx.fillStyle = "#f7f1e6";
     ctx.font = "700 52px Cairo, Noto Naskh Arabic, sans-serif";
     ctx.fillText(`${arabic(offer.meters)} م   ${arabic(fare)} ج${rushNow ? " 🔥" : ""}`, 230, 190, 400);
@@ -5513,6 +5519,7 @@ export function mountRace(host: HTMLElement) {
       localStorage.setItem("hara-rival", dash.rival ? "on" : "off");
       localStorage.setItem("hara-workshop", JSON.stringify(workshop));
       localStorage.setItem("hara-fleet", JSON.stringify(fleet));
+      localStorage.setItem(SOCIAL_KEY, JSON.stringify(social));
       localStorage.setItem("hara-store", JSON.stringify(store));
       localStorage.setItem("hara-ratings", JSON.stringify(ratings));
       localStorage.setItem("hara-regulars", JSON.stringify(bonds));
@@ -5527,6 +5534,54 @@ export function mountRace(host: HTMLElement) {
     job = next;
     ({ wallet, earned } = profile.accounts[job]);
   }
+
+  /** The road he works on gets to know him, or thinks less of him. */
+  function knownBy(by: number) {
+    if (inTale() || learning()) return;
+    const next = earnHood(social.hoods, trackId, by);
+    social = { ...social, hoods: next.hoods };
+    if (next.risen) shout(`📍 بقيت ${next.risen} على ${roadName(trackId)}!`, 2.4);
+  }
+  const roadName = (id: string) => RACE_TRACKS.find((track) => track.id === id)?.name ?? "";
+  /** One trip of a contract is over. */
+  function countWork(id: string, trip: Parameters<typeof deliver>[2]) {
+    const known = contractOf(id);
+    if (!known) return;
+    const done = deliver(social, id, trip);
+    social = done.social;
+    if (done.bonus) {
+      wallet += done.bonus;
+      earned += done.bonus;
+      taxiMoney += done.bonus;
+      finishCheer();
+      haptics.bump();
+      popGoal(host, `خلّصت عقد ${known.title}`, done.bonus);
+      speak(WORK_SAID.done, "man", "glad", known.title);
+    } else if (done.counted && (known.trips < 10 || done.trips % 6 === 0)) shout(`📄 ${known.title}: ${arabic(done.trips)} من ${arabic(known.trips)}`, 1.8);
+    else if (!done.counted && known.trips < 10) shout(`📄 الرحلة دي ماتحسبتش: ${known.note}`, 2.2);
+    saveRig();
+  }
+  /** The contracts whose customers he has taken in this shift. */
+  let working = new Set<string>();
+  let shiftOpen = false;
+  function beginWork(id: string) {
+    if (working.has(id)) return;
+    working.add(id);
+    social = startWork(social, id);
+    saveRig();
+  }
+  /** The shift is over, whichever way it ended. */
+  function endWork() {
+    if (!shiftOpen || inTale() || (!working.size && taxiDrops <= 0)) return;
+    shiftOpen = false;
+    working = new Set();
+    const over = closeShift(social);
+    social = over.social;
+    saveRig();
+    if (over.lost.length) shout(`عقد ${over.lost[0]!.title} خلص وقته`, 2.4);
+  }
+
+  const RIDE_WORDS: Record<RideAccountKey, string> = { tuk: "توك توك", cargo: "تروسيكل", bus: "أتوبيس", micro: "ميكروباص", car: "تاكسي", suv: "جيب", bicycle: "عجلة", scooter: "سكوتر" };
 
   /** Counts toward the driver's own journey, and celebrates a goal at the moment it is reached. */
   function journey(kind: GoalKind, by: number | string = 1) {
@@ -5555,6 +5610,7 @@ export function mountRace(host: HTMLElement) {
     const done = career.missions.find((item) => item.id === id);
     const reward = advanceMission(career, id, amount);
     if (!reward) return;
+    knownBy(MISSION_WORTH);
     wallet += reward;
     saveRig();
     shout(`مهمة خلصت: ${done!.title} · +${arabic(reward)} ج`, 2.4);
@@ -5601,6 +5657,8 @@ export function mountRace(host: HTMLElement) {
     shiftTarget = shiftTargetFor(profile.shiftMinutes, job, stageFor(earned).level);
     bonusPaid = false;
     bonusMoney = 0;
+    working = new Set();
+    shiftOpen = true;
     reply = null;
     career = readCareer(JSON.stringify(career), dayKey());
   }
@@ -5679,6 +5737,7 @@ export function mountRace(host: HTMLElement) {
     active.rush = rushNow;
     active.iftar = ramadan && !learning() && isHurry(cityHour) && !offer.haul && riderFrom(offer.name) === "egypt";
     taxiStep = "drop";
+    if (offer.work) beginWork(offer.work);
     tripHits = 0;
     tripDrifts = 0;
     tripHorned = false;
@@ -5716,6 +5775,7 @@ export function mountRace(host: HTMLElement) {
     company = offer.haul ? null : { extra: party - 1, color: offer.color };
     if (offer.client) fareWho.textContent = `${offer.name} · لـ${offer.client}`;
     fareWhere.textContent = party > 1 && !offer.haul ? `${arabic(party)} أنفار · ${offer.ask}` : offer.ask;
+    if (offer.work) fareWhere.textContent = `📄 ${contractOf(offer.work)?.title ?? ""} | ${offer.ask}`;
     if (offer.iftar) fareWhere.textContent = `🌙 بقشيش قبل المدفع · ${offer.ask}`;
     else if (offer.rush) fareWhere.textContent = `🔥 ذروة ×${arabic(RUSH_FARE)} · ${fareWhere.textContent}`;
     fareChip.classList.remove("is-hidden");
@@ -5747,6 +5807,10 @@ export function mountRace(host: HTMLElement) {
       banter(offer.name, late ? "late" : "board", voice, late ? "mad" : "glad");
     } else if (!late && !loud && ramadan && voice !== "crate" && (offer.iftar || offerSeed % 3 === 0)) {
       speakPassenger(ramadanSays(offer.iftar ? "hurry" : "greet", voice, offerSeed), voice, 2.1, offer.iftar ? "rush" : "glad");
+    } else if (!inTale() && !learning() && !late && !loud && voice !== "crate" && offerSeed % 4 === 3 && hoodOf(standingIn(social.hoods, trackId)).index > 0) {
+      const said = HOOD_SAID[hoodOf(standingIn(social.hoods, trackId)).index - 1]![voice];
+      speakPassenger(said, voice, talkHold(said), "glad");
+      answer("welcome", voice, 2);
     } else if (!inTale() && !learning() && rankNow().level > 1 && !late && !loud && voice !== "crate" && offerSeed % 4 === 1) {
       // The street knows who he is by now.
       const said = RANK_SAID[rankNow().rank.id as keyof typeof RANK_SAID][voice];
@@ -5850,7 +5914,7 @@ export function mountRace(host: HTMLElement) {
     // A rider who gave up before the destination pays nothing.
     const base = forcedLate ? 0 : settleFare(offer, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
     const sewn = forcedLate ? 0 : stitch.bonus;
-    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1) * (offer.deal ?? 1) * dayFare(offer)) + sewn;
+    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1) * (offer.deal ?? 1) * dayFare(offer) * (offer.work ? WORK_FARE : 1)) + sewn;
     stitch = { ...stitch, bonus: 0 };
     const given = forcedLate ? 1 : tripStars({ late, over: fareAge > offer.clock, hits: tripHits, mood: voice === "crate" ? 80 : mood });
     let opened = false;
@@ -5860,6 +5924,8 @@ export function mountRace(host: HTMLElement) {
       opened = !before && opensVip(ratings);
       const friend = regularOf(offer.name);
       if (friend) bonds = afterRide(bonds, friend.id, given);
+      const seen: HoodTrip = { clean: tripHits === 0, stars: given, regular: !!friend, lost: forcedLate };
+      knownBy(worthOf(seen));
     }
     const before = earned;
     const person = voice !== "crate";
@@ -5875,6 +5941,7 @@ export function mountRace(host: HTMLElement) {
     taxiMoney += pay + tip;
     taxiDrops += 1;
     reply = null;
+    if (offer.work) countWork(offer.work, { hits: tripHits, late: forcedLate || fareAge > offer.clock, stars: given, meters: offer.meters, pay });
     saveRig();
     tone(late ? 196 : 880, 0.1, "square", 0.05);
     tone(late ? 146 : 1174, 0.18, "triangle", 0.04);
@@ -6093,7 +6160,8 @@ export function mountRace(host: HTMLElement) {
       sitAtTable(bay);
       return;
     }
-    const deals = priceToday(today, bay.kind, dealsFor(bay.kind, kitNow(), workshop.parts, bay.cart));
+    const friend = bay.kind === "gas" || bay.kind === "fix" ? standingIn(social.hoods, trackId) : 0;
+    const deals = priceToday(today, bay.kind, dealsFor(bay.kind, kitNow(), workshop.parts, bay.cart)).map((deal) => ({ ...deal, price: inTale() ? deal.price : friendPrice(deal.price, friend) }));
     const title = bay.cart === "cafe" ? "قهوة الطريق" : bay.cart === "fish" ? "مطعم السمك" : bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
     usedBay = bay.id;
     if (!deals.length) {
@@ -6616,6 +6684,17 @@ export function mountRace(host: HTMLElement) {
         const temper = !offer.haul && !offer.vip && !regularOf(offer.name) && riderFrom(offer.name) === "egypt" ? pickTemper(Math.random(), Math.random()) : null;
         if (temper) offer.temper = temper;
       }
+    if (!inTale() && !learning())
+      for (const contract of workHere(social, trackId, job)) {
+        // Two of the next customers are the company's.
+        let sent = 0;
+        for (const offer of lives) {
+          if (sent > 1 || offer.work || offer.vip || offer.via || regularOf(offer.name) || !suits(contract, { meters: offer.meters, guest: !offer.haul && riderFrom(offer.name) !== "egypt" })) continue;
+          offer.work = contract.id;
+          offer.temper = undefined;
+          sent += 1;
+        }
+      }
     loyal.clear();
     poacherPrey = null;
     poacherTalk = 0;
@@ -6993,7 +7072,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function paintGaragePanel() {
-    drawGarage(garageSheet, garageTab, workshop, fleet, store, wallet, { ride: job, owned: profile.accounts[job].upgrades, gains: gains(), top: taxiKit().stats.max, base: taxiKit().stats.max / (1 + gains().speed) }, (event) => {
+    drawGarage(garageSheet, garageTab, workshop, fleet, store, wallet, postings(social).map((id) => ({ id, name: roadName(id), standing: standingIn(social.hoods, id) })), { ride: job, owned: profile.accounts[job].upgrades, gains: gains(), top: taxiKit().stats.max, base: taxiKit().stats.max / (1 + gains().speed) }, (event) => {
       if ("close" in event) {
         closeGarage();
         return;
@@ -7033,6 +7112,9 @@ export function mountRace(host: HTMLElement) {
         fleet = { ...fleet, tuks: fleet.tuks.map((item) => (item === tuk ? { ...item, health: 100 } : item)) };
         saveRig();
         serviceSound("fix");
+      } else if ("post" in event) {
+        fleet = postTo(fleet, event.post, event.hood);
+        saveRig();
       } else if ("hire" in event || "fix" in event || "grow" in event || "collect" in event) {
         const stars = tukRating(workshop).stars;
         const done =
@@ -7126,6 +7208,7 @@ export function mountRace(host: HTMLElement) {
   function finishTaxi() {
     if (!player || finishedOnce) return;
     finishedOnce = true;
+    endWork();
     phase = "done";
     endCoach(false);
     hideTaxi();
@@ -8057,7 +8140,20 @@ export function mountRace(host: HTMLElement) {
       wallet += reward;
       shout(`جائزة ${arabic(reward)} ج`, 1.6);
     }
-    countMoney(pay + tip, tip, { clean: busHits === tripHits, far: false, vip: false });
+    const smooth = busHits === tripHits;
+    knownBy(worthOf({ clean: smooth, stars: 0, regular: false, lost: false, line: true }));
+    // On a line every passenger who gets off is one for the school.
+    const school = workHere(social, trackId, job)[0];
+    if (school && !inTale()) {
+      beginWork(school.id);
+      const more = Math.round(pay * (WORK_FARE - 1));
+      wallet += more;
+      earned += more;
+      taxiMoney += more;
+      stopCash += more;
+      countWork(school.id, { hits: smooth ? 0 : 1, late: false, stars: 5, meters: 0, pay: pay + more });
+    }
+    countMoney(pay + tip, tip, { clean: smooth, far: false, vip: false });
     busHits = tripHits;
   }
 
@@ -8698,7 +8794,7 @@ export function mountRace(host: HTMLElement) {
     updateCoach(dt);
     const lesson = learning();
     shiftElapsed += dt;
-    const day = workOn(fleet, dt);
+    const day = workOn(fleet, dt, (road) => standingIn(social.hoods, road));
     fleet = day.fleet;
     if (day.news) {
       crewMoney += day.news.earned;
@@ -10548,8 +10644,10 @@ export function mountRace(host: HTMLElement) {
   /** Who is playing, and what is in the pocket. */
   function paintMe() {
     const driver = driverNow();
-    const stars = `${ratings.length ? `⭐ ${average(ratings).toLocaleString("ar-EG")} | ` : ""}مستوى ${arabic(stageFor(earned).level)}`;
-    menu.querySelector("[data-k='me']")!.innerHTML = `${portrait(driver)}<span><b>${profile.customName || driver.name}</b><small><i style="background:#${rankNow().rank.color.toString(16).padStart(6, "0")}">${rankTitle()}</i> ${stars}</small></span>`;
+    const stars = ratings.length ? `⭐ ${average(ratings).toLocaleString("ar-EG")}` : `مستوى ${arabic(stageFor(earned).level)}`;
+    const { rank } = rankNow();
+    const ink = rank.id === "day" || rank.id === "notable" ? "#2b1a05" : "#fff";
+    menu.querySelector("[data-k='me']")!.innerHTML = `${portrait(driver)}<span><b>${profile.customName || driver.name}</b><small><i style="background:#${rank.color.toString(16).padStart(6, "0")};color:${ink}">${rankTitle()}</i> ${stars}</small></span>`;
     menu.querySelector("[data-k='purse']")!.innerHTML = `<i aria-hidden="true"></i>${arabic(wallet)} ج`;
   }
 
@@ -10936,6 +11034,23 @@ export function mountRace(host: HTMLElement) {
     const html =
       `<p class="label">مهام النهارده <small>⭐ ${fame.name} | ${arabic(career.reputation)}${fame.next ? ` / ${arabic(fame.next)}` : ""}</small></p>` +
       `<ul>${career.missions.map((item) => `<li class="${item.claimed ? "is-done" : ""}"><b>${item.claimed ? "✓ " : ""}${item.title}</b><span>${item.claimed ? "اتصرفت" : `${arabic(Math.floor(item.progress))} / ${arabic(item.goal)}`}</span><em>${arabic(item.reward)} ج</em><i style="width:${Math.round((item.progress / item.goal) * 100)}%"></i></li>`).join("")}</ul>`;
+    workCard(
+      menu.querySelector<HTMLElement>("#work-card")!,
+      social,
+      rankNow().level,
+      { id: trackId, name: roadName(trackId) },
+      roadName,
+      (contract) => contract.rides.map((ride) => RIDE_WORDS[ride]).join(" أو "),
+      (what) => {
+        if ("sign" in what) {
+          social = sign(social, what.sign, rankNow().level);
+          ensureAudio();
+          speak(WORK_SAID.sign, "man", "glad", contractOf(what.sign)?.title ?? "");
+        } else social = putOff(social, what.later);
+        saveRig();
+        paintCareer();
+      },
+    );
     for (const box of [menu.querySelector("#career"), sheet.querySelector("[data-k='finish-career']")]) if (box) box.innerHTML = html;
     const board = sheet.querySelector("[data-k='finish-career']");
     if (board) board.insertAdjacentHTML("afterbegin", `<p class="label">رحلة كفاح ${driverNow().name}</p>${goalList(life, profile.driverId, wallet)}`);

@@ -21,7 +21,10 @@ export const GARAGES = [
   { name: "جراج الحتة كلها", slots: 10, price: 45_000, shop: 320 },
 ] as const;
 
-type FleetTuk = { driver: DriverId; name: string; health: number; safe: number };
+type FleetTuk = { driver: DriverId; name: string; health: number; safe: number; /** The road he was sent to. He earns more where you are known. */ hood?: string };
+/** A quarter more at the very most. */
+const HOOD_SHARE = 400;
+export const payOn = (pay: number, standing: number) => Math.round(pay * (1 + Math.min(100, Math.max(0, standing)) / HOOD_SHARE));
 export type Fleet = { garage: number; tuks: FleetTuk[]; /** Seconds into the current day. */ clock: number; /** Workshop money waiting. */ shop: number; books: Books };
 /** What the garage cost since it opened, and what of it is not paid yet. */
 export type Books = { days: number; drivers: number; workshop: number; rent: number; licence: number; fines: number; fixes: number; owed: number };
@@ -49,7 +52,8 @@ export function readFleet(text: string | null): Fleet {
       const driver = DRIVERS.find((item) => item.id === tuk?.driver);
       if (!driver || clean.tuks.length >= GARAGES[clean.garage]!.slots) continue;
       const name = driver.names.includes(tuk.name) ? tuk.name : driver.names[0]!;
-      clean.tuks.push({ driver: driver.id, name, health: num(tuk.health, 0, 100, 100), safe: Math.round(num(tuk.safe, 0, driver.pay * SAFE_DAYS, 0)) });
+      const hood = typeof tuk.hood === "string" && /^[a-z0-9-]{2,20}$/.test(tuk.hood) ? { hood: tuk.hood } : {};
+      clean.tuks.push({ driver: driver.id, name, health: num(tuk.health, 0, 100, 100), safe: Math.round(num(tuk.safe, 0, driver.pay * SAFE_DAYS * ("hood" in hood ? 1.25 : 1), 0)), ...hood });
     }
     return clean;
   } catch {
@@ -107,8 +111,19 @@ export const addFine = (fleet: Fleet, amount: number): Fleet => ({ ...fleet, boo
 
 export type DayNews = { earned: number; broke: string[] };
 
+/** Sends one of the drivers to work on a road, or anywhere with an empty name. */
+export const postTo = (fleet: Fleet, index: number, hood: string): Fleet => ({
+  ...fleet,
+  tuks: fleet.tuks.map((tuk, i) => {
+    if (i !== index) return tuk;
+    const next = { ...tuk, hood };
+    if (!hood) delete (next as FleetTuk).hood;
+    return next;
+  }),
+});
+
 /** Runs the clock. Every finished day pays each working tuk's driver share into the safe. */
-export function workOn(fleet: Fleet, seconds: number): { fleet: Fleet; news: DayNews | null } {
+export function workOn(fleet: Fleet, seconds: number, known: (road: string) => number = () => 0): { fleet: Fleet; news: DayNews | null } {
   if (fleet.tuks.length === 0) return { fleet, news: null };
   let clock = fleet.clock + seconds;
   if (clock < WORK_DAY) return { fleet: { ...fleet, clock }, news: null };
@@ -133,12 +148,13 @@ export function workOn(fleet: Fleet, seconds: number): { fleet: Fleet; news: Day
     news.earned += added;
     tuks = tuks.map((tuk) => {
       const driver = driverOf(tuk.driver);
-      if (tuk.health <= BROKEN || tuk.safe >= driver.pay * SAFE_DAYS) return tuk;
+      const pay = tuk.hood ? payOn(driver.pay, known(tuk.hood)) : driver.pay;
+      if (tuk.health <= BROKEN || tuk.safe >= pay * SAFE_DAYS) return tuk;
       const health = Math.max(0, tuk.health - driver.wear);
       if (health <= BROKEN) news.broke.push(tuk.name);
-      news.earned += driver.pay;
-      books.drivers += driver.pay;
-      return { ...tuk, health, safe: tuk.safe + driver.pay };
+      news.earned += pay;
+      books.drivers += pay;
+      return { ...tuk, health, safe: tuk.safe + pay };
     });
   }
   return { fleet: { ...fleet, clock, shop, tuks, books }, news };
