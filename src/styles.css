@@ -3951,3 +3951,64 @@ a.download {
     grid-column: 1 / -1;
   }
 }
+
+/* Steady work */
+.career .work-note {
+  padding-top: 0;
+  background: none;
+}
+
+.work-offer {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0.25rem 0;
+  padding: 0.3rem 0.6rem 0.4rem;
+  border: 1.5px solid #4f8a3c;
+  border-radius: 0.8rem;
+}
+
+.work-offer small {
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.work-offer b {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.86rem;
+}
+
+.work-offer div {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.work-offer button {
+  min-height: 2.4rem;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.work-offer [data-sign] {
+  border-color: #6fe08a;
+  background: #2f7d46;
+  color: #fff;
+}
+
+.garage-card .post {
+  width: 100%;
+  min-height: 2.4rem;
+  margin-top: 0.35rem;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 0.6rem;
+  background: rgb(255 255 255 / 8%);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.garage-card .post option {
+  color: #17181b;
+}

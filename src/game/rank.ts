@@ -23,10 +23,10 @@ type Rank = {
 
 export const RANKS: readonly Rank[] = [
   { id: "day", icon: "💪", name: "أرزقي", color: 0xb9c0c6, life: 0, fame: 0, garage: 0, fare: 0, vip: 0, perk: "بتبدأ من الشارع، ورزقك بشغل إيدك", film: { film: "home", story: "كل الكبار بدأوا من هنا." } },
-  { id: "osta", icon: "🧢", name: "أسطى", color: 0x3f8fd0, life: 2, fame: 100, garage: 0, fare: 0.02, vip: 0, perk: "أجرة +٢٪ | الزباين بتسأل عليك", film: { film: "gift", story: "الناس بقت تسأل عليك بالاسم قبل ما تركب." } },
+  { id: "osta", icon: "🧢", name: "أسطى", color: 0x3f8fd0, life: 2, fame: 100, garage: 0, fare: 0.02, vip: 0, perk: "أجرة +٢٪ | أول عقد مع شركة", film: { film: "gift", story: "الناس بقت تسأل عليك بالاسم قبل ما تركب." } },
   { id: "boss", icon: "☕", name: "معلم", color: 0x2f9a5a, life: 4, fame: 300, garage: 0, fare: 0.03, vip: 0.03, perk: "أجرة +٣٪ | زباين VIP من غير شرط التقييم", film: { film: "feast", story: "كرسيك محجوز على القهوة، والشارع كله بياخد رأيك." } },
-  { id: "fleet", icon: "🚚", name: "صاحب أسطول", color: 0xe0812f, life: 7, fame: 550, garage: 1, fare: 0.05, vip: 0.06, perk: "أجرة +٥٪ | زباين VIP أكتر", film: { film: "fleet", story: "مركباتك ماشية في الشوارع، وبيوت مفتوحة من شغلك." } },
-  { id: "business", icon: "💼", name: "رجل أعمال", color: 0x8a4fb0, life: 9, fame: 950, garage: 2, fare: 0.065, vip: 0.09, perk: "أجرة +٦٫٥٪ | زباين VIP أكتر وأكتر", film: { film: "stage", story: "الشركات بتدوّر عليك، وكلمتك بقت عقد." } },
+  { id: "fleet", icon: "🚚", name: "صاحب أسطول", color: 0xe0812f, life: 7, fame: 550, garage: 1, fare: 0.05, vip: 0.06, perk: "أجرة +٥٪ | عقدين في نفس الوقت", film: { film: "fleet", story: "مركباتك ماشية في الشوارع، وبيوت مفتوحة من شغلك." } },
+  { id: "business", icon: "💼", name: "رجل أعمال", color: 0x8a4fb0, life: 9, fame: 950, garage: 2, fare: 0.065, vip: 0.09, perk: "أجرة +٦٫٥٪ | ٣ عقود في نفس الوقت", film: { film: "stage", story: "الشركات بتدوّر عليك، وكلمتك بقت عقد." } },
   { id: "notable", icon: "👑", name: "من كبار البلد", color: 0xf2c14e, life: 11, fame: 2000, garage: 3, fare: 0.08, vip: 0.12, perk: "أجرة +٨٪ | أكبر نصيب من زباين VIP", film: { film: "cup", story: "وصلت بالشغل والأمانة، والحتة كلها فرحانة بيك." } },
 ];
 

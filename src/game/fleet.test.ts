@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BROKEN, DRIVERS, GARAGES, SAFE_DAYS, WORK_DAY, collect, fixPrice, fixTuk, growGarage, hire, inSafe, journey, newFleet, readFleet, slotsLeft, tukPrice, workOn, type Fleet } from "./fleet.ts";
+import { BROKEN, DRIVERS, GARAGES, SAFE_DAYS, WORK_DAY, collect, fixPrice, fixTuk, growGarage, hire, inSafe, journey, payOn, postTo, newFleet, readFleet, slotsLeft, tukPrice, workOn, type Fleet } from "./fleet.ts";
 
 const withOne = (driver: "calm" | "steady" | "wild" = "steady") => hire(newFleet(), driver, 1e6, 5)!.fleet;
 
@@ -76,4 +76,14 @@ test("a saved fleet comes back, and a broken save does not crash the game", () =
   assert.equal(odd.tuks[0]!.name, "عم سيد");
   assert.equal(odd.shop, 0);
   assert.equal(odd.tuks[0]!.safe, 650);
+});
+
+test("a driver earns more where his boss is known, and the same as ever when he is sent nowhere", () => {
+  const sent = postTo(withOne(), 0, "shubra");
+  assert.equal(workOn(sent, WORK_DAY, () => 100).news!.earned, 113);
+  assert.equal(workOn(sent, WORK_DAY, () => 0).news!.earned, 90);
+  assert.equal(workOn(withOne(), WORK_DAY, () => 100).news!.earned, 90);
+  assert.equal(payOn(100, 400), 125);
+  assert.equal(readFleet(JSON.stringify(sent)).tuks[0]!.hood, "shubra");
+  assert.deepEqual(postTo(sent, 0, ""), withOne());
 });
