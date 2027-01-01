@@ -889,4 +889,5 @@ export const CLIPS: ReadonlySet<string> = new Set<string>([
   "woman-1xnvozn",
   "woman-1gb37qd",
   "woman-1xhcnc1",
+  "man-1tso0ek",
 ]);

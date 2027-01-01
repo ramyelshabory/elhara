@@ -1,9 +1,9 @@
 import * as THREE from "three";
 
-export type FoodKind = "foul" | "liver" | "koshary";
-export const isFood = (kind: string): kind is FoodKind => kind === "foul" || kind === "liver" || kind === "koshary";
+export type FoodKind = "foul" | "liver" | "koshary" | "fish";
+export const isFood = (kind: string): kind is FoodKind => kind === "foul" || kind === "liver" || kind === "koshary" || kind === "fish";
 /** How high the steam starts over each cart. */
-export const STEAM_FROM: Record<FoodKind, number> = { foul: 1.62, liver: 1.25, koshary: 1.72 };
+export const STEAM_FROM: Record<FoodKind, number> = { foul: 1.62, liver: 1.25, koshary: 1.72, fish: 1.3 };
 type Paint = (color: number, rough?: number, metal?: number) => THREE.Material;
 
 const COPPER = 0xc8763a;
@@ -12,6 +12,7 @@ const STEEL = 0xb9bec4;
 /** A street food cart. `bulbMat` glows at night and is shared by every cart. */
 export function buildFoodCart(kind: FoodKind, paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
   if (kind === "koshary") return kosharyCart(paint, bulbMat, sign);
+  if (kind === "fish") return fishHouse(paint, bulbMat, sign);
   const group = new THREE.Group();
   const foul = kind === "foul";
   const body = foul ? 0x2f6b3a : 0x9c2f2a;
@@ -83,6 +84,89 @@ export function buildFoodCart(kind: FoodKind, paint: Paint, bulbMat: THREE.Mater
   }
   add(new THREE.SphereGeometry(0.075, 7, 6), bulbMat, 0, 1.86, 0.4);
   add(new THREE.SphereGeometry(0.06, 7, 6), bulbMat, 0, 1.86, -0.6);
+  return group;
+}
+
+/** The long board over the fish restaurant. */
+export function fishSign() {
+  const board = document.createElement("canvas");
+  board.width = 1024;
+  board.height = 168;
+  const g = board.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#0d3f63";
+  g.fillRect(0, 0, 1024, 168);
+  g.strokeStyle = "#f2c14e";
+  g.lineWidth = 8;
+  g.strokeRect(8, 8, 1008, 152);
+  g.fillStyle = "#ffe9a8";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.direction = "rtl";
+  g.font = "800 104px Cairo, 'Noto Naskh Arabic', Tahoma, sans-serif";
+  g.fillText("مطعم السمك", 512, 88);
+  const tex = new THREE.CanvasTexture(board);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** The fish restaurant: a blue front on the sidewalk, fish on ice, and a charcoal grill. It opens toward -x. */
+function fishHouse(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
+  const group = new THREE.Group();
+  const shiny: THREE.Object3D[] = [];
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, turn?: [number, number, number]) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    if (turn) mesh.rotation.set(...turn);
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    if (material === bulbMat || (material as THREE.MeshStandardMaterial).metalness > 0.3) shiny.push(mesh);
+    return mesh;
+  };
+  const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rough = 0.7, metal = 0.05) => add(new THREE.BoxGeometry(w, h, d), paint(color, rough, metal), x, y, z);
+  const BLUE = 0x17689c;
+  const WHITE = 0xf6f8f6;
+
+  box(1.5, 0.1, 4, 0x8fa9b5, 0, 0.05, 0);
+  box(0.1, 2.5, 4, WHITE, 0.72, 1.25, 0);
+  for (const z of [-1.95, 1.95]) box(1.3, 2.5, 0.1, BLUE, 0.1, 1.25, z);
+  for (let i = 0; i < 6; i++) box(0.03, 0.34, 0.62, i % 2 ? 0x8fd0e6 : BLUE, 0.66, 0.34, -1.63 + i * 0.65);
+  box(1.6, 0.1, 4.1, BLUE, 0, 2.52, 0);
+  if (sign) {
+    box(0.1, 0.62, 3.5, 0x0d3f63, -0.72, 2.86, 0);
+    add(new THREE.PlaneGeometry(3.4, 0.56), sign, -0.776, 2.86, 0, [0, -Math.PI / 2, 0]).castShadow = false;
+  }
+  for (let i = 0; i < 9; i++) box(0.78, 0.04, 0.44, i % 2 ? WHITE : 0x2a90c8, -1.02, 2.3, -1.77 + i * 0.443, 0.85).rotation.z = 0.32;
+
+  // The counter: crushed ice, and the catch of the day on it.
+  box(0.62, 0.78, 2.5, BLUE, -0.42, 0.44, -0.6);
+  box(0.7, 0.05, 2.56, STEEL, -0.42, 0.86, -0.6, 0.25, 0.75);
+  box(0.6, 0.1, 2.4, 0xeaf6fb, -0.42, 0.93, -0.6, 0.35).rotation.z = 0.12;
+  const skins = [0x9fb4c2, 0xe08a6a, 0x7f97a8, 0xc9d3d8];
+  for (let i = 0; i < 14; i++) {
+    const z = -1.66 + (i % 7) * 0.35;
+    const x = i < 7 ? -0.56 : -0.28;
+    const skin = paint(skins[i % 4]!, 0.3, 0.25);
+    const fish = add(new THREE.SphereGeometry(0.1, 8, 6), skin, x, 1.01 + (i < 7 ? 0 : 0.03), z);
+    fish.scale.set(1.5, 0.45, 0.6);
+    const tail = add(new THREE.ConeGeometry(0.06, 0.1, 3), skin, x + 0.18, 1.01 + (i < 7 ? 0 : 0.03), z, [0, 0, Math.PI / 2]);
+    tail.scale.z = 0.35;
+  }
+  for (let i = 0; i < 5; i++) add(new THREE.SphereGeometry(0.045, 7, 5), paint(0xf2d33a, 0.5), -0.14, 1.06, -1.5 + i * 0.45);
+
+  // The grill, with coals under the rack and two fish on it.
+  box(0.62, 0.5, 1.0, 0x2a2c30, -0.42, 0.7, 1.28, 0.6, 0.2);
+  for (const x of [-0.66, -0.18]) for (const z of [0.86, 1.7]) box(0.05, 0.45, 0.05, 0x2a2c30, x, 0.25, z);
+  add(new THREE.BoxGeometry(0.5, 0.03, 0.88), bulbMat, -0.42, 0.945, 1.28);
+  for (let i = 0; i < 7; i++) box(0.56, 0.018, 0.018, STEEL, -0.42, 1.02, 0.92 + i * 0.12, 0.3, 0.8);
+  for (const z of [1.08, 1.45]) add(new THREE.SphereGeometry(0.13, 8, 6), paint(0x8a5a34, 0.6), -0.42, 1.06, z).scale.set(1.5, 0.4, 0.6);
+
+  // A life ring, hanging bulbs, and crates from the harbour.
+  add(new THREE.TorusGeometry(0.2, 0.06, 8, 18), paint(0xe0432f, 0.5), 0.64, 1.75, 0.95, [0, Math.PI / 2, 0]);
+  for (const z of [-1.2, 0, 1.2]) add(new THREE.SphereGeometry(0.07, 7, 6), bulbMat, -0.5, 2.2, z);
+  for (const [x, y, z] of [[0.35, 0.27, 1.5], [0.35, 0.6, 1.5], [0.35, 0.27, 0.85]] as const) box(0.5, 0.3, 0.55, 0x2f9ab0, x, y, z, 0.8);
+  group.userData.shiny = shiny;
   return group;
 }
 
@@ -210,7 +294,7 @@ export function iconTexture(kind: FoodKind | "fork" | "pin") {
   const g = board.getContext("2d");
   if (!g) return null;
   g.lineCap = "round";
-  g.fillStyle = kind === "foul" ? "#2f6b3a" : kind === "liver" ? "#9c2f2a" : kind === "koshary" ? "#1565a8" : kind === "fork" ? "#f2c14e" : "#ffffff";
+  g.fillStyle = kind === "foul" ? "#2f6b3a" : kind === "liver" ? "#9c2f2a" : kind === "koshary" ? "#1565a8" : kind === "fish" ? "#0e86b4" : kind === "fork" ? "#f2c14e" : "#ffffff";
   g.beginPath();
   g.arc(64, 64, 56, 0, Math.PI * 2);
   g.fill();
@@ -256,6 +340,21 @@ export function iconTexture(kind: FoodKind | "fork" | "pin") {
     g.lineTo(86, 98);
     g.lineTo(42, 98);
     g.closePath();
+    g.fill();
+  } else if (kind === "fish") {
+    g.fillStyle = "#f4f8fa";
+    g.beginPath();
+    g.ellipse(56, 64, 30, 17, 0, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.moveTo(80, 64);
+    g.lineTo(104, 46);
+    g.lineTo(104, 82);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "#12303f";
+    g.beginPath();
+    g.arc(42, 60, 4, 0, Math.PI * 2);
     g.fill();
   } else if (kind === "fork") {
     g.strokeStyle = "#12100e";
