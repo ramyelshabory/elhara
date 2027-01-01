@@ -1,11 +1,12 @@
 import type { DriverPreset } from "./profile.ts";
 import { arabic } from "./service-menu.ts";
-import { LIFE, nextLife, type LifeState } from "./life.ts";
+import { LIFE, goalText, nextLife, type LifeState } from "./life.ts";
 
-const STAGES = ["الأولى", "التانية", "التالتة", "الرابعة", "الخامسة", "الأخيرة"];
+const stageName = (step: number, of: number) => `المرحلة ${arabic(step + 1)} من ${arabic(of)}`;
 
 /** The home grows with each step: a room on a roof, then floors, balconies, a garden and a car at the door. */
-function home(step: number, shirt: number) {
+export function home(at: number, shirt: number) {
+  const step = Math.round((at * 5) / 11);
   const color = `#${shirt.toString(16).padStart(6, "0")}`;
   const sky = ["#5b6b8c", "#7f9bc0", "#8fc1de", "#9fd3ec", "#ffd9a0", "#ffc27a"][step]!;
   const wall = ["#a98767", "#c9a27a", "#dcb98c", "#ecd2a6", "#f6e6c8", "#fff6e2"][step]!;
@@ -42,8 +43,20 @@ const need = (state: LifeState, id: string, wallet: number) => {
   const next = nextLife(state, id, wallet);
   if (!next) return "وصل للقمة";
   if (next.ready) return "الخطوة الجاية جاهزة!";
-  return `ناقص ${[next.drops ? `${arabic(next.drops)} توصيلة` : "", next.money ? `${arabic(next.money)} ج` : ""].filter(Boolean).join(" و")}`;
+  return `ناقص ${[next.drops ? `${arabic(next.drops)} توصيلة` : "", next.money ? `${arabic(next.money)} ج` : "", next.open ? (next.open === 1 ? "هدف" : next.open === 2 ? "هدفين" : `${arabic(next.open)} أهداف`) : ""].filter(Boolean).join(" و")}`;
 };
+
+/** Everything the next step asks for, each with how far it has come. */
+export function goalList(state: LifeState, id: string, wallet: number) {
+  const next = nextLife(state, id, wallet);
+  if (!next) return "";
+  const line = (text: string, now: number, goal: number) => `<div class="${now >= goal ? "is-done" : ""}" style="--share:${Math.round((Math.min(now, goal) / Math.max(1, goal)) * 100)}%"><b>${now >= goal ? "✓ " : ""}${text}</b><span>${arabic(Math.min(now, goal))} / ${arabic(goal)}</span></div>`;
+  return (
+    `<div class="life-goals">${line("توصيلات من أول الرحلة", state[id]!.drops, next.step.drops)}` +
+    next.goals.map((goal) => line(`${goalText(goal)}`, goal.now, goal.amount)).join("") +
+    `${line("فلوس في الجيب", wallet, next.step.price)}</div>`
+  );
+}
 
 /** The short card under the drivers. */
 export function lifeCard(state: LifeState, driver: DriverPreset, wallet: number) {
@@ -52,11 +65,11 @@ export function lifeCard(state: LifeState, driver: DriverPreset, wallet: number)
   const ready = nextLife(state, driver.id, wallet)?.ready;
   return (
     `<button type="button" class="life-card${ready ? " is-ready" : ""}"><i aria-hidden="true">${now.icon}</i><span><b>رحلة كفاح ${driver.name}</b>` +
-    `<small>المرحلة ${STAGES[step]}: ${now.title} · ${need(state, driver.id, wallet)}</small></span><em aria-hidden="true">‹</em></button>`
+    `<small>${stageName(step, LIFE[driver.id]!.length)}: ${now.title} · ${need(state, driver.id, wallet)}</small></span><em aria-hidden="true">‹</em></button>`
   );
 }
 
-export function drawLife(host: HTMLElement, state: LifeState, driver: DriverPreset, wallet: number, atMenu: boolean, act: (what: "climb" | "close" | "work") => void) {
+export function drawLife(host: HTMLElement, state: LifeState, driver: DriverPreset, wallet: number, atMenu: boolean, act: (what: "climb" | "close" | "work" | { film: number }) => void) {
   const mine = state[driver.id]!;
   const steps = LIFE[driver.id]!;
   const now = steps[mine.step]!;
@@ -64,19 +77,20 @@ export function drawLife(host: HTMLElement, state: LifeState, driver: DriverPres
   const rows = steps
     .map((step, i) => {
       const done = i <= mine.step;
-      const small = done ? step.story : `${arabic(step.drops)} توصيلة · ${arabic(step.price)} ج`;
-      return `<li class="${i === mine.step ? "is-now" : done ? "is-done" : "is-locked"}"><span class="icon" aria-hidden="true">${done ? step.icon : "🔒"}</span><div><b>${step.title}</b><small>${small}</small></div>${step.perk ? `<em>${step.perk}</em>` : ""}</li>`;
+      const small = done ? step.story : `${arabic(step.drops)} توصيلة | ${arabic(step.price)} ج${step.goals.length ? ` | ${step.goals.map(goalText).join("، ")}` : ""}`;
+      return `<li class="${i === mine.step ? "is-now" : done ? "is-done" : "is-locked"}"><span class="icon" aria-hidden="true">${done ? step.icon : "🔒"}</span><div><b>${step.title}</b><small>${small}</small></div>${step.perk ? `<em>${step.perk}</em>` : ""}${done && i ? `<button type="button" data-replay="${i}" aria-label="اتفرج على فيلم ${step.title}">▶</button>` : ""}</li>`;
     })
     .join("");
   host.innerHTML =
-    `<div class="garage-card life"><header><div><b>رحلة كفاح ${driver.name}</b><small>المرحلة ${STAGES[mine.step]} · ${arabic(mine.drops)} توصيلة</small></div><strong>${arabic(wallet)} ج</strong></header>` +
-    `<div class="garage-body">${home(mine.step, driver.shirt)}<p class="story">${now.icon} ${now.story}</p><ul>${rows}</ul></div>` +
-    (next ? `<button type="button" class="collect" data-climb${next.ready ? "" : " disabled"}>${next.ready ? `اطلع خطوة: ${next.step.title} · ${arabic(next.step.price)} ج` : need(state, driver.id, wallet)}</button>` : "") +
+    `<div class="garage-card life"><header><div><b>رحلة كفاح ${driver.name}</b><small>${stageName(mine.step, steps.length)} | ${arabic(mine.drops)} توصيلة</small></div><strong>${arabic(wallet)} ج</strong></header>` +
+    `<div class="garage-body"><div class="life-now"><div>${home(mine.step, driver.shirt)}<p class="story">${now.icon} ${now.story}</p></div>` +
+    (next ? `<div><p class="label">عشان توصل لـ «${next.step.title}»</p>${goalList(state, driver.id, wallet)}</div>` : "") +
+    `</div><ul>${rows}</ul></div><div class="life-actions">` +
+    (next?.ready ? `<button type="button" class="collect" data-climb>اطلع خطوة: ${next.step.title} | ${arabic(next.step.price)} ج</button>` : "") +
     (atMenu && next && !next.ready ? `<button type="button" class="collect" data-work>جهّز وردية مع ${driver.name}</button>` : "") +
-    `<button type="button" class="close" data-close>تمام، ارجع</button></div>`;
+    `<button type="button" class="close" data-close>تمام، ارجع</button></div></div>`;
   host.querySelector("[data-climb]")?.addEventListener("click", () => act("climb"));
+  host.querySelectorAll<HTMLElement>("[data-replay]").forEach((el) => el.addEventListener("click", () => act({ film: Number(el.dataset.replay) })));
   host.querySelector("[data-work]")?.addEventListener("click", () => act("work"));
   host.querySelector("[data-close]")!.addEventListener("click", () => act("close"));
-  // The picture of the home stays in view until the list is long.
-  if (mine.step > 2) host.querySelector(".is-now")?.scrollIntoView({ block: "nearest" });
 }

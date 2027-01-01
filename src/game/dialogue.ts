@@ -38,6 +38,7 @@ const FEAR: string[] = [
   "يا ساتر استر! هتموتنا يا أسطى!",
   "بالراحة ربنا يباركلك يا أسطى، أنا عندي عيال!",
   "يا لهوي! امسك الدركسيون كويس يا أسطى!",
+  "يا لهوي! امسك الجادون كويس يا أسطى!",
 ];
 const REPLIES: Record<TalkKind, string[]> = {
   thrill: ["ده لسه التقيل جاي، {r:استمتع|استمتعي} بالرحلة!", "{d:ملك|ملكة} الشارع يا {r:باشا|هانم}!"],
@@ -47,7 +48,7 @@ const REPLIES: Record<TalkKind, string[]> = {
   ],
   question: [
     "ثواني وهنكون هناك، الطريق سالك!",
-    "{r:متقلقش|متقلقيش}، أنا {d:عارف|عارفة} كل اختصارات الحارة!",
+    "{r:متقلقش|متقلقيش}، أنا {d:عارف|عارفة} كل الاختصارات!",
   ],
   sorry: ["معلش يا {r:باشا|هانم}، الزحمة صعبة!", "حاضر، من عينيا!"],
   welcome: ["{r:اتفضل يا باشا، نوّرت|اتفضلي يا هانم، نوّرتي}!", "يلا بينا، هيلا هوب!"],
@@ -55,16 +56,18 @@ const REPLIES: Record<TalkKind, string[]> = {
 
 /** What the driver says to the rival and to himself. */
 export const DRIVER_LINES = { beat: "مش هتلحقني يا نجم!", climb: "أيوه بقى، خطوة لقدام!" };
+/** What people shout when the journey moves on, and what the driver says about it. */
+export const LIFE_CHEER = { man: "ألف مبروك يا أسطى! تستاهل كل خير!", woman: "زغرودة للأسطى! مبروك يا أجدع أسطى!", drive: "التعب ما راحش على الفاضي!", goal: "هدف جديد اتحقق! يلا على اللي بعده!" };
 export const RIVAL_LINES = { steal: "الزبون ده بتاعي يا نجم!", start: "الشارع ده بتاعي يا أسطى!" };
 export const LOYAL = { man: "لأ، أنا مستني الأسطى!", woman: "لأ، أنا مستنية الأسطى!" };
 
 export const gendered = (text: string, driver: RiderVoice, rider: RiderVoice) =>
   text.replace(/\{([dr]):([^|}]*)\|([^}]*)\}/g, (_, who: string, man: string, woman: string) => ((who === "d" ? driver : rider) === "woman" ? woman : man));
 
-export function pickDialogue(kind: TalkKind, seed: number, driver: RiderVoice = "man", rider: RiderVoice = "man") {
+export function pickDialogue(kind: TalkKind, seed: number, driver: RiderVoice = "man", rider: RiderVoice = "man", bars = false) {
   const at = Math.abs(Math.trunc(seed));
   const say = (line: string) => gendered(line, driver, rider);
-  const asked = kind === "thrill" ? THRILL[at % 3]! : kind === "fear" ? FEAR[at % 3]! : null;
+  const asked = kind === "thrill" ? THRILL[at % 3]! : kind === "fear" ? FEAR.filter((line) => !line.includes(bars ? "الدركسيون" : "الجادون"))[at % 3]! : null;
   const reply = say(REPLIES[kind][at % REPLIES[kind].length]!);
   return { rider: asked ? say(asked) : null, driver: reply };
 }
@@ -82,6 +85,6 @@ export const SPOKEN: Array<{ voice: "man" | "woman"; text: string }> = [
     ...[...THRILL, ...FEAR].map((line) => ({ voice: rider, text: gendered(line, driver, rider) })),
     ...Object.values(REPLIES).flat().map((line) => ({ voice: driver, text: gendered(line, driver, rider) })),
   ])),
-  ...BOTH.flatMap((voice) => [...Object.values(DRIVER_LINES), LOYAL[voice]].map((text) => ({ voice, text }))),
+  ...BOTH.flatMap((voice) => [...Object.values(DRIVER_LINES), LOYAL[voice], LIFE_CHEER[voice], LIFE_CHEER.drive, LIFE_CHEER.goal].map((text) => ({ voice, text }))),
   ...Object.values(RIVAL_LINES).map((text) => ({ voice: "man" as const, text })),
 ];

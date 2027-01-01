@@ -59,3 +59,19 @@ test("each jolt has its own line, and a hurried rider cheers the nitro", () => {
   assert.match(rideLine("woman", "smooth", false, 0)!, /معلمين/);
   assert.equal(rideLine("crate", "hit", false, 0), null);
 });
+
+test("nobody names a vehicle they are not in", () => {
+  const names = { tuk: /توكتوك/, car: /تاكسي/, suv: /الجيب/, scooter: /اسكوتر/, bus: /أتوبيس/, micro: /ميكروباص/ };
+  const parts = { scooter: /الكبوت|القزاز|العربية دي/, tuk: /الكبوت/ } as Record<string, RegExp>;
+  for (const ride of Object.keys(names) as Array<keyof typeof names>) {
+    const said = new Set<string>();
+    for (let salt = 0; salt < 60; salt++) for (const voice of ["man", "woman"] as const) {
+      for (const event of ["nitro", "brake", "turn", "hit", "smooth"] as const) said.add(rideLine(voice, event, false, salt, ride)!);
+      for (const late of [true, false]) said.add(dropLine(voice, { late, hits: 1, horned: false, drifts: 0 }, salt, ride));
+    }
+    const all = [...said].join("\n");
+    assert.match(all, names[ride], ride);
+    for (const [other, name] of Object.entries(names)) if (other !== ride) assert.doesNotMatch(all, name, `${ride} / ${other}`);
+    if (parts[ride]) assert.doesNotMatch(all, parts[ride]!, ride);
+  }
+});

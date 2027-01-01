@@ -30,11 +30,3 @@ export function readRatings(text: string | null): number[] {
     return [];
   }
 }
-
-/** Who the important customers are. They keep their name, and say who sent them. */
-export const VIP_TRIPS = [
-  { dest: "الفندق", ask: "نزيل الفندق · أجرة مضاعفة" },
-  { dest: "المطار", ask: "رجل أعمال رايح المطار" },
-  { dest: "الشركة", ask: "عنده اجتماع مهم في الشركة" },
-  { dest: "المؤتمر", ask: "ضيف مؤتمر · أجرة مضاعفة" },
-] as const;

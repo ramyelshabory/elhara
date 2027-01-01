@@ -45,16 +45,18 @@ export function afterRide(bonds: Bonds, id: RegularId, stars: number): Bonds {
 }
 
 /** One of them stands among the customers on most rounds. A woman rider only sits behind a woman on a scooter, and a man behind a man. */
-export function sendRegular(offers: Offer[], bonds: Bonds, turn: number, woman?: boolean): Offer[] {
+export function sendRegular(offers: Offer[], bonds: Bonds, turn: number, woman?: boolean, sight = ""): Offer[] {
   if (turn % 3 === 2) return offers;
   const who = REGULARS.filter((person) => woman === undefined || (person.voice === "woman") === woman);
   const person = who[turn % who.length];
   const at = (turn * 7 + 1) % offers.length;
   const offer = offers[at];
   if (!person || !offer) return offers;
+  // He came to see the country, so he goes to whatever this road is known for.
+  const dest = (person.id === "john" && sight) || person.dest;
   const special = (bonds[person.id] ?? 0) >= TRUST && turn % 2 === 0;
   const out = offers.slice();
-  out[at] = { ...offer, name: person.name, dest: person.dest, color: person.color, perk: person.perk, party: 1, ask: special ? `⭐ طلب خاص: ${person.special}` : `${person.icon} ${person.name} رايح ${person.dest}`.replace("رايح", person.voice === "woman" ? "رايحة" : "رايح"), special };
+  out[at] = { ...offer, name: person.name, dest, color: person.color, perk: person.perk, party: 1, ask: special ? `⭐ طلب خاص: ${person.special}` : `${person.icon} ${person.name} رايح ${dest}`.replace("رايح", person.voice === "woman" ? "رايحة" : "رايح"), special };
   return out;
 }
 

@@ -126,7 +126,7 @@ export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts, cart?: FoodKind
   const shelf: Deal[] = [{ id: "water", icon: "💧", name: "زجاجة مياه", note: "شبع +١٥٪", price: 5, gain: { food: pct(kit.food + 15) } }];
   shelf.push({ id: "energy", icon: "⚡", name: "مشروب طاقة", note: "يملا النيترو فورًا", price: 20, gain: { nitro: 1 } });
   shelf.push({ id: "coffee", icon: "☕", name: "قهوة للزبون", note: "يصبر ١٠ ثواني زيادة", price: 12, gain: { patience: kit.patience + 10 } });
-  if (kit.fresh < FRESH_TRIPS) shelf.push({ id: "fresh", icon: "🌲", name: "معطر توكتوك", note: "بقشيش أعلى ٣ مشاوير", price: 25, gain: { fresh: FRESH_TRIPS } });
+  if (kit.fresh < FRESH_TRIPS) shelf.push({ id: "fresh", icon: "🌲", name: "معطر جو", note: "بقشيش أعلى ٣ مشاوير", price: 25, gain: { fresh: FRESH_TRIPS } });
   if (!kit.errand) shelf.push({ id: "errand", icon: "🛍️", name: "طلبات زبون", note: `الزبون الجاي يدفع ${arabic(ERRAND_PAYS)} ج`, price: 25, gain: { errand: true } });
   return shelf;
 }
