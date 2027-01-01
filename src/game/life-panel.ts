@@ -65,7 +65,7 @@ export function lifeCard(state: LifeState, driver: DriverPreset, wallet: number)
   const ready = nextLife(state, driver.id, wallet)?.ready;
   return (
     `<button type="button" class="life-card${ready ? " is-ready" : ""}"><i aria-hidden="true">${now.icon}</i><span><b>رحلة كفاح ${driver.name}</b>` +
-    `<small>${stageName(step, LIFE[driver.id]!.length)}: ${now.title} · ${need(state, driver.id, wallet)}</small></span><em aria-hidden="true">‹</em></button>`
+    `<small>${stageName(step, LIFE[driver.id]!.length)}: ${now.title} | ${need(state, driver.id, wallet)}</small></span><em aria-hidden="true">‹</em></button>`
   );
 }
 

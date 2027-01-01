@@ -56,6 +56,8 @@ import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, pickFr
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
 import { guestPays, sendToGiza, sendAcross, sendFar, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
+import { ICONS, menuPicture } from "./menu-icons";
+import { portrait } from "./portraits";
 import { inCairo, placeOffers, sightOn, vipTrip } from "./places";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { CLEAN_STOP, JAM_CLOCK, LINE_BACK, OFFICER, RED_FINE, SIGNAL_LINES, STOP, lightAt, nearSignal, paceToLine } from "./signals";
@@ -515,71 +517,78 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' data-act='gear-up' aria-label='غيار أطلع'>+</button>" +
     "</div>";
 
-  /** A row that shows what is picked and opens to change it. */
-  const fold = (id: string, name: string) =>
-    `<button type='button' class='fold' data-fold='${id}' data-on='shift' data-from='2' aria-expanded='false'><b>${name}</b><small data-now='${id}'></small></button>`;
+  const rideCard = (id: RideAccountKey, name: string) =>
+    `<button type='button' class='choice${id === "tuk" ? " selected" : ""}' data-job='${id}'><img src='${menuPicture(`ride-${id}`)}' alt='' width='84' height='50'><b>${name}</b></button>`;
+  const pageKey = (id: "ride" | "who" | "road" | "jobs" | "garage", name: string, from: number) =>
+    `<button type='button' data-page='${id}' data-from='${from}' aria-pressed='false'>${ICONS[id]}<span>${name}</span></button>`;
   const menu = document.createElement("div");
   menu.className = "menu";
   menu.innerHTML =
-    "<div class='card'>" +
-    "<button type='button' class='sound-key' data-sound></button>" +
-    "<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p></div>" +
-    "<div class='crash-card is-hidden'><p>اللعبة وقفت فجأة المرة اللي فاتت. تحب تبعت تقرير يساعدنا نصلّحها؟</p><button type='button' data-act='notes'>شوف التقرير</button><button type='button' data-act='notes-no'>مش دلوقتي</button></div>" +
-    "<div id='gift-card' data-from='1'></div>" +
-    "<p class='ramadan-row is-hidden' data-from='1'></p>" +
-    "<p class='welcome' data-only='0'>توك توك وشارع وزباين. أول مشوار هنعلّمك فيه كل حاجة.</p>" +
+    "<div class='card home'>" +
+    "<div class='home-top'>" +
+    `<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p><img src='${menuPicture("ride-tuk")}' alt=''></div>` +
+    "<div class='home-keys'><button type='button' class='sound-key' data-sound></button>" +
+    `<button type='button' class='set-key' data-page='set' aria-pressed='false' aria-label='الإعدادات'>${ICONS.set}</button>` +
+    "<p class='purse' data-k='purse' data-from='1'></p></div>" +
+    "<button type='button' class='me' data-k='me' data-from='1'></button>" +
+    "</div>" +
     "<div class='tabs' data-from='1'>" +
-    "<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'><b>وردية</b><small>حمّل ووصّل واكسب</small></button>" +
-    "<button type='button' class='choice' data-tab='rise' aria-pressed='false'><b>رحلة كفاح</b><small data-k='rise-note'></small></button>" +
+    `<button type='button' class='choice selected' data-tab='shift' aria-pressed='true'>${ICONS.clock}<span><b>وردية</b><small>حمّل ووصّل واكسب</small></span></button>` +
+    `<button type='button' class='choice' data-tab='rise' aria-pressed='false'>${ICONS.rise}<span><b>رحلة كفاح</b><small data-k='rise-note'></small></span></button>` +
     // The race is off the menu, and waits here to come back inside a journey.
     "<button type='button' class='is-hidden' data-mode='taxi'></button><button type='button' class='is-hidden' data-mode='race'></button>" +
     "</div>" +
-    "<div id='jobs' data-on='shift' data-from='1'>" +
-    "<p class='label'>اختار مركبتك</p>" +
+    "<div class='pages' data-on='shift' data-from='1'>" +
+    pageKey("ride", "المركبة", 1) + pageKey("who", "السواق", 2) + pageKey("road", "الطريق", 2) + pageKey("jobs", "المهام", 1) + pageKey("garage", "الجراج", 1) +
+    "</div>" +
+    "<div class='home-body'>" +
+    "<div class='crash-card is-hidden'><p>اللعبة وقفت فجأة المرة اللي فاتت. تحب تبعت تقرير يساعدنا نصلّحها؟</p><button type='button' data-act='notes'>شوف التقرير</button><button type='button' data-act='notes-no'>مش دلوقتي</button></div>" +
+    "<p class='welcome' data-only='0'>توك توك وشارع وزباين. أول مشوار هنعلّمك فيه كل حاجة.</p>" +
+    "<div data-body='ride' data-from='1'>" +
+    "<div id='jobs'>" +
     "<div class='choices rides'>" +
-    "<button type='button' class='choice selected' data-job='tuk'><i aria-hidden='true'>🛺</i><b>توك توك</b><small>من راكب لـ ٣</small></button>" +
-    "<button type='button' class='choice' data-job='cargo'><i aria-hidden='true'>📦</i><b>تروسيكل</b><small>نقل بضاعة</small></button>" +
-    "<button type='button' class='choice' data-job='bus'><i aria-hidden='true'>🚌</i><b>أتوبيس</b><small>١٠ ركاب ومحطات</small></button>" +
-    "<button type='button' class='choice' data-job='micro'><i aria-hidden='true'>🚐</i><b>ميكروباص</b><small>حمّل من أي حتة</small></button>" +
-    "<button type='button' class='choice' data-job='car'><i aria-hidden='true'>🚕</i><b>تاكسي</b><small>عربية المدينة</small></button>" +
-    "<button type='button' class='choice' data-job='suv'><i aria-hidden='true'>🚙</i><b>جيب SUV</b><small>فخمة وأجرتها أعلى</small></button>" +
-    "<button type='button' class='choice' data-job='scooter'><i aria-hidden='true'>🛵</i><b>سكوتر</b><small>راكب واحد وراك</small></button>" +
-    "<button type='button' class='choice' data-job='bicycle'><i aria-hidden='true'>🚲</i><b>عجلة</b><small>من غير بنزين</small></button>" +
+    rideCard("tuk", "توك توك") + rideCard("cargo", "تروسيكل") + rideCard("bus", "أتوبيس") + rideCard("micro", "ميكروباص") + rideCard("car", "تاكسي") + rideCard("suv", "جيب SUV") + rideCard("scooter", "سكوتر") + rideCard("bicycle", "عجلة") +
     "</div>" +
     "<div class='choices suv-paints is-hidden' id='suv-paints'></div>" +
     "<p class='hint' data-k='job-hint'></p>" +
     "</div>" +
+    "<div id='gearbox' class='is-hidden' data-on='shift'>" +
+    "<p class='label'>ناقل العربية</p>" +
+    "<div class='choices rules'>" +
+    "<button type='button' class='choice selected' data-box='auto'><b>أوتوماتيك</b><small>الغيار لوحده</small></button>" +
+    "<button type='button' class='choice' data-box='manual'><b>مانيوال</b><small>أنت اللي تغيّر</small></button>" +
+    "</div>" +
+    "</div>" +
+    "</div>" +
     "<p class='label' data-on='rise'>كفاح سواق: اختار مين يكبر</p>" +
-    fold("who", "السواق") +
-    "<div class='choices drivers' id='drivers' data-fold-body='who'></div>" +
+    "<div data-body='who' data-rise>" +
+    "<div class='choices drivers' id='drivers'></div>" +
+    "<label class='name-row' data-on='shift'><span>اسمك في اللعبة</span><input id='driver-name' type='text' autocomplete='off' enterkeyhint='done' maxlength='" + NAME_MAX + "'></label>" +
+    "</div>" +
     "<div data-on='rise'><div id='life-card'></div><p class='label'>قصص كاملة</p><div id='story-card'></div><div id='legend-card'></div></div>" +
-    "<div data-on='shift'>" +
-    "<label class='name-row' data-fold-body='who'><span>اسمك في اللعبة</span><input id='driver-name' type='text' autocomplete='off' enterkeyhint='done' maxlength='" + NAME_MAX + "'></label>" +
-    fold("road", "الطريق والجو") +
-    "<div data-fold-body='road'>" +
-    "<p class='label'>الطريق</p>" +
+    "<div data-body='road'>" +
     "<div class='choices tracks' id='tracks'></div>" +
-    "<p class='label'>الجو</p>" +
     "<div class='choices weathers' id='weathers'></div>" +
+    "<p class='hint' data-k='weather-note'></p>" +
     "</div>" +
+    "<div data-body='jobs'>" +
     "<div id='shift-time'>" +
-    fold("time", "وقت الوردية") +
-    "<div data-fold-body='time'>" +
-    "<p class='label'><small data-k='target-hint'></small></p>" +
     "<div class='choices minutes' id='minutes'></div>" +
-    "</div></div>" +
-    "<div id='career' class='career' data-from='1'></div>" +
-    "<div id='garage' data-from='1'>" +
-    "<button type='button' class='download' data-act='garage'>الجراج · التعديلات والسواقين والمخزن</button>" +
-    "<div id='tuk-shop'>" +
-    fold("tuk", "التوكتوك بتاعك") +
-    "<div class='choices variants' id='garage-list' data-fold-body='tuk'></div></div>" +
+    "<p class='label'><small data-k='target-hint'></small></p>" +
     "</div>" +
-    fold("set", "الإعدادات") +
-    "<div data-fold-body='set'>" +
+    "<div id='career' class='career'></div>" +
+    "<div id='gift-card'></div>" +
+    "<p class='ramadan-row is-hidden'></p>" +
+    "</div>" +
+    "<div data-body='garage'><div id='garage'>" +
+    "<button type='button' class='download' data-act='garage'>افتح الجراج: التعديلات والسواقين والمخزن</button>" +
+    "<div id='tuk-shop'><p class='label'>التوكتوك بتاعك</p>" +
+    "<div class='choices variants' id='garage-list'></div></div>" +
+    "</div></div>" +
+    "<div data-body='set'>" +
     "<button type='button' class='download' data-act='lesson'>إعادة شرح اللعب</button>" +
     "<button type='button' class='download' data-act='cool'></button>" +
-    "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم · لتجربة الموبايل</button>" +
+    "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم</button>" +
     "<button type='button' class='download' data-act='camera'></button>" +
     "<button type='button' class='download' data-act='haggle'></button>" +
     "<button type='button' class='download' data-act='ramadan'></button>" +
@@ -599,7 +608,8 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='choice' data-gfx='medium'><b>رسوم وسط</b><small>متوازنة</small></button>" +
     "<button type='button' class='choice' data-gfx='high'><b>رسوم عالية</b><small>تفاصيل</small></button>" +
     "</div>" +
-    "</div>" +
+    "<p class='hint keys-hint'>W بنزين | S فرامل | A D دوران | Shift نيترو | فرامل وأنت لفّ تعمل انجراف</p>" +
+    "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca و Kokoro · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0 · الخطوط: Lalezar و Cairo · OFL</p>" +
     "</div>" +
     "<div id='race-only' class='is-hidden'>" +
     "<p class='label'>شروط السباق</p>" +
@@ -623,20 +633,13 @@ export function mountRace(host: HTMLElement) {
     "<p class='label'>الشكل والسرعة</p>" +
     "<div class='choices variants' id='variants'></div>" +
     "</div>" +
-    "<div id='gearbox' class='is-hidden' data-on='shift'>" +
-    "<p class='label'>ناقل العربية</p>" +
-    "<div class='choices rules'>" +
-    "<button type='button' class='choice selected' data-box='auto'><b>أوتوماتيك</b><small>الغيار لوحده</small></button>" +
-    "<button type='button' class='choice' data-box='manual'><b>مانيوال</b><small>أنت اللي تغيّر</small></button>" +
-    "</div>" +
-    "</div>" +
-    "<button type='button' class='go' data-act='start' data-on='shift'>العب</button>" +
     "<p class='locked' data-k='locked'></p>" +
     "<button type='button' class='open-all' data-act='open-all'>افتح كل الاختيارات دلوقتي</button>" +
-    "<p class='hint keys-hint' data-on='shift'>W بنزين · S فرامل · A D دوران · Shift نيترو · فرامل وأنت لفّ تعمل انجراف</p>" +
-    "<p class='hint' data-from='1'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca و Kokoro · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0</p>" +
     "<p class='best is-hidden' data-k='best'></p>" +
-    "</div>";
+    "</div>" +
+    "<button type='button' class='go' data-act='start' data-on='shift'><b>العب</b><small data-k='plan' data-from='1'></small></button>" +
+    "</div>" +
+    `<button type='button' class='radio-chip' data-act='radio' data-from='1'>${ICONS.radio}<span><b>اليوم لايف</b><small></small></span></button>`;
 
   const sheet = document.createElement("div");
   sheet.className = "sheet is-hidden";
@@ -3723,7 +3726,7 @@ export function mountRace(host: HTMLElement) {
     ahead.y = 0;
     if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, -1);
     ahead.normalize();
-    const dist = (viewH > viewW ? 7.4 : 5.8) + (kit.family === "bus" ? 3.2 : kit.family === "car" ? 0.8 : 0);
+    const dist = (viewH > viewW ? 7.4 : 4.7) + (kit.family === "bus" ? 3.2 : kit.family === "car" ? 0.8 : 0);
     showcase.root.position.copy(camera.position).addScaledVector(ahead, dist);
     showcase.root.position.y = 0;
     const face = Math.atan2(ahead.x, ahead.z);
@@ -4518,6 +4521,7 @@ export function mountRace(host: HTMLElement) {
     touch.classList.add("is-hidden");
     gearBox.classList.add("is-hidden");
     menu.classList.remove("is-hidden");
+    paintRadioChip();
     document.body.classList.remove("is-driving");
     hideTaxi();
     goalPin.hide();
@@ -8818,7 +8822,7 @@ export function mountRace(host: HTMLElement) {
       previewT += dt;
       // The picked vehicle stands in the street next to the menu card: above it on an upright phone, beside it elsewhere.
       if (viewH > viewW && viewW < 800) camera.setViewOffset(viewW, viewH, 0, viewH * 0.31, viewW, viewH);
-      else camera.setViewOffset(viewW, viewH, -viewW * 0.2, 0, viewW, viewH);
+      else camera.setViewOffset(viewW, viewH, -viewW * 0.245, 0, viewW, viewH);
       const point = sampleAt(24 + previewT * 1.1);
       camera.up.set(0, 1, 0);
       camera.position.set(point.x, 2.1, point.z);
@@ -9769,7 +9773,7 @@ export function mountRace(host: HTMLElement) {
 
   const coolKey = menu.querySelector<HTMLButtonElement>("[data-act='cool']")!;
   const paintCoolKey = () => {
-    coolKey.textContent = cool ? "توفير البطارية: شغال | ٣٠ إطار وموبايل أبرد" : "توفير البطارية: مقفول";
+    coolKey.textContent = cool ? "توفير البطارية: شغال" : "توفير البطارية: مقفول";
     coolKey.setAttribute("aria-pressed", String(cool));
   };
   coolKey.addEventListener("click", () => {
@@ -9950,7 +9954,7 @@ export function mountRace(host: HTMLElement) {
     if (!tracks || !shapes) return;
     tracks.innerHTML = RACE_TRACKS.map((track) => {
       const on = track.id === trackId ? " selected" : "";
-      return `<button type="button" class="choice${on}" data-track="${track.id}"><b>${track.name}</b><small>${track.detail}</small></button>`;
+      return `<button type="button" class="choice${on}" data-track="${track.id}"><img src="${menuPicture(`road-${track.id}`)}" alt="" width="126" height="72"><b>${track.name}</b><small>${track.detail}</small></button>`;
     }).join("");
     shapes.innerHTML = variantsOf(vehicle)
       .map((item) => {
@@ -9966,6 +9970,7 @@ export function mountRace(host: HTMLElement) {
         if (!next) return;
         loadRoad(next.id, weatherId);
         paintChoices();
+        paintPlayer();
         showBest();
       });
     });
@@ -10017,7 +10022,7 @@ export function mountRace(host: HTMLElement) {
         paintJob();
       }),
     );
-    if (jobHint) jobHint.textContent = `${JOB_HINTS[job]} في المحفظة ${arabic(wallet)} ج · مستوى ${arabic(stageFor(earned).level)}.`;
+    if (jobHint) jobHint.textContent = `${JOB_HINTS[job]}`;
   };
   const nameBox = menu.querySelector<HTMLInputElement>("#driver-name")!;
   /** Draws a row of choices and reports the picked one. */
@@ -10032,7 +10037,7 @@ export function mountRace(host: HTMLElement) {
     const at = menu.querySelector<HTMLElement>("#drivers")!.scrollLeft;
     chips(
       "#drivers",
-      DRIVERS.map((driver) => ({ id: driver.id, html: `<i style="--shirt:#${driver.shirt.toString(16).padStart(6, "0")}" aria-hidden="true">${driver.gender === "girl" ? "👩" : driver.id === "d3" ? "👴" : "👨"}</i><b>${driver.name}</b><small>${driver.perk}</small>` })),
+      DRIVERS.map((driver) => ({ id: driver.id, html: `${portrait(driver)}<span><b>${driver.name.replace("الأسطى ", "")}</b><small>${driver.perk}</small></span>` })),
       profile.driverId,
       (id) => {
         profile.driverId = id;
@@ -10054,7 +10059,7 @@ export function mountRace(host: HTMLElement) {
       },
     );
     const target = shiftTargetFor(profile.shiftMinutes, job, stageFor(earned).level);
-    menu.querySelector("[data-k='target-hint']")!.textContent = `الهدف ${arabic(target)} ج · بونص ${arabic(Math.round(target * 0.25))} عند ٧٠٪`;
+    menu.querySelector("[data-k='target-hint']")!.textContent = `الهدف ${arabic(target)} ج | بونص ${arabic(Math.round(target * 0.25))} عند ٧٠٪`;
     chips(
       "#weathers",
       Object.values(WEATHERS).map((item) => ({ id: item.id, html: `<i aria-hidden="true">${item.icon}</i><b>${item.label}</b><small>${item.note}</small>` })),
@@ -10067,12 +10072,20 @@ export function mountRace(host: HTMLElement) {
         paintPlayer();
       },
     );
-    const now = (id: string, text: string) => (menu.querySelector(`[data-now='${id}']`)!.textContent = text);
-    now("who", driverNow().name);
-    now("road", `${RACE_TRACKS.find((track) => track.id === trackId)?.name ?? ""} · ${WEATHERS[weatherId].label}`);
-    now("time", profile.shiftMinutes ? `${arabic(profile.shiftMinutes)} ${profile.shiftMinutes > 10 ? "دقيقة" : "دقايق"}` : "مفتوحة");
+    const minutes = profile.shiftMinutes ? `${arabic(profile.shiftMinutes)} ${profile.shiftMinutes > 10 ? "دقيقة" : "دقايق"}` : "وردية مفتوحة";
+    menu.querySelector("[data-k='plan']")!.textContent = `${RACE_TRACKS.find((track) => track.id === trackId)?.name ?? ""} | ${WEATHERS[weatherId].label} | ${minutes}`;
+    menu.querySelector("[data-k='weather-note']")!.textContent = `${RACE_TRACKS.find((track) => track.id === trackId)?.detail ?? ""} | الجو: ${WEATHERS[weatherId].note}`;
+    paintMe();
     paintStage();
     paintCareer();
+  }
+
+  /** Who is playing, and what is in the pocket. */
+  function paintMe() {
+    const driver = driverNow();
+    const stars = ratings.length ? `⭐ ${average(ratings).toLocaleString("ar-EG")}` : fameOf(career.reputation).name;
+    menu.querySelector("[data-k='me']")!.innerHTML = `${portrait(driver)}<span><b>${profile.customName || driver.name}</b><small><i>مستوى ${arabic(stageFor(earned).level)}</i> ${stars}</small></span>`;
+    menu.querySelector("[data-k='purse']")!.innerHTML = `<i aria-hidden="true"></i>${arabic(wallet)} ج`;
   }
 
   /** Deliveries made with every driver, in the free game. */
@@ -10402,7 +10415,7 @@ export function mountRace(host: HTMLElement) {
     career = readCareer(JSON.stringify(career), dayKey());
     const fame = fameOf(career.reputation);
     const html =
-      `<p class="label">مهام النهارده <small>⭐ ${fame.name} · ${arabic(career.reputation)}${fame.next ? ` / ${arabic(fame.next)}` : ""}</small></p>` +
+      `<p class="label">مهام النهارده <small>⭐ ${fame.name} | ${arabic(career.reputation)}${fame.next ? ` / ${arabic(fame.next)}` : ""}</small></p>` +
       `<ul>${career.missions.map((item) => `<li class="${item.claimed ? "is-done" : ""}"><b>${item.claimed ? "✓ " : ""}${item.title}</b><span>${item.claimed ? "اتصرفت" : `${arabic(Math.floor(item.progress))} / ${arabic(item.goal)}`}</span><em>${arabic(item.reward)} ج</em><i style="width:${Math.round((item.progress / item.goal) * 100)}%"></i></li>`).join("")}</ul>`;
     for (const box of [menu.querySelector("#career"), sheet.querySelector("[data-k='finish-career']")]) if (box) box.innerHTML = html;
     const board = sheet.querySelector("[data-k='finish-career']");
@@ -10449,7 +10462,7 @@ export function mountRace(host: HTMLElement) {
       menu.querySelector("#career")?.classList.toggle("is-hidden", playMode !== "taxi");
       syncGearMenu();
       const go = menu.querySelector<HTMLButtonElement>("[data-act='start']");
-      if (go) go.textContent = playMode === "taxi" ? "العب" : "ابدأ السباق";
+      if (go) go.querySelector("b")!.textContent = playMode === "taxi" ? "العب" : "ابدأ السباق";
       paintGarage();
     });
   });
@@ -10463,14 +10476,41 @@ export function mountRace(host: HTMLElement) {
     });
   };
   menu.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((button) => button.addEventListener("click", () => showTab(button.dataset.tab!)));
-  showTab("shift");
-  menu.querySelectorAll<HTMLButtonElement>("[data-fold]").forEach((button) =>
+  const homeBody = menu.querySelector<HTMLElement>(".home-body")!;
+  /** The pages of a shift: one is open at a time, so nothing has to be scrolled for. */
+  const showPage = (page: string) => {
+    menu.dataset.page = page;
+    menu.querySelectorAll<HTMLButtonElement>("button[data-page]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.page === page);
+      el.setAttribute("aria-pressed", String(el.dataset.page === page));
+    });
+    homeBody.scrollTop = 0;
+  };
+  menu.querySelectorAll<HTMLButtonElement>("button[data-page]").forEach((button) =>
     button.addEventListener("click", () => {
-      const open = button.getAttribute("aria-expanded") !== "true";
-      button.setAttribute("aria-expanded", String(open));
-      menu.querySelectorAll(`[data-fold-body='${button.dataset.fold}']`).forEach((body) => body.classList.toggle("is-open", open));
+      showTab("shift");
+      // The settings key closes them again.
+      showPage(button.dataset.page === "set" && menu.dataset.page === "set" ? "ride" : button.dataset.page!);
     }),
   );
+  menu.querySelector("[data-k='me']")!.addEventListener("click", () => {
+    showTab("shift");
+    if (openStage() > 1) showPage("who");
+  });
+  showTab("shift");
+  showPage("ride");
+  const radioChip = menu.querySelector<HTMLButtonElement>("[data-act='radio']")!;
+  function paintRadioChip() {
+    const on = dash.radio !== "off";
+    radioChip.querySelector("small")!.textContent = on ? "شغّالة في الوردية" : "مقفولة";
+    radioChip.setAttribute("aria-pressed", String(on));
+  }
+  radioChip.addEventListener("click", () => {
+    dash.radio = dash.radio === "off" ? "host" : "off";
+    dashboard.paint();
+    paintRadioChip();
+  });
+  paintRadioChip();
   menu.querySelector("[data-act='open-all']")!.addEventListener("click", () => {
     try {
       localStorage.setItem("hara-open", "all");

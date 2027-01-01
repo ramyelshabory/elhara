@@ -43,11 +43,12 @@ for (const name of readdirSync(voicesDir)) {
   if (name.endsWith(".mp3")) models[name] = readFileSync(join(voicesDir, name)).toString("base64");
 }
 
-const adsDir = join(root, "public", "ads");
+// The boards of the street, and the pictures of the start screen.
 const ads = {};
-for (const name of readdirSync(adsDir)) {
-  if (!name.endsWith(".webp")) continue;
-  ads[name] = `data:image/webp;base64,${readFileSync(join(adsDir, name)).toString("base64")}`;
+for (const dir of ["ads", "menu"]) {
+  for (const name of readdirSync(join(root, "public", dir))) {
+    if (name.endsWith(".webp")) ads[name] = `data:image/webp;base64,${readFileSync(join(root, "public", dir, name)).toString("base64")}`;
+  }
 }
 
 const style = readFileSync(join(outDir, "game.css"), "utf8");
