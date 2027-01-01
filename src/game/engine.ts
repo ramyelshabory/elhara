@@ -53,7 +53,10 @@ import { OIL_DUE, tukRating, PAINTS, STICKERS, buyPart, fareWith, fuelSaving, jo
 import { loadAssets, type Assets, type PersonKind, type RideFile } from "./assets";
 import { Cast, newPerson, type Want } from "./cast";
 import type { CharacterAnimator, Clip } from "./character-animator";
-import { PARTS, benchPlace, bindTuk, bodyPitch, type TukRig } from "./tuk-rig";
+import { PARTS, benchPlace, bindTuk, type TukRig } from "./tuk-rig";
+import { SPRINGS, exhaustRate, gripHold, leanForward, leanOut, newSpring, skidDepth, slipShare, speedTremble, stepSpring, viewAngle, wheelLift, type Spring } from "./feel";
+import { makePuffs, makeSkids, rearLamps, softSpot } from "./drive-fx";
+import { BLOOM_KEY, makeBloom } from "./bloom";
 import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
 import { bakeColors, flatten, mergeStatic, thin } from "./merge-static";
 import { SEATS, STEP_TIME, STOP_HALF, busyStop, layStops, leavingAt, newLine, nextStop, passTime, throughDoor, type BusLine } from "./bus";
@@ -545,6 +548,7 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' class='download' data-act='camera'></button>" +
     "<button type='button' class='download' data-act='haggle'></button>" +
     "<button type='button' class='download' data-act='ramadan'></button>" +
+    "<button type='button' class='download' data-act='bloom'></button>" +
     "<button type='button' class='download' data-act='notes'>تقارير الأعطال</button>" +
     "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
     "<div class='choices times'>" +
@@ -1216,7 +1220,7 @@ export function mountRace(host: HTMLElement) {
     visual.add(person.root);
     const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 16), contactMat);
     blob.rotation.x = -Math.PI / 2;
-    blob.position.y = 0.03;
+    blob.position.y = 0.075;
     root.add(blob);
     return { root, visual, wheels, rider: person };
   }
@@ -1255,7 +1259,7 @@ export function mountRace(host: HTMLElement) {
     const blob = new THREE.Mesh(new THREE.CircleGeometry(1.4, 18), contactMat);
     blob.rotation.x = -Math.PI / 2;
     blob.scale.set(0.8, 1.7, 1);
-    blob.position.y = 0.03;
+    blob.position.y = 0.075;
     root.add(blob);
     root.userData.doors = doors;
     return { root, visual, wheels, rider: person };
@@ -1305,7 +1309,7 @@ export function mountRace(host: HTMLElement) {
     const blob = new THREE.Mesh(new THREE.CircleGeometry(1.5, 18), contactMat);
     blob.rotation.x = -Math.PI / 2;
     blob.scale.set(0.8, 1.75, 1);
-    blob.position.y = 0.03;
+    blob.position.y = 0.075;
     root.add(blob);
     root.userData.doors = doors;
     return { root, visual, wheels, rider: person };
@@ -1468,7 +1472,7 @@ export function mountRace(host: HTMLElement) {
     const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 18), contactMat);
     blob.rotation.x = -Math.PI / 2;
     blob.scale.set(look.blob[0], look.blob[1], 1);
-    blob.position.y = 0.03;
+    blob.position.y = 0.075;
     root.add(blob);
     root.userData.rig = rig;
     if (kit.family === "tuktuk") root.userData.fit = look.fit;
@@ -1859,7 +1863,7 @@ export function mountRace(host: HTMLElement) {
       contactMat,
     );
     blob.rotation.x = -Math.PI / 2;
-    blob.position.y = 0.025;
+    blob.position.y = 0.075;
     root.add(blob);
 
     return { root, visual, wheels, rider: person };
@@ -1900,10 +1904,16 @@ export function mountRace(host: HTMLElement) {
   fill.position.set(16, 9, -12);
   scene.add(fill);
 
+  const contactSpot = softSpot(0.45);
   const contactMat = new THREE.MeshBasicMaterial({
-    color: 0x12161a,
+    color: 0x0a0c0f,
     transparent: true,
-    opacity: 0.4,
+    opacity: 0.9,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    // Dark under the middle and gone at the edge, so the wheels sit on the road.
+    alphaMap: contactSpot,
     depthWrite: false,
   });
   const rearGlowMat = new THREE.MeshStandardMaterial({
@@ -1916,6 +1926,7 @@ export function mountRace(host: HTMLElement) {
   const tailMat = rearGlowMat.clone();
   tailMat.color.setHex(0xb01010);
   tailMat.emissive.setHex(0xff1408);
+  if (contactSpot) disposables.push(contactSpot);
   disposables.push(contactMat, rearGlowMat, tailMat);
 
   /** Two red lamps on the back of a tuk-tuk. */
@@ -2117,7 +2128,6 @@ export function mountRace(host: HTMLElement) {
   let armsR: THREE.InstancedMesh;
   let pants: THREE.InstancedMesh;
   let hair: THREE.InstancedMesh;
-  let motes: THREE.Mesh[] = [];
 
   let windowGlow: THREE.MeshStandardMaterial | null = null;
   let curtainGlow: THREE.MeshStandardMaterial | null = null;
@@ -2690,7 +2700,6 @@ export function mountRace(host: HTMLElement) {
     });
     city.clear();
     persons = [];
-    motes = [];
     streetLights = [];
     lampSpots.length = 0;
     const theme = RACE_TRACKS.find((track) => track.id === trackId)?.theme ?? "hara";
@@ -3163,13 +3172,6 @@ export function mountRace(host: HTMLElement) {
     pools.instanceMatrix.needsUpdate = true;
     city.add(poleMesh, bulbMesh, pools);
 
-    motes = [];
-    for (let i = 0; i < 14; i++) {
-      const mote = new THREE.Mesh(new THREE.SphereGeometry(0.045, 4, 4), mat(0xefd2a4, 1));
-      mote.visible = false;
-      city.add(mote);
-      motes.push(mote);
-    }
 
     const bannerTex = makeSignTexture("النهاية", "#12141a", "#f2c14e");
     const bannerMat = new THREE.MeshStandardMaterial({
@@ -3334,7 +3336,7 @@ export function mountRace(host: HTMLElement) {
       person.z = at.z + at.rz * out;
     }
 
-    mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
+    mergeStatic(city, [...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
 
     ramadanGlow = null;
     if (pickups) {
@@ -3606,6 +3608,66 @@ export function mountRace(host: HTMLElement) {
     for (const wheel of showcase.wheels) wheel.pivot.rotation.x = previewT * 1.2 * (wheel.roll ?? 1);
   }
 
+  let bloom: ReturnType<typeof makeBloom> | null = null;
+  // What the tyres, the pipe and the metal leave behind.
+  const skids = makeSkids();
+  const puffs = makePuffs();
+  scene.add(skids.mesh, puffs.points);
+  disposables.push(skids, puffs);
+  let tailLamps: ReturnType<typeof rearLamps> | null = null;
+  let slipNow = 0;
+  let smokeDue = 0;
+  let pipeDue = 0;
+  let dustDue = 0;
+  let scrapeCd = 0;
+
+  /** Metal on stone or on metal. */
+  function scrapeAt(x: number, z: number) {
+    if (scrapeCd > 0) return;
+    scrapeCd = 0.28;
+    sparks.burst(x, 0.42, z);
+  }
+
+  function driveEffects(me: Actor, dt: number, gas: boolean, braked: boolean, drifting: boolean) {
+    scrapeCd = Math.max(0, scrapeCd - dt);
+    const [wide, long] = HULL[me.kind];
+    const fx = -Math.sin(me.yaw);
+    const fz = -Math.cos(me.yaw);
+    const twoWheels = me.kind === "scooter" || me.kind === "bicycle";
+    const dry = swimNow < 0.3;
+    const depth = dry ? skidDepth(me.speed, me.lat, braked, drifting) * (weatherId === "rainy" ? 0.35 : 1) : 0;
+    const back = long * 0.62;
+    const sides = twoWheels ? [0] : [-1, 1];
+    smokeDue = depth > 0.45 ? smokeDue + dt * 15 : 0;
+    const smoke = smokeDue >= 1;
+    if (smoke) smokeDue -= 1;
+    sides.forEach((side, i) => {
+      const x = me.x - fx * back - fz * side * wide * 0.78;
+      const z = me.z - fz * back + fx * side * wide * 0.78;
+      skids.mark(i, x, z, depth, me.kind === "bus" ? 0.24 : twoWheels ? 0.08 : 0.13);
+      if (smoke) puffs.add(x, 0.16, z, "tyre", depth, fx * me.speed * 0.12, fz * me.speed * 0.12);
+    });
+    skids.update(dt);
+    if (dry && me.kind !== "bicycle") {
+      pipeDue += dt * exhaustRate(gas, me.speed, boosting);
+      if (pipeDue >= 1) {
+        pipeDue %= 1;
+        const side = wide * 0.5;
+        puffs.add(me.x - fx * (long + 0.05) - fz * side, me.kind === "bus" ? 0.42 : 0.3, me.z - fz * (long + 0.05) + fx * side, "pipe", gas || boosting ? 1 : 0.6, fx * (me.speed * 0.45 - 0.5), fz * (me.speed * 0.45 - 0.5));
+      }
+    }
+    // A little dust behind the wheels, never on a wet road.
+    if (dry && weatherId !== "rainy" && Math.abs(me.speed) > 6) {
+      dustDue += dt * 5;
+      if (dustDue >= 1) {
+        dustDue %= 1;
+        const side = (Math.random() * 2 - 1) * wide;
+        puffs.add(me.x - fx * long - fz * side, 0.18, me.z - fz * long + fx * side, "dust", 1, fx * me.speed * 0.2, fz * me.speed * 0.2);
+      }
+    }
+    puffs.update(dt, renderer.domElement.height, 1 - night * 0.55);
+  }
+
   function spawnActor(variant: Variant, who: RiderId, x: number, z: number, cruise: number, isPlayer = false): Actor {
     const built = buildVehicle(variant.family, who, variant, isPlayer);
     for (const wheel of built.wheels) mergeStatic(wheel.pivot, [], true);
@@ -3713,7 +3775,15 @@ export function mountRace(host: HTMLElement) {
     }
   }
 
-  function syncActor(actor: Actor, dt: number, steerVisual: number) {
+  /** The springs of each vehicle, and where its last bump was. */
+  const weights = new WeakMap<Actor, { pitch: Spring; roll: Spring; bumpAt: number; level: number[] }>();
+  const weightOf = (actor: Actor) => {
+    let weight = weights.get(actor);
+    if (!weight) weights.set(actor, (weight = { pitch: newSpring(), roll: newSpring(), bumpAt: -99, level: actor.wheels.map((wheel) => wheel.pivot.position.y) }));
+    return weight;
+  };
+
+  function syncActor(actor: Actor, dt: number, steerVisual: number, boosted = false, sliding = false) {
     actor.root.position.set(actor.x, actor.hop, actor.z);
     actor.hop = Math.max(0, actor.hop - dt * 1.6);
     actor.root.rotation.set(0, actor.yaw, 0);
@@ -3721,18 +3791,28 @@ export function mountRace(host: HTMLElement) {
     const rigged = actor.root.userData.rig as TukRig | undefined;
     // A two-wheeler leans into the bend as a whole. On the rest only the body leans, so the wheels stay on the road.
     const twoWheels = actor.kind === "scooter" || actor.kind === "bicycle";
-    const tilt = !rigged ? -steerVisual * 0.22 : twoWheels ? clamp(steerVisual, -1.2, 1.2) * 0.32 * Math.min(1, Math.abs(actor.speed) / 7) : 0;
+    const weight = weightOf(actor);
+    const accel = clamp((actor.speed - (actor.lastSpeed ?? actor.speed)) / Math.max(dt, 0.001), -22, 22);
+    actor.lastSpeed = actor.speed;
+    const { stiff, damp } = SPRINGS[actor.kind];
+    const dip = stepSpring(weight.pitch, leanForward(actor.kind, accel, boosted), stiff, damp, dt);
+    const sway = stepSpring(weight.roll, leanOut(actor.kind, steerVisual, actor.speed, sliding), stiff * 0.6, damp, dt);
+    const tilt = !rigged ? -sway : twoWheels ? clamp(steerVisual, -1.2, 1.2) * 0.32 * Math.min(1, Math.abs(actor.speed) / 7) : 0;
     actor.visual.rotation.z = THREE.MathUtils.damp(actor.visual.rotation.z, tilt, 5, dt);
     actor.spin -= (actor.speed / 0.36) * dt;
-    for (const w of actor.wheels) w.pivot.rotation.x = w.roll ? -actor.spin * (0.36 / w.radius) * w.roll : actor.spin;
+    const way = -actor.spin * 0.36;
+    actor.wheels.forEach((w, i) => {
+      w.pivot.rotation.x = w.roll ? -actor.spin * (0.36 / w.radius) * w.roll : actor.spin;
+      // The front wheel meets the bump first, and the back one a moment later.
+      const since = way - weight.bumpAt - (/Back/.test(w.pivot.name) ? 1.9 : 0);
+      w.pivot.position.y = weight.level[i]! + wheelLift(way, i, since / 0.9) * (rigged ? 1 : 0.5);
+    });
+    if (!rigged) actor.visual.rotation.x = -dip;
     if (rigged) {
       const side = rigged.facesPlusZ ? 1 : -1;
-      const pace = Math.min(1, Math.abs(actor.speed) / 6);
       for (const part of rigged.steer) part.rotation.y = THREE.MathUtils.damp(part.rotation.y, steerVisual * (twoWheels ? 0.3 : actor.kind === "moto" ? 0.36 : 0.5), 9, dt);
-      const accel = clamp((actor.speed - (actor.lastSpeed ?? actor.speed)) / Math.max(dt, 0.001), -22, 22);
-      actor.lastSpeed = actor.speed;
-      rigged.body.rotation.x = THREE.MathUtils.damp(rigged.body.rotation.x, bodyPitch(accel) * side, 6, dt);
-      rigged.body.rotation.z = THREE.MathUtils.damp(rigged.body.rotation.z, twoWheels ? 0 : steerVisual * (actor.kind === "bus" ? 0.045 : actor.kind === "car" ? 0.05 : 0.09) * pace * side, 5, dt);
+      rigged.body.rotation.x = dip * side;
+      rigged.body.rotation.z = sway * side;
       const crank = actor.root.userData.crank as THREE.Object3D | undefined;
       if (crank) {
         // One turn of the pedals for every four and a half meters, and the feet stay on them.
@@ -6460,6 +6540,7 @@ export function mountRace(host: HTMLElement) {
           if (push.side !== 0) me.speed *= 0.82;
           scratch(6);
           shake = Math.max(shake, 0.32);
+          scrapeAt((me.x + x) / 2, (me.z + z) / 2);
           thud();
           shout("خبطت العربية!", 0.7);
         }
@@ -6537,6 +6618,7 @@ export function mountRace(host: HTMLElement) {
     me.speed *= 0.6;
     scratch(6);
     shake = Math.max(shake, 0.32);
+    scrapeAt((me.x + poacher.x) / 2, (me.z + poacher.z) / 2);
     thud();
     shout("خبطت المنافس!", 0.7);
   }
@@ -7711,6 +7793,10 @@ export function mountRace(host: HTMLElement) {
     applyAtmosphere();
     player = spawnActor(kit, rider, start.x + start.rx * playerLane, start.z + start.rz * playerLane, 0, true);
     if (playMode === "taxi") dressRide(player);
+    tailLamps?.dispose();
+    tailLamps = rearLamps(player.root, tailMat, player.kind !== "scooter" && player.kind !== "bicycle");
+    skids.clear();
+    slipNow = 0;
     player.yaw = start.yaw;
     player.along = startS;
     player.baseX = playerLane;
@@ -8165,8 +8251,10 @@ export function mountRace(host: HTMLElement) {
       const riderOn = playMode === "taxi" && passenger?.phase === "sit";
       if (!riderOn && sayCd <= 0) say("يا سلام على اللفة يا معلم!");
     } else {
-      player.lat += steer * player.speed * 0.55 * dt;
-      player.lat *= Math.exp(-5.5 * grip * grip * dt);
+      // A quick tap of the wheel holds. A long hard turn at top speed lets the back go a little.
+      slipNow = THREE.MathUtils.damp(slipNow, swimNow > 0.5 ? 0 : slipShare(steer, player.speed, stats.max), 2.6, dt);
+      player.lat += steer * player.speed * (0.55 + 0.2 * slipNow) * dt;
+      player.lat *= Math.exp(-gripHold(slipNow) * grip * grip * dt);
     }
 
     const fx = -Math.sin(player.yaw);
@@ -8184,6 +8272,7 @@ export function mountRace(host: HTMLElement) {
       player.z -= hit.rz * sign * excess;
       const intoWall = (-Math.sin(player.yaw) * hit.rx - Math.cos(player.yaw) * hit.rz) * sign;
       if (intoWall > 0.15) player.speed *= 0.96;
+      if (intoWall > 0.1 && Math.abs(player.speed) > 4 && swimNow < 0.5) scrapeAt(player.x + hit.rx * sign * 0.7, player.z + hit.rz * sign * 0.7);
       player.lat *= 0.6;
       shake = Math.max(shake, 0.16);
       if (sayCd <= 0 && intoWall > 0.25) {
@@ -8290,7 +8379,10 @@ export function mountRace(host: HTMLElement) {
           if (actor === player) say("القطة في السكة!");
         } else if (hazard.kind === "bump") {
           actor.speed *= 0.78;
-          actor.hop = 0.22;
+          actor.hop = 0.1;
+          const weight = weightOf(actor);
+          weight.bumpAt = -actor.spin * 0.36;
+          weight.pitch.pace -= 0.9 * Math.min(1, Math.abs(actor.speed) / 7);
           if (actor === player) {
             scratch(4, true);
             shake = Math.max(shake, 0.3);
@@ -8342,7 +8434,8 @@ export function mountRace(host: HTMLElement) {
     }
 
     raceTime += dt;
-    syncActor(player, dt, drifting ? steer * 1.7 : steer);
+    syncActor(player, dt, drifting ? steer * 1.7 : steer, boosting, drifting);
+    driveEffects(player, dt, throttle > 0 && brake === 0, brake > 0, drifting);
     if (playMode === "taxi" && hungry) player.rider.head.rotation.x = 0.42;
     for (const rival of rivals) syncActor(rival, dt, 0);
 
@@ -8442,7 +8535,7 @@ export function mountRace(host: HTMLElement) {
     const tall = camera.aspect < 0.8;
     const bus = me.kind === "bus";
     const near = dash.camera === "close" ? 0.66 : 1;
-    const dist = near * ((bus ? 8.4 : me.kind === "car" ? 5.6 : 4.7)) + (tall ? 0.9 : 0) + Math.min(1.1, Math.abs(me.speed) * 0.06);
+    const dist = near * ((bus ? 8.4 : me.kind === "car" ? 5.6 : 4.7)) + (tall ? 0.9 : 0) + Math.min(1.1, Math.abs(me.speed) * 0.06) - (boosting ? 0.35 : 0);
     const shoulder = 0.35;
     camDesired.set(me.x - fx * dist + rx * shoulder, ((tall ? 2.75 : 2.3) + (bus ? 1.75 : 0)) * (near < 1 ? 0.84 : 1), me.z - fz * dist + rz * shoulder);
     const inside = dash.camera === "cabin" && !handling?.own;
@@ -8463,35 +8556,35 @@ export function mountRace(host: HTMLElement) {
       // While the goods are carried, the camera swings out so the shop is in the picture too.
       serveView = THREE.MathUtils.damp(serveView, handling?.own ? 1 : 0, 3.2, dt);
       if (handling?.own) camDesired.set(me.x - fx * (tall ? 7 : 5) - rx * 3.4, 3.5, me.z - fz * (tall ? 7 : 5) - rz * 3.4);
-      camera.position.lerp(camDesired, 1 - Math.exp(-4.2 * dt));
+      // It falls back when the vehicle pulls away, and never so far that the vehicle gets lost.
+      camera.position.lerp(camDesired, 1 - Math.exp(-(4.2 + Math.abs(me.speed) * 0.22) * dt));
       const ahead = 6.5 * (1 - serveView);
       look.set(me.x + fx * ahead + rx * 1.3 * serveView, (tall ? 0.95 : 0.85) + low, me.z + fz * ahead + rz * 1.3 * serveView);
     }
     const roll = -steer * (inside ? 0.03 : 0.09) * speedFactor;
     camera.up.set(Math.sin(roll), Math.cos(roll), 0);
     camera.lookAt(look);
-    const targetFov = inside ? (tall ? 84 : 66) + Math.min(5, Math.abs(me.speed) * 0.3) : (tall ? 60 : 54) + Math.min(9, Math.abs(me.speed) * 0.5);
-    camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-2.5 * dt));
+    const targetFov = inside ? (tall ? 84 : 66) + Math.min(5, Math.abs(me.speed) * 0.3) + (boosting ? 5 : 0) : viewAngle(tall ? 60 : 54, me.speed, boosting);
+    camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-(boosting ? 4 : 2.5) * dt));
     camera.updateProjectionMatrix();
     placeTalk(dt);
+    const tremble = swimNow > 0.5 ? 0 : speedTremble(me.speed) * (boosting ? 1.5 : 1);
+    if (tremble > 0) {
+      camera.position.x += Math.sin(raceTime * 47) * tremble;
+      camera.position.y += Math.sin(raceTime * 61) * tremble;
+    }
     if (shake > 0) {
       camera.position.x += (Math.random() - 0.5) * shake;
       camera.position.y += (Math.random() - 0.5) * shake * 0.35;
       shake = Math.max(0, shake - dt);
     }
 
-    if (Math.abs(me.speed) > 6) {
-      const mote = motes[Math.floor(raceTime * 30) % motes.length]!;
-      mote.visible = true;
-      mote.position.set(
-        me.x - fx * 1.2 + (Math.random() - 0.5) * 1.4,
-        0.15 + Math.random() * 0.4,
-        me.z - fz * 1.2 + (Math.random() - 0.5) * 1.4,
-      );
-    }
-
     updateSky(dt, player.x, player.z, player.yaw, phase === "race");
-    tailMat.emissiveIntensity = brake > 0 ? 3.2 : 0.25 + night * 1.1;
+    // The same pedal brakes and reverses, so the white lamps take over once it rolls back.
+    const backing = me.speed < -0.15;
+    const braking = brake > 0 && !backing;
+    tailMat.emissiveIntensity = braking ? 5.5 : 0.25 + night * 1.1;
+    tailLamps?.set(braking, backing, night);
 
     crowdEnergy = Math.max(0, crowdEnergy - dt);
     if (finishedOnce) {
@@ -8554,6 +8647,7 @@ export function mountRace(host: HTMLElement) {
 
   function useDetail() {
     renderer.setPixelRatio(drawRatio());
+    bloom?.fit();
     castRoom = roomFor();
     setView();
     // The first moments after a change are spent on the change itself.
@@ -8601,7 +8695,11 @@ export function mountRace(host: HTMLElement) {
     }
     moveStreet(phase === "paused" ? 0 : delta);
     animatePeople(delta);
-    renderer.render(scene, camera);
+    if (bloom) {
+      renderer.info.autoReset = false;
+      renderer.info.reset();
+      bloom.render(night);
+    } else renderer.render(scene, camera);
     if (showPerf) {
       const info = renderer.info.render;
       perf.textContent = `${Math.round(fps)} fps · ${pickedQuality ? "" : `درجة ${arabic(detail.level + 1)}/${arabic(DETAIL.length)} · `}${info.calls} رسم · ${Math.round(info.triangles / 1000)} ألف مثلث`;
@@ -8622,6 +8720,7 @@ export function mountRace(host: HTMLElement) {
     viewW = w;
     viewH = h;
     renderer.setSize(w, h, false);
+    bloom?.fit();
   }
   resize();
   const ro = new ResizeObserver(() => resize());
@@ -8927,6 +9026,21 @@ export function mountRace(host: HTMLElement) {
     paintHaggleKey();
   });
   paintHaggleKey();
+
+  const bloomKey = menu.querySelector<HTMLButtonElement>("[data-act='bloom']")!;
+  const setBloom = (on: boolean) => {
+    bloom?.dispose();
+    bloom = on ? makeBloom(renderer, scene, camera, quality !== "low") : null;
+    if (!on) renderer.info.autoReset = true;
+    bloomKey.textContent = on ? "توهج اللمبات: شغال" : "توهج اللمبات: مقفول · للموبايل القوي";
+    bloomKey.setAttribute("aria-pressed", String(on));
+  };
+  bloomKey.addEventListener("click", () => {
+    setBloom(!bloom);
+    writeLocal(BLOOM_KEY, bloom ? "on" : "off");
+  });
+  setBloom(readLocal(BLOOM_KEY) === "on");
+  disposables.push({ dispose: () => bloom?.dispose() });
 
   const ramadanKey = menu.querySelector<HTMLButtonElement>("[data-act='ramadan']")!;
   function paintRamadan() {

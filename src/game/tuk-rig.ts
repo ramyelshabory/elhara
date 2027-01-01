@@ -67,8 +67,3 @@ export function bindTuk(model: THREE.Object3D, parts: readonly string[] = TUK_PA
 export function benchPlace(index: number, riders: number) {
   return (index - (riders - 1) / 2) * 0.4;
 }
-
-/** How far the body dips under braking and squats under gas, in radians. */
-export function bodyPitch(accel: number) {
-  return Math.max(-0.03, Math.min(0.055, -accel * 0.0045));
-}
