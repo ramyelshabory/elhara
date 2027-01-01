@@ -1095,6 +1095,10 @@
   border-color: var(--gold);
 }
 
+.menu .home .rank-strip {
+  border-color: var(--rank);
+}
+
 .menu .home .life-card.is-ready {
   border-color: #6fe08a;
   background: rgb(79 170 90 / 30%);

@@ -145,8 +145,8 @@ const confetti = (count: number) => many(count, (i) => `<i style="left:${(i * 37
 const BEATS = [3000, 4800, 5200];
 
 /** Plays the film over everything. It goes on by itself, and a tap moves it to the next part. */
-export function playFilm(host: HTMLElement, film: { driver: DriverPreset; ride: RideAccountKey; at: number; home: string }, on: { beat?: (beat: number) => void; end: () => void }) {
-  const steps = LIFE[film.driver.id]!;
+export function playFilm(host: HTMLElement, film: { driver: DriverPreset; ride: RideAccountKey; at: number; home: string; /** Another ladder than the steps of his life. */ rank?: { steps: LifeStep[]; top: string } }, on: { beat?: (beat: number) => void; end: () => void }) {
+  const steps = film.rank?.steps ?? LIFE[film.driver.id]!;
   const step = steps[film.at]!;
   const before = steps[film.at - 1];
   const shot: Shot = { driver: film.driver, ride: film.ride, step, home: film.home };
@@ -154,12 +154,12 @@ export function playFilm(host: HTMLElement, film: { driver: DriverPreset; ride: 
   const box = document.createElement("div");
   box.className = "life-film";
   box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", `فيلم رحلة كفاح: ${step.title}`);
+  box.setAttribute("aria-label", `${film.rank ? "فيلم الرتبة" : "فيلم رحلة كفاح"}: ${step.title}`);
   const art = (inner: string) => `<svg viewBox="-140 -64 920 424" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${inner}</svg>`;
   const parts = [
     { art: () => roadShot(shot), words: `<small>${film.driver.name} كان هنا</small><b>${before ? `${before.icon} ${before.title}` : step.title}</b>`.replace("كان", film.driver.gender === "girl" ? "كانت" : "كان"), bits: 0 },
     { art: () => SHOTS[step.film](shot), words: `<b>${step.icon} ${step.title}</b><p>${step.story}</p>`, bits: 26 },
-    { art: () => stairShot(shot, film.at, steps.length), words: `<small>${top ? "وصلت القمة!" : `المرحلة ${arabic(film.at + 1)} من ${arabic(steps.length)}`}</small><b>${top ? "👑 رحلة كفاح اكتملت" : "خطوة لقدام!"}</b>${step.perk ? `<em>${step.perk}</em>` : ""}`, bits: top ? 90 : 44 },
+    { art: () => stairShot(shot, film.at, steps.length), words: `<small>${top ? "وصلت القمة!" : `${film.rank ? "الرتبة" : "المرحلة"} ${arabic(film.at + 1)} من ${arabic(steps.length)}`}</small><b>${top ? (film.rank?.top ?? "👑 رحلة كفاح اكتملت") : film.rank ? "رتبة جديدة!" : "خطوة لقدام!"}</b>${step.perk ? `<em>${step.perk}</em>` : ""}`, bits: top ? 90 : 44 },
   ];
   let beat = -1;
   let timer = 0;

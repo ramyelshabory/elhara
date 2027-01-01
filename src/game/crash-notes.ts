@@ -1,7 +1,7 @@
 /** What went wrong, kept on the phone. Nothing leaves it unless the player presses send. */
 export const NOTES_KEY = "hara-notes";
 export const RUN_KEY = "hara-running";
-export const GAME_VERSION = "53";
+export const GAME_VERSION = "54";
 const NOTES_MAX = 10;
 
 export type Note = { at: string; what: string; where: string; doing: string; times: number };
