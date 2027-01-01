@@ -1,28 +1,66 @@
-/** The settings page of the start screen. The engine listens to the buttons by their `data-` names. */
+const PARTS = [
+  ["pic", "الصورة"],
+  ["sound", "الصوت"],
+  ["play", "اللعب"],
+  ["phone", "الجهاز"],
+] as const;
+
+const key = (act: string, words = "") => `<button type='button' class='download' data-act='${act}'>${words}</button>`;
+const choice = (data: string, name: string) => `<button type='button' class='choice' ${data}><b>${name}</b></button>`;
+
+/** The settings page of the start screen, in four parts. The engine listens to the buttons by their `data-` names. */
 export const settingsPage = () =>
   "<div data-body='set'>" +
-  "<button type='button' class='download' data-act='lesson'>إعادة شرح اللعب</button>" +
-  "<button type='button' class='download' data-act='cool'></button>" +
-  "<button type='button' class='download' data-act='perf' aria-pressed='false'>عدّاد سرعة الرسم</button>" +
-  "<button type='button' class='download' data-act='camera'></button>" +
-  "<button type='button' class='download' data-act='haggle'></button>" +
-  "<button type='button' class='download' data-act='ramadan'></button>" +
-  "<button type='button' class='download' data-act='buzz'></button>" +
-  "<button type='button' class='download' data-act='bloom'></button>" +
-  "<button type='button' class='download' data-act='notes'>تقارير الأعطال</button>" +
-  "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
-  "<div class='choices times'>" +
-  "<button type='button' class='choice selected' data-time='cycle'><b>يوم كامل</b><small>صبح وليل في دقيقتين</small></button>" +
-  "<button type='button' class='choice' data-time='day'><b>نهار</b><small>سما صافية</small></button>" +
-  "<button type='button' class='choice' data-time='sunset'><b>غروب</b><small>الضوء الدافي</small></button>" +
-  "<button type='button' class='choice' data-time='night'><b>ليل</b><small>قمر وأعمدة</small></button>" +
+  `<div class='set-parts'>${PARTS.map(([id, name]) => `<button type='button' data-part='${id}' aria-pressed='false'>${name}</button>`).join("")}</div>` +
+  "<div data-set='pic'>" +
+  "<p class='label'>جودة الرسم</p>" +
+  "<div class='choices'>" +
+  choice("data-gfx='auto'", "تلقائي") +
+  choice("data-gfx='low'", "خفيفة") +
+  choice("data-gfx='medium'", "وسط") +
+  choice("data-gfx='high'", "عالية") +
   "</div>" +
-  "<div class='choices rules'>" +
-  "<button type='button' class='choice' data-gfx='auto'><b>تلقائي</b><small>حسب موبايلك</small></button>" +
-  "<button type='button' class='choice' data-gfx='low'><b>رسوم خفيفة</b><small>موبايل</small></button>" +
-  "<button type='button' class='choice' data-gfx='medium'><b>رسوم وسط</b><small>متوازنة</small></button>" +
-  "<button type='button' class='choice' data-gfx='high'><b>رسوم عالية</b><small>تفاصيل</small></button>" +
+  key("cool") +
+  key("bloom") +
   "</div>" +
+  "<div data-set='sound'>" +
+  "<button type='button' class='download' data-sound data-words></button>" +
+  key("radio-start") +
+  key("buzz") +
+  "</div>" +
+  "<div data-set='play'>" +
+  "<p class='label'>وقت اليوم</p>" +
+  "<div class='choices'>" +
+  choice("data-time='cycle'", "يوم كامل") +
+  choice("data-time='day'", "نهار") +
+  choice("data-time='sunset'", "غروب") +
+  choice("data-time='night'", "ليل") +
+  "</div>" +
+  key("camera") +
+  key("haggle") +
+  key("ramadan") +
+  key("lesson", "إعادة شرح اللعب") +
   "<p class='hint keys-hint'>W بنزين | S فرامل | A D دوران | Shift نيترو | فرامل وأنت لفّ تعمل انجراف</p>" +
+  "</div>" +
+  "<div data-set='phone'>" +
+  key("perf", "عدّاد سرعة الرسم") +
+  key("notes", "تقارير الأعطال") +
+  "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
+  key("reset", "رجوع الأصل") +
   "<p class='hint'>شخصيات: Quaternius · CC0 · الأصوات مُصنّعة: tiny-voca و Kokoro · Apache 2.0 · الكلاكسات: تسجيلات حقيقية · Freesound CC0 · الخطوط: Lalezar و Cairo · OFL</p>" +
+  "</div>" +
   "</div>";
+
+/** Opens one part at a time. */
+export function mountSettings(menu: HTMLElement) {
+  const box = menu.querySelector<HTMLElement>("[data-body='set']")!;
+  const open = (part: string) => {
+    box.querySelectorAll<HTMLElement>("[data-part]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.part === part);
+      el.setAttribute("aria-pressed", String(el.dataset.part === part));
+    });
+    box.querySelectorAll<HTMLElement>("[data-set]").forEach((el) => el.classList.toggle("is-hidden", el.dataset.set !== part));
+  };
+  box.querySelectorAll<HTMLElement>("[data-part]").forEach((el) => el.addEventListener("click", () => open(el.dataset.part!)));
+  open("pic");
+}

@@ -59,6 +59,8 @@ import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, rider
 import { mountBackKey, mountQuit } from "./quit";
 import { menuPicture } from "./menu-icons";
 import { buildHome } from "./home-screen";
+import { mountSettings } from "./settings-panel";
+import { CHOICE_KEYS, LOOK_KEY, SHIRT_RACK, dressed, readLook } from "./look";
 import { portrait } from "./portraits";
 import { inCairo, placeOffers, sightOn, vipTrip } from "./places";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
@@ -660,8 +662,30 @@ export function mountRace(host: HTMLElement) {
 
   let vehicle: VehicleId = "tuktuk";
   let variantId = "tuk-balad";
-  let trackId = "hara";
-  let timeOfDay: TimeChoice = "cycle";
+  // The road, the weather and the time of day the player left the game on.
+  let picks = readLook(null, []);
+  try {
+    picks = readLook(localStorage.getItem(LOOK_KEY), RACE_TRACKS.map((track) => track.id));
+  } catch {
+    /* the plain choices */
+  }
+  const keepLook = (change: Partial<typeof picks>) => {
+    picks = { ...picks, ...change };
+    try {
+      localStorage.setItem(LOOK_KEY, JSON.stringify(picks));
+    } catch {
+      /* ignore quota */
+    }
+  };
+  let trackId = picks.track;
+  const layRoad = (track: (typeof RACE_TRACKS)[number]) => {
+    trackId = track.id;
+    ROAD_HALF = track.half;
+    WATER = track.water ?? null;
+    COURSE = buildCourse(track.knots);
+  };
+  layRoad(RACE_TRACKS.find((track) => track.id === picks.track) ?? RACE_TRACKS[0]!);
+  let timeOfDay: TimeChoice = picks.time;
   // The Ramadan season: lanterns, the cannon, and free tables.
   let ramadanChoice: RamadanChoice = "auto";
   let lanterns: LanternState = { season: 0, count: 0 };
@@ -719,7 +743,7 @@ export function mountRace(host: HTMLElement) {
   let career = readCareer(null, dayKey());
   let life = readLife(null);
   let rider: RiderId = "boy";
-  let weatherId: WeatherId = "sunny";
+  let weatherId: WeatherId = picks.weather;
   let shiftTarget = 0;
   let bonusPaid = false;
   let bonusMoney = 0;
@@ -737,7 +761,7 @@ export function mountRace(host: HTMLElement) {
   /** What each day of the story counts. */
   const tally = { drops: 0, money: 0, clean: 0, tip: 0 };
   let goalShown = false;
-  const driverNow = () => (legend ? ABU : story ? { ...HERO, shirt: story.flags.includes("casual") ? CASUAL_SHIRT : HERO.shirt } : activeDriver(profile));
+  const driverNow = () => (legend ? ABU : story ? { ...HERO, shirt: story.flags.includes("casual") ? CASUAL_SHIRT : HERO.shirt } : dressed(activeDriver(profile), picks));
   /** What the driver's own life or story adds. */
   const ownGains = () => (legend ? legendGains(legend) : story ? storyGains(story, !!active && riderFrom(active.name) === "foreign") : lifeGains(life, profile.driverId));
   const haulJob = () => job === "cargo" || job === "bicycle";
@@ -3388,6 +3412,7 @@ export function mountRace(host: HTMLElement) {
     applyAtmosphere();
   }
   buildCity();
+  weather.set(weatherId, quality === "low");
 
   let cheer = 0;
   let lastWalk = 0;
@@ -8456,7 +8481,7 @@ export function mountRace(host: HTMLElement) {
     thrillTips = 0;
     swerve = createSwerveTracker();
     swerveRest = 0;
-    dash.radio = playMode === "race" ? "songs" : "off";
+    dash.radio = playMode === "race" ? "songs" : picks.radio && !teaches() ? "host" : "off";
     radioOff = false;
     stitch = newStitch();
     mistSaid = false;
@@ -9815,10 +9840,7 @@ export function mountRace(host: HTMLElement) {
     const next = RACE_TRACKS.find((track) => track.id === id) ?? RACE_TRACKS[0]!;
     weatherId = sky;
     if (next.id !== trackId) {
-      trackId = next.id;
-      ROAD_HALF = next.half;
-      WATER = next.water ?? null;
-      COURSE = buildCourse(next.knots);
+      layRoad(next);
       previewT = 0;
       buildCity();
     }
@@ -9848,6 +9870,7 @@ export function mountRace(host: HTMLElement) {
         const next = RACE_TRACKS.find((track) => track.id === button.dataset.track);
         if (!next) return;
         loadRoad(next.id, weatherId);
+        keepLook({ track: next.id });
         paintChoices();
         paintPlayer();
         showBest();
@@ -9916,7 +9939,7 @@ export function mountRace(host: HTMLElement) {
     const at = menu.querySelector<HTMLElement>("#drivers")!.scrollLeft;
     chips(
       "#drivers",
-      DRIVERS.map((driver) => ({ id: driver.id, html: `${portrait(driver)}<span><b>${driver.name.replace("الأسطى ", "")}</b><small>${driver.perk}</small></span>` })),
+      DRIVERS.map((driver) => ({ id: driver.id, html: `${portrait(dressed(driver, picks))}<span><b>${driver.name.replace("الأسطى ", "")}</b><small>${driver.perk}</small></span>` })),
       profile.driverId,
       (id) => {
         profile.driverId = id;
@@ -9926,6 +9949,23 @@ export function mountRace(host: HTMLElement) {
       },
     );
     menu.querySelector<HTMLElement>("#drivers")!.scrollLeft = at;
+    const mine = activeDriver(profile);
+    const rack = menu.querySelector<HTMLElement>("#shirts")!;
+    rack.innerHTML =
+      "<span>لون التيشيرت</span>" +
+      [{ color: mine.shirt, name: "الأصلي" }, ...SHIRT_RACK]
+        .map((item) => {
+          const on = (picks.shirts[mine.id] ?? mine.shirt) === item.color;
+          return `<button type="button" class="${on ? "selected" : ""}" aria-pressed="${on}" aria-label="${item.name}" data-shirt="${item.color}"><i style="background:#${item.color.toString(16).padStart(6, "0")}"></i></button>`;
+        })
+        .join("");
+    rack.querySelectorAll<HTMLElement>("[data-shirt]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const color = Number(el.dataset.shirt);
+        keepLook({ shirts: { ...picks.shirts, [mine.id]: color === mine.shirt ? undefined : color } });
+        paintPlayer();
+      }),
+    );
     if (document.activeElement !== nameBox) nameBox.value = profile.customName;
     chips(
       "#minutes",
@@ -9945,6 +9985,7 @@ export function mountRace(host: HTMLElement) {
       weatherId,
       (id) => {
         weatherId = id as WeatherId;
+        keepLook({ weather: weatherId });
         weather.set(weatherId, quality === "low");
         soakRoad();
         applyAtmosphere();
@@ -10378,17 +10419,25 @@ export function mountRace(host: HTMLElement) {
   });
   showTab("shift");
   showPage("ride");
+  mountSettings(menu);
+  menu.querySelector("[data-act='reset']")!.addEventListener("click", () =>
+    leaving.confirm("ترجع الأصل؟", "الصورة والصوت والكاميرا والطريق والجو ولون التيشيرت هيرجعوا زي ما اللعبة نازلة. فلوسك ومراحلك والجراج مش هيتغيروا.", "رجّع الأصل", () => {
+      for (const key of CHOICE_KEYS) writeLocal(key, null);
+      location.reload();
+    }),
+  );
   const radioChip = menu.querySelector<HTMLButtonElement>("[data-act='radio']")!;
+  const radioStart = menu.querySelector<HTMLButtonElement>("[data-act='radio-start']")!;
   function paintRadioChip() {
-    const on = dash.radio !== "off";
-    radioChip.querySelector("small")!.textContent = on ? "شغّالة في الوردية" : "مقفولة";
-    radioChip.setAttribute("aria-pressed", String(on));
+    radioChip.querySelector("small")!.textContent = picks.radio ? "شغّالة في الوردية" : "مقفولة";
+    radioStart.textContent = picks.radio ? "الراديو أول الوردية: شغال" : "الراديو أول الوردية: مقفول";
+    for (const el of [radioChip, radioStart]) el.setAttribute("aria-pressed", String(picks.radio));
   }
-  radioChip.addEventListener("click", () => {
-    dash.radio = dash.radio === "off" ? "host" : "off";
-    dashboard.paint();
-    paintRadioChip();
-  });
+  for (const el of [radioChip, radioStart])
+    el.addEventListener("click", () => {
+      keepLook({ radio: !picks.radio });
+      paintRadioChip();
+    });
   paintRadioChip();
   menu.querySelector("[data-act='open-all']")!.addEventListener("click", () => {
     try {
@@ -10404,9 +10453,11 @@ export function mountRace(host: HTMLElement) {
     begin();
   });
   menu.querySelectorAll<HTMLButtonElement>("[data-time]").forEach((button) => {
+    button.classList.toggle("selected", button.dataset.time === timeOfDay);
     button.addEventListener("click", () => {
       const next = button.dataset.time;
       timeOfDay = next === "night" || next === "sunset" || next === "day" ? next : "cycle";
+      keepLook({ time: timeOfDay });
       hour = START_HOUR;
       menu.querySelectorAll("[data-time]").forEach((el) => el.classList.remove("selected"));
       button.classList.add("selected");

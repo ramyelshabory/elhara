@@ -50,6 +50,7 @@ export function buildHome() {
     "</div>" +
     "<p class='label' data-on='rise'>كفاح سواق: اختار مين يكبر</p>" +
     "<div data-body='who' data-rise>" +
+    "<div class='shirts' id='shirts' data-on='shift'></div>" +
     "<div class='choices drivers' id='drivers'></div>" +
     "<label class='name-row' data-on='shift'><span>اسمك في اللعبة</span><input id='driver-name' type='text' autocomplete='off' enterkeyhint='done' maxlength='" + NAME_MAX + "'></label>" +
     "</div>" +

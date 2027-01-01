@@ -558,21 +558,97 @@
   color: var(--gold);
 }
 
-.menu[data-page="set"]:not([data-tab="rise"]) [data-body="set"] {
+/* The settings are four small pages */
+.set-parts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.set-parts button {
+  min-height: 2.3rem;
+  border: 0;
+  border-bottom: 2px solid var(--edge);
+  background: none;
+  color: var(--soft);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.set-parts button.selected {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+[data-set] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 0.35rem;
   align-items: start;
 }
 
-.menu .home [data-body="set"] > .choices,
-.menu .home [data-body="set"] > .hint,
-.menu .home [data-body="set"] > [data-act="bloom"] {
+/* They need the height, and nobody starts a shift from inside them. */
+.menu[data-page="set"][data-tab="shift"] .home .tabs,
+.menu[data-page="set"] .home .welcome,
+.menu[data-page="set"][data-tab="shift"]:not([data-stage="0"]) .home .go {
+  display: none;
+}
+
+[data-set].is-hidden {
+  display: none;
+}
+
+[data-set] > .choices,
+[data-set] > .label,
+[data-set] > .hint,
+[data-set="sound"] > .download,
+[data-set] > [data-act="bloom"] {
   grid-column: 1 / -1;
 }
 
-.menu .home [data-body="set"] .choices {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.menu .home [data-set] .choices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.menu .home [data-set] .choice {
+  min-height: 2.5rem;
+  padding: 0 0.2rem;
+  text-align: center;
+}
+
+.shirts {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  color: var(--soft);
+  font-size: 0.78rem;
+}
+
+.shirts span {
+  margin-inline-end: auto;
+}
+
+.shirts button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.2rem;
+  border: 0;
+  background: none;
+}
+
+.shirts i {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 50%;
+}
+
+.shirts .selected i {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 .menu .home .welcome {
