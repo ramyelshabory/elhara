@@ -9,6 +9,7 @@ export const ICONS = {
   set: line('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.600"/><circle cx="9" cy="17" r="2.600"/>'),
   clock: line('<circle cx="12" cy="13" r="7.500"/><path d="M12 9v4l3 2M9.500 2.500h5"/>'),
   rise: line('<path d="M3 20h4v-4h4v-4h4V8h5M16 4h4v4"/>'),
+  exit: line('<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>'),
   radio: line('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M6 8l11-5M12.500 12H18M12.500 16H18"/><circle cx="8" cy="14" r="2.500"/>'),
 } as const;
 

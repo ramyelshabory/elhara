@@ -755,3 +755,102 @@
   border-radius: 0.75rem;
   font-size: 0.8rem;
 }
+
+/* The way out */
+.exit-key {
+  position: absolute;
+  right: max(0.7rem, env(safe-area-inset-right));
+  top: max(0.55rem, env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0 0.8rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.8rem;
+  background: rgb(20 23 32 / 88%);
+  color: #fff;
+  font-size: 0.86rem;
+  font-weight: 700;
+  pointer-events: auto;
+}
+
+.exit-key svg {
+  width: 1.25rem;
+  color: #ff8d7a;
+}
+
+.sheet .row [data-act="exit"] {
+  grid-column: 1 / -1;
+  background: #2a2420;
+  color: #fff;
+}
+
+.quit-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(10 12 17 / 72%);
+  color: #fff;
+  font-family: "Kafa7ty Text", var(--font-sans);
+}
+
+.quit-sheet.is-hidden {
+  display: none;
+}
+
+.quit-sheet.is-bye {
+  background: #171b24;
+}
+
+.quit-sheet > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  box-sizing: border-box;
+  width: min(25rem, 100%);
+  padding: 1.1rem;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 1.2rem;
+  background: #232936;
+  text-align: center;
+}
+
+.quit-sheet b,
+.quit-sheet p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.quit-sheet b {
+  color: #ffc94d;
+  font: 400 1.7rem / 1.2 "Kafa7ty Title", var(--font-sans);
+}
+
+.quit-sheet p {
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.quit-sheet button {
+  min-height: 3rem;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 0.9rem;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+}
+
+.quit-sheet .stay {
+  border-color: #ffe89a;
+  background: linear-gradient(#ffe07a, #f6a92c);
+  color: #331d03;
+}
+
+.quit-sheet.is-bye .stay {
+  grid-column: 1 / -1;
+}
