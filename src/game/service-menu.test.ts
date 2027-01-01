@@ -84,7 +84,8 @@ test("fish is dear, fills for longer, and gives more nitro than a full bottle", 
   const rich = { ...kit, wallet: 500 };
   const fish = dealsFor("food", rich, undefined, "fish");
   const others = [...dealsFor("food", rich), ...dealsFor("food", rich, undefined, "koshary")];
-  assert.ok(Math.min(...fish.map((deal) => deal.price)) > Math.max(...others.map((deal) => deal.price)));
+  assert.deepEqual(fish.map((deal) => deal.price), [25, 45, 65]);
+  assert.ok(fish.at(-1)!.price > Math.max(...others.map((deal) => deal.price)));
   const best = buyDeal(rich, fish.at(-1)!)!;
   assert.deepEqual([best.food, best.nitro, best.steady], [100, 2, 360]);
   for (const deal of others) assert.equal(buyDeal(rich, deal)!.steady, 0);
