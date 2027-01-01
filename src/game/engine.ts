@@ -106,6 +106,7 @@ import { COMMENT_GAP, COMMENT_HOLD, MOOD_START, moodFace, newSense, riderType, s
 import { DAY_SECONDS, FIXED_HOUR, RUSH_FARE, START_HOUR, advanceHour, isRush, skyAt, type Sky, type TimeChoice } from "./day-night";
 import { STEAM_FROM, fishSign, isFood, kosharySign, type FoodKind, buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeSteam, type SteamSource } from "./street-life";
 import { shiftStars, starText } from "./stars";
+import { TEMPO_KEY, clockAt, paceOf, readTempo, targetAt } from "./tempo";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import type { StreetBox } from "./street-kit";
 import { CAIRO_TRACKS, planStreet, type StreetPlan, type Track } from "./streets";
@@ -792,6 +793,17 @@ export function mountRace(host: HTMLElement) {
   const pillion = () => playMode === "taxi" && job === "scooter";
   /** A bicycle has no engine, so it needs no petrol and no oil. */
   const pedals = () => playMode === "taxi" && job === "bicycle";
+  /** How fast everything on wheels goes, as the player likes it. */
+  let tempo = readTempo(null);
+  try {
+    tempo = readTempo(localStorage.getItem(TEMPO_KEY));
+  } catch {
+    /* as the game came */
+  }
+  const tempoPace = () => paceOf(tempo);
+  /** Tricks are judged by what this speed feels like: the same share of the top is the same trick. */
+  const feltSpeed = (speed: number) => speed / tempoPace();
+
   /** Where this driver stands. His steps are his own, and fame and the garage belong to everyone who drives. */
   const standing = () => ({ lifeStep: life[profile.driverId]?.step ?? 0, reputation: career.reputation, garage: fleet.garage });
   const rankNow = () => rankOf(standing());
@@ -2783,7 +2795,7 @@ export function mountRace(host: HTMLElement) {
           streetDummy.position.set(at.x + at.rx * x + at.tx * lane, flow.y, at.z + at.rz * x + at.tz * lane);
           streetDummy.rotation.set(0, at.yaw - (Math.PI / 2) * way, 0);
         } else {
-          const gone = start + streetClock * flow.speed * (1 + (i % 3) * 0.04);
+          const gone = start + streetClock * flow.speed * tempoPace() * (1 + (i % 3) * 0.04);
           // Four kilometers would need a hundred cars, so the few there are stay around the player.
           const back = (player?.along ?? 0) - 90;
           const at = sampleAt(trackId === "ring" ? back + ((((gone - back) % FLOW_VIEW) + FLOW_VIEW) % FLOW_VIEW) : gone);
@@ -5665,8 +5677,9 @@ export function mountRace(host: HTMLElement) {
   }
 
   function startTarget() {
-    shiftLeft = profile.shiftMinutes === 0 ? Infinity : profile.shiftMinutes * 60;
-    shiftTarget = shiftTargetFor(profile.shiftMinutes, job, stageFor(earned).level);
+    // A day of the stories has a goal of its own, so a slower one is longer.
+    shiftLeft = profile.shiftMinutes === 0 ? Infinity : inTale() ? clockAt(profile.shiftMinutes * 60, tempoPace()) : profile.shiftMinutes * 60;
+    shiftTarget = targetAt(shiftTargetFor(profile.shiftMinutes, job, stageFor(earned).level), tempoPace());
     bonusPaid = false;
     bonusMoney = 0;
     working = new Set();
@@ -6677,7 +6690,7 @@ export function mountRace(host: HTMLElement) {
         });
       }
     }
-    if (jam()) for (const offer of lives) offer.clock = Math.round(offer.clock * JAM_CLOCK);
+    for (const offer of lives) offer.clock = clockAt(offer.clock * (jam() ? JAM_CLOCK : 1), tempoPace());
     if (WATER) {
       let last = -Infinity;
       for (const offer of lives) {
@@ -6739,7 +6752,7 @@ export function mountRace(host: HTMLElement) {
     const speed = upgradeMultipliers(work, profile.accounts[work].upgrades).speed + ownGains().speed;
     const tuned = (stats: Variant["stats"]) => {
       const next = tuneStats(stats, workshop.parts);
-      return { ...next, max: next.max * speed, accel: next.accel * speed };
+      return { ...next, max: next.max * speed * tempoPace(), accel: next.accel * speed * tempoPace() };
     };
     if (fixed) {
       const kit = variantById(fixed);
@@ -7250,7 +7263,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     // Stars compare shifts of any length by what ten minutes of them would be.
-    const share = 600 / Math.max(120, profile.shiftMinutes ? profile.shiftMinutes * 60 : shiftElapsed);
+    const share = 600 / tempoPace() / Math.max(120, profile.shiftMinutes ? profile.shiftMinutes * 60 : shiftElapsed);
     const stars = taxiDrops <= 0 ? 0 : shiftStars(taxiMoney * share, taxiDrops * share, bestCombo);
     const bestKeyName = `hara-taxi-best-${trackId}${profile.shiftMinutes === 10 ? "" : `-m${profile.shiftMinutes}`}`;
     let best = 0;
@@ -7353,7 +7366,7 @@ export function mountRace(host: HTMLElement) {
     bakeColors(built.root, bakedMat, spinning);
     mergeStatic(built.root, spinning, true);
     scene.add(built.root);
-    traffic.push({ root: built.root, wheels: built.wheels, along, lane, home: lane, speed, cruise: speed, halfLong: isSuv(id) ? 1.9 : 1.55, halfWide: isSuv(id) ? 0.78 : 0.72, closeCd: 0, hitCd: 0, brushed: false, yieldFor: 0, ours: "", party: true });
+    traffic.push({ root: built.root, wheels: built.wheels, along, lane, home: lane, speed: speed * tempoPace(), cruise: speed * tempoPace(), halfLong: isSuv(id) ? 1.9 : 1.55, halfWide: isSuv(id) ? 0.78 : 0.72, closeCd: 0, hitCd: 0, brushed: false, yieldFor: 0, ours: "", party: true });
   }
 
   function ensureTraffic() {
@@ -7382,7 +7395,7 @@ export function mountRace(host: HTMLElement) {
       // The tractor keeps to the left, and the fast ones go down the middle.
       const lane = -wide / 2 + LANE * ((id === "tractor" && !ours ? 0 : traffic.length % inner) + 0.5);
       const along = player.along + 26 + traffic.length * (crowd ? 6.5 : ring ? 11 : 14);
-      const pace = ring ? ringPace(Math.round((lane + wide / 2) / LANE - 0.5), traffic.length) : (own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15));
+      const pace = tempoPace() * (ring ? ringPace(Math.round((lane + wide / 2) / LANE - 0.5), traffic.length) : (own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15)));
       const point = sampleAt(along);
       built.root.position.set(point.x + point.rx * lane, 0, point.z + point.rz * lane);
       built.root.rotation.y = point.yaw;
@@ -7508,7 +7521,7 @@ export function mountRace(host: HTMLElement) {
         }
       }
       // Whoever is faster and gone comes up from behind again.
-      if (car.cruise > (ring ? 0 : 10) && car.along - me.along > (ring ? 170 : 110)) {
+      if (car.cruise > (ring ? 0 : 10 * tempoPace()) && car.along - me.along > (ring ? 170 : 110)) {
         car.along = ring ? traffic.reduce((back, other) => (other !== car && other.home === car.home ? Math.min(back, other.along - 14) : back), me.along - 46) : me.along - 26;
         car.lane = car.home;
         car.brushed = false;
@@ -7558,7 +7571,7 @@ export function mountRace(host: HTMLElement) {
       }
 
       // Money only for a clean pass, paid once the car is behind.
-      if (car.closeCd <= 0 && closePassPay(boxGap(long, side, reachLong, reachWide), me.speed) > 0 && Math.abs(long) < reachLong) {
+      if (car.closeCd <= 0 && closePassPay(boxGap(long, side, reachLong, reachWide), feltSpeed(me.speed)) > 0 && Math.abs(long) < reachLong) {
         car.brushed = true;
       }
       if (car.brushed && long > reachLong + 0.4) {
@@ -7643,7 +7656,7 @@ export function mountRace(host: HTMLElement) {
       }
       if (rider && bubbleLeft <= 0 && redTalkCd <= 0) {
         stillFor = Math.abs(me.speed) < 2.2 ? stillFor + dt : 0;
-        const warn = light === "stop" && gap > 5 && gap < 17 && me.speed > 7;
+        const warn = light === "stop" && gap > 5 && gap < 17 && feltSpeed(me.speed) > 7;
         if (warn || stillFor > 5) {
           const lines = SIGNAL_LINES[warn ? "red" : "jam"][rider];
           const words = lines[Math.floor(Math.random() * lines.length)]!;
@@ -9498,7 +9511,7 @@ export function mountRace(host: HTMLElement) {
     hitRest = Math.max(0, hitRest - dt);
     const horn = touchState.horn || hornLatch || pressed("Space") || pressed("KeyH");
     swimAlong(player, dt);
-    const drifting = brake > 0 && Math.abs(steer) > 0.35 && player.speed > 6 && swimNow < 0.5;
+    const drifting = brake > 0 && Math.abs(steer) > 0.35 && feltSpeed(player.speed) > 6 && swimNow < 0.5;
     if (playMode === "taxi" && taxiStep === "drop" && drifting && !driftHeld) tripDrifts += 1;
     driftHeld = drifting;
     const mine = playMode === "taxi";
@@ -9521,8 +9534,8 @@ export function mountRace(host: HTMLElement) {
     } else boosting = false;
 
     const carBox = player.kind === "car";
-    if (carBox && gearbox === "auto") gear = autoGear(player.speed);
-    const pull = carBox && gearbox === "manual" ? gearFactor(player.speed, gear) : 1;
+    if (carBox && gearbox === "auto") gear = autoGear(feltSpeed(player.speed));
+    const pull = carBox && gearbox === "manual" ? gearFactor(feltSpeed(player.speed), gear) : 1;
     if (throttle > 0 && brake === 0) player.speed += stats.accel * pull * dt;
     else if (brake > 0) player.speed -= stats.brake * (drifting ? 0.45 : 1) * dt;
     else player.speed -= Math.sign(player.speed) * stats.drag * dt;
@@ -9533,7 +9546,7 @@ export function mountRace(host: HTMLElement) {
       if ((bay && bay.id !== usedBay) || stopHere() >= 0 || riderHint) player.speed = 0;
     }
     if (carBox && gearbox === "manual" && player.speed > 0) {
-      player.speed = Math.min(player.speed, gearCap(gear, stats.max));
+      player.speed = Math.min(player.speed, gearCap(gear, feltSpeed(stats.max)) * tempoPace());
     }
     player.speed = clamp(player.speed, -4.2, nitroTop(stats.max, boosting));
     // Nobody drives off while the goods are being carried.
@@ -9750,15 +9763,15 @@ export function mountRace(host: HTMLElement) {
 
     if (playMode === "taxi") {
       swerveRest = Math.max(0, swerveRest - dt);
-      if (detectSwerve(swerve, steer, me.speed, dt)) feelSwerve();
+      if (detectSwerve(swerve, steer, feltSpeed(me.speed), dt)) feelSwerve();
       runReply(dt);
       if (taxiStep === "drop" && passenger?.phase === "sit") {
         const stopping = Math.hypot(me.x - dropPad.position.x, me.z - dropPad.position.z) < 16 || !!bayHere();
-        for (const event of senseRide(sense, { speed: me.speed, steer, braking: brake > 0, boosting, drifting, stopping }, dt)) feelRide(event);
+        for (const event of senseRide(sense, { speed: feltSpeed(me.speed), steer, braking: brake > 0, boosting, drifting, stopping }, dt)) feelRide(event);
       }
       if (aboard().length > 0) {
         const stopping = stopHere(16) >= 0 || (!!micro && microNear < 18) || !!bayHere();
-        for (const event of senseRide(sense, { speed: me.speed, steer, braking: brake > 0, boosting, drifting, stopping }, dt)) feelRide(event);
+        for (const event of senseRide(sense, { speed: feltSpeed(me.speed), steer, braking: brake > 0, boosting, drifting, stopping }, dt)) feelRide(event);
       }
       updateTaxi(dt);
       if (taxiStep !== "line") drawParty();
@@ -9907,14 +9920,14 @@ export function mountRace(host: HTMLElement) {
       if (crowdGain) crowdGain.gain.value = 0.0001;
     } else if (engineOsc && engineOsc2 && engineFilter && engineGain && windGain && skidGain && crowdGain) {
       const kind = player.kind;
-      const spd = Math.abs(player.speed);
+      const spd = feltSpeed(Math.abs(player.speed));
       const base = kind === "bus" ? 36 : kind === "car" ? 46 : kind === "moto" ? 82 : kind === "scooter" ? 96 : kind === "tuktuk" ? 62 : 0;
       if (kind === "bicycle") {
         engineGain.gain.value = 0.0001;
       } else {
         // The pedal lifts the note at once, and a gear change lets it fall and climb again.
         const pedal = throttle > 0 && brake === 0 ? 1 : 0;
-        const top = Math.max(6, taxiKit().stats.max);
+        const top = feltSpeed(Math.max(6, taxiKit().stats.max));
         const box = kind === "car" ? clamp((spd - (gear > 1 ? gearCap(gear - 1, top) * 0.72 : 0)) / Math.max(2, gearCap(gear, top) - (gear > 1 ? gearCap(gear - 1, top) * 0.72 : 0)), 0, 1) : clamp(spd / top, 0, 1.2);
         revs = THREE.MathUtils.damp(revs, clamp(box * 0.78 + pedal * 0.24 + (boosting ? 0.2 : 0), 0, 1.3), pedal ? 7 : 4, dt);
         const shake = Math.sin(raceTime * 38) * (1 - Math.min(1, spd / 3)) * 1.4;
@@ -10642,7 +10655,7 @@ export function mountRace(host: HTMLElement) {
         paintPlayer();
       },
     );
-    const target = shiftTargetFor(profile.shiftMinutes, job, stageFor(earned).level);
+    const target = targetAt(shiftTargetFor(profile.shiftMinutes, job, stageFor(earned).level), tempoPace());
     menu.querySelector("[data-k='target-hint']")!.textContent = `الهدف ${arabic(target)} ج | بونص ${arabic(Math.round(target * 0.25))} عند ٧٠٪`;
     chips(
       "#weathers",
@@ -11251,6 +11264,23 @@ export function mountRace(host: HTMLElement) {
       applyAtmosphere();
     });
   });
+  const paintTempo = () => {
+    menu.querySelectorAll<HTMLElement>("[data-tempo]").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.tempo === tempo);
+      el.setAttribute("aria-pressed", String(el.dataset.tempo === tempo));
+    });
+    menu.querySelector("[data-k='tempo-note']")!.textContent =
+      tempo === "fast" ? "كل عربيات اللعبة بسرعتها الكاملة" : `كل العربيات أبطأ: ${arabic(Math.round(tempoPace() * 100))}٪ من السرعة الكاملة. وقت المشاوير أطول وهدف الوردية أقل`;
+  };
+  paintTempo();
+  menu.querySelectorAll<HTMLButtonElement>("[data-tempo]").forEach((button) =>
+    button.addEventListener("click", () => {
+      tempo = readTempo(button.dataset.tempo ?? null);
+      writeLocal(TEMPO_KEY, tempo);
+      paintTempo();
+      paintPlayer();
+    }),
+  );
   menu.querySelectorAll<HTMLButtonElement>("[data-gfx]").forEach((button) => {
     if (button.dataset.gfx === (pickedQuality ?? "auto")) button.classList.add("selected");
     button.addEventListener("click", () => {

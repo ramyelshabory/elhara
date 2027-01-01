@@ -1,3 +1,5 @@
+import { TEMPOS } from "./tempo.ts";
+
 const PARTS = [
   ["pic", "الصورة"],
   ["sound", "الصوت"],
@@ -29,6 +31,11 @@ export const settingsPage = () =>
   key("buzz") +
   "</div>" +
   "<div data-set='play'>" +
+  "<p class='label'>سرعة العربيات</p>" +
+  "<div class='choices tempo'>" +
+  TEMPOS.map((item) => choice(`data-tempo='${item.id}'`, item.name)).join("") +
+  "</div>" +
+  "<p class='hint' data-k='tempo-note'></p>" +
   "<p class='label'>وقت اليوم</p>" +
   "<div class='choices'>" +
   choice("data-time='cycle'", "يوم كامل") +
