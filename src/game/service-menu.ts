@@ -103,7 +103,7 @@ export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts, cart?: FoodKind
         note: `شبع +${arabic(fills)}٪ يطوّل ${minutes === 2 ? "دقيقتين" : `${arabic(minutes)} دقايق`} · نيترو ${arabic(nitro * 100)}٪`,
         gain: { food: pct(kit.food + fills), nitro: Math.max(kit.nitro, nitro), steady: Math.max(kit.steady, minutes * 60) },
       });
-      return [dish("shrimp", "🍤", "ساندوتش جمبري", 45, 70, 1, 2), dish("grill", "🐟", "سمك مشوي ورز", 80, 100, 1.5, 4), dish("tray", "🦞", "صينية سي فود", 130, 100, 2, 6)];
+      return [dish("shrimp", "🍤", "ساندوتش جمبري", 25, 70, 1, 2), dish("grill", "🐟", "سمك مشوي ورز", 45, 100, 1.5, 4), dish("tray", "🦞", "صينية سي فود", 65, 100, 2, 6)];
     }
     if (kit.food >= 95) return [];
     const meal = (id: string, icon: string, name: string, price: number, fills: number): Deal => ({ id, icon, name, note: `شبع +${arabic(fills)}٪`, price, gain: { food: pct(kit.food + fills) } });
