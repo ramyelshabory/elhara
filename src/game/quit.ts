@@ -1,6 +1,53 @@
 /** Closing the game on purpose. The Android app closes itself; a browser page can only go quiet and say goodbye. */
 type Shell = { quit?: () => void };
 
+type Watcher = EventTarget & { destroy: () => void };
+
+/**
+ * Hears the phone's back button in a browser. `step` goes one page back inside the game, and is false when there is none left.
+ * A page may close itself only while it is the single entry in its history, so nothing is added there unless the browser offers no other way.
+ */
+export function mountBackKey(host: HTMLElement, step: () => boolean) {
+  if ("KefahApp" in window) return { dispose: () => undefined };
+  const Watch = (window as unknown as { CloseWatcher?: new () => Watcher }).CloseWatcher;
+  const finger = window.matchMedia("(pointer: coarse)").matches;
+  let watcher: Watcher | null = null;
+  let spare = false;
+  const arm = () => {
+    if (Watch) {
+      // On a computer this would be the Escape key, which the game reads by itself.
+      if (watcher || !finger) return;
+      watcher = new Watch();
+      watcher.addEventListener("close", () => {
+        watcher = null;
+        if (step()) arm();
+      });
+    } else if (!spare) {
+      spare = true;
+      try {
+        history.pushState({ kefah: 1 }, "");
+      } catch {
+        spare = false;
+      }
+    }
+  };
+  const onPop = () => {
+    if (!spare) return;
+    spare = false;
+    if (step()) arm();
+  };
+  window.addEventListener("popstate", onPop);
+  host.addEventListener("click", arm);
+  return {
+    dispose: () => {
+      window.removeEventListener("popstate", onPop);
+      host.removeEventListener("click", arm);
+      watcher?.destroy();
+      watcher = null;
+    },
+  };
+}
+
 export function mountQuit(host: HTMLElement, on: { leave: () => void; sleep: () => void }) {
   const shell = (window as unknown as { KefahApp?: Shell }).KefahApp;
   const box = document.createElement("div");
@@ -13,9 +60,8 @@ export function mountQuit(host: HTMLElement, on: { leave: () => void; sleep: () 
   const close = () => box.classList.add("is-hidden");
 
   const goodbye = () => {
-    on.sleep();
     box.classList.add("is-bye");
-    box.innerHTML = "<div><b>مع السلامة يا أسطى!</b><p>اللعبة اتقفلت وكل حاجة محفوظة. تقدر تقفل الصفحة دلوقتي.</p><button type='button' class='stay'>ارجع العب</button></div>";
+    box.innerHTML = "<div><b>مع السلامة يا أسطى!</b><p>كل حاجة محفوظة واللعبة واقفة. المتصفح ده مش بيسمح لها تقفل نفسها، فاقفل الصفحة إنت.</p><button type='button' class='stay'>ارجع العب</button></div>";
     box.querySelector("button")!.addEventListener("click", () => location.reload());
   };
 
@@ -30,9 +76,12 @@ export function mountQuit(host: HTMLElement, on: { leave: () => void; sleep: () 
     } catch {
       /* already out */
     }
-    // Works only where the browser lets a page close itself, such as the game added to the home screen.
+    on.sleep();
     window.close();
-    window.setTimeout(goodbye, 250);
+    // Still here: the game was opened from another page, so go back to that one.
+    window.setTimeout(() => history.back(), 300);
+    window.setTimeout(goodbye, 1100);
+    window.addEventListener("pageshow", (event) => event.persisted && location.reload());
   };
 
   return {
