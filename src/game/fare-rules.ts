@@ -1,4 +1,6 @@
 import { riderFrom, riderVoice } from "./rider-lines.ts";
+import { EXITS, ROAD_NAMES, type LinkedRoad } from "./junction.ts";
+import type { RingTrip } from "./ring.ts";
 
 export type Perk = "clean" | "hurry" | "drift" | "quiet" | "none";
 
@@ -114,8 +116,8 @@ export type Offer = Rider & {
   client?: string;
   /** Ends at the Pyramids gate. */
   giza?: boolean;
-  /** Goes through the square to another road, and this many meters along it. */
-  via?: { road: "hara" | "haram" | "country"; rest: number };
+  /** The roads to take one after another, and how many meters along the last one. */
+  via?: { way: LinkedRoad[]; rest: number };
   /** A regular who trusts the driver, with an order of his own. */
   special?: boolean;
   /** What a meter past the first tiers pays on this road. */
@@ -252,11 +254,19 @@ export function sendFar(offer: Offer, turn: number): Offer {
   return { ...offer, meters, clock: Math.round((offer.clock * meters) / offer.meters), label: "سفر", rate: COUNTRY_RATE, ...(offer.haul || riderFrom(offer.name) !== "egypt" ? {} : { dest: town, ask: offer.perk === "none" ? `مشوار سفر لـ${town}` : offer.ask }) };
 }
 
-/** A trip that starts on one road and ends on another, through the square. */
-export function sendAcross(offer: Offer, road: "hara" | "haram" | "country", toSquare: number, rest: number, turn: number): Offer {
-  const meters = Math.round(toSquare + rest);
-  const dest = road === "haram" ? "الأهرامات" : road === "country" ? TOWNS[turn % TOWNS.length]! : "الحارة";
-  return { ...offer, meters, clock: longClock(meters) + 8, label: "بين الطرق", dest, ask: `من الميدان على ${dest}`, perk: "none", rate: COUNTRY_RATE, giza: undefined, via: { road, rest } };
+/** A trip that starts on one road and ends on another. `meters` is all of it, and `rest` is the part on the last road. */
+export function sendAcross(offer: Offer, way: LinkedRoad[], meters: number, rest: number, turn: number): Offer {
+  const road = way[way.length - 1]!;
+  const dest = road === "haram" ? "الأهرامات" : road === "country" ? TOWNS[turn % TOWNS.length]! : ROAD_NAMES[road];
+  const ask = way.includes("ring") ? `على ${dest} من الدائري` : way.length > 1 || turn < 0 ? `على ${dest}` : `من الميدان على ${dest}`;
+  return { ...offer, meters: Math.round(meters), clock: longClock(meters) + 8, label: "بين الطرق", dest, ask, perk: "none", rate: COUNTRY_RATE, giza: undefined, via: { way, rest } };
+}
+
+/** On the ring road: down at one of its exits, or off it into the town behind the exit. */
+export function sendOnRing(offer: Offer, trip: RingTrip, meters: number, rest: number, turn: number): Offer {
+  if (trip.road) return { ...sendAcross(offer, [trip.road], meters, rest, turn), ask: `نزلة ${ROAD_NAMES[trip.road]} وادخل جوه` };
+  const dest = `نزلة ${ROAD_NAMES[EXITS[trip.exit]!]}`;
+  return { ...offer, meters: Math.round(meters), clock: longClock(meters), label: "على الدائري", dest, perk: "none", ask: `نزّلني عند ${dest}`, rate: COUNTRY_RATE, giza: undefined };
 }
 
 /** Time for a trip measured to the gate, a little kinder than an ordinary one, since the whole street is in the way. */

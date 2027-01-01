@@ -1,7 +1,10 @@
 /** A service strip sits on the course every 150 meters. */
 const STATION_GAP = 150;
+/** The ring road has one before each of its six exits. */
+const RING = { longer: 3000, exits: 6, first: 60 } as const;
 
 export function stationMarks(length: number) {
+  if (length > RING.longer) return Array.from({ length: RING.exits }, (_, i) => RING.first + (i * length) / RING.exits);
   const marks: number[] = [];
   for (let s = 48; s < length - 24; s += STATION_GAP) marks.push(s);
   if (!marks.length && length > 60) marks.push(Math.min(48, Math.round(length * 0.4)));
