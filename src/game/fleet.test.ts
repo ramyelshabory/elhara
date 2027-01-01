@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BROKEN, DRIVERS, GARAGES, SAFE_DAYS, WORK_DAY, collect, fixPrice, fixTuk, growGarage, hire, inSafe, journey, payOn, postTo, newFleet, readFleet, slotsLeft, tukPrice, workOn, type Fleet } from "./fleet.ts";
+import { BROKEN, DRIVERS, GARAGES, SAFE_DAYS, WORK_DAY, collect, fixPrice, fixTuk, growGarage, hire, inSafe, journey, PLAN, canPlan, crowdShare, onPlan, payOn, payPlans, payoff, planFor, postTo, settle, newFleet, readFleet, slotsLeft, tukPrice, workOn, type Fleet } from "./fleet.ts";
 
 const withOne = (driver: "calm" | "steady" | "wild" = "steady") => hire(newFleet(), driver, 1e6, 5)!.fleet;
 
@@ -86,4 +86,85 @@ test("a driver earns more where his boss is known, and the same as ever when he 
   assert.equal(payOn(100, 400), 125);
   assert.equal(readFleet(JSON.stringify(sent)).tuks[0]!.hood, "shubra");
   assert.deepEqual(postTo(sent, 0, ""), withOne());
+});
+
+test("a garage on instalments: a part now, ten shifts, and never more than was said", () => {
+  const fleet = withOne();
+  const price = GARAGES[1].price;
+  const { down, left, share } = planFor(price);
+  assert.equal(down, 7500);
+  assert.equal(left, 19250);
+  assert.equal(onPlan(fleet, "garage", down - 1, 5, 3), null);
+  assert.equal(onPlan(fleet, "garage", down, 5, 1), null);
+  const bought = onPlan(fleet, "garage", down + 100, 5, 2)!;
+  assert.equal(bought.wallet, 100);
+  assert.equal(bought.fleet.garage, 1);
+  assert.ok(!canPlan(bought.fleet, 3, 5000) && canPlan(bought.fleet, 4, 5000));
+  let now = { fleet: bought.fleet, wallet: 50_000 };
+  let shifts = 0;
+  let paid = 0;
+  while (now.fleet.plans.length && shifts < 50) {
+    const next = payPlans(now.fleet, now.wallet);
+    now = next;
+    paid += next.paid;
+    shifts += 1;
+  }
+  assert.equal(shifts, PLAN.parts);
+  assert.equal(paid, left);
+  assert.equal(now.wallet, 50_000 - left);
+  assert.ok(share * PLAN.parts >= left);
+});
+
+test("whoever is short pays what he can, keeps money for petrol, and owes nothing extra", () => {
+  const { fleet } = onPlan(withOne(), "garage", 7500, 5, 2)!;
+  const poor = payPlans(fleet, 300);
+  assert.equal(poor.paid, 250);
+  assert.equal(poor.wallet, PLAN.pocket);
+  assert.equal(poor.fleet.plans[0]!.left, 19250 - 250);
+  assert.equal(payPlans(fleet, 20).wallet, 20);
+  // The safe goes first.
+  const rich = { ...fleet, shop: 1000, tuks: fleet.tuks.map((tuk) => ({ ...tuk, safe: 500 })) };
+  const safe = payPlans(rich, 1000);
+  assert.equal(safe.paid, 1925);
+  assert.equal(inSafe(safe.fleet), 0);
+  assert.equal(safe.wallet, 1000 - 425);
+});
+
+test("paying early saves the fee, and a plan comes back from the save", () => {
+  const { fleet } = onPlan(withOne(), "garage", 7500, 5, 2)!;
+  assert.equal(payoff(fleet.plans[0]!), 17500);
+  assert.equal(settle(fleet, 0, 17499), null);
+  assert.deepEqual(settle(fleet, 0, 17600), { fleet: { ...fleet, plans: [] }, wallet: 100 });
+  assert.deepEqual(readFleet(JSON.stringify(fleet)).plans, fleet.plans);
+  assert.deepEqual(readFleet(JSON.stringify({ ...fleet, plans: [{ title: "<b>", left: 10, share: 5 }, { left: -4 }] })).plans, [{ title: "توك جديد", left: 10, share: 5 }]);
+  const { plans: _, ...old } = fleet;
+  assert.deepEqual(readFleet(JSON.stringify(old)).plans, []);
+});
+
+test("even the biggest garage earns less than a good driver does himself", () => {
+  let fleet = newFleet();
+  for (let size = 1; size <= 10; size++) {
+    while (fleet.garage < 3 && slotsLeft(fleet) <= 0) fleet = growGarage(fleet, 1e6)!.fleet;
+    fleet = hire(fleet, "steady", 1e6, 5)!.fleet;
+  }
+  const net = (known: number) => {
+    let now: Fleet = { ...fleet, tuks: fleet.tuks.map((tuk) => ({ ...tuk, hood: "shubra" })) };
+    let purse = 0;
+    for (let shift = 0; shift < 100; shift++) {
+      now = workOn(now, 600, () => known).fleet;
+      const taken = collect(now, purse);
+      if (taken) ({ fleet: now, wallet: purse } = taken);
+      now.tuks.forEach((_, i) => {
+        const fixed = fixTuk(now, i, purse);
+        if (fixed) ({ fleet: now, wallet: purse } = fixed);
+      });
+    }
+    return Math.round(purse / 100);
+  };
+  const driving = 4000;
+  if (process.env.SHOW) console.log(net(0), net(100));
+  assert.ok(net(0) / (net(0) + driving) < 0.4, String(net(0)));
+  assert.ok(net(100) / (net(100) + driving) < 0.45, String(net(100)));
+  assert.equal(crowdShare(3), 1);
+  for (let n = 3; n < 10; n++) assert.ok(crowdShare(n + 1) * (n + 1) > crowdShare(n) * n);
 });

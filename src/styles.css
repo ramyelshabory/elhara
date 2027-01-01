@@ -4012,3 +4012,15 @@ a.download {
 .garage-card .post option {
   color: #17181b;
 }
+
+/* A part of the price now */
+.garage-card li button.plan {
+  border: 1.5px solid var(--color-gold, #f2c14e);
+  background: transparent;
+  color: inherit;
+  font-size: 0.78rem;
+}
+
+.garage-card li:has(button.plan) {
+  flex-wrap: wrap;
+}
