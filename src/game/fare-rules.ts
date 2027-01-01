@@ -116,6 +116,8 @@ export type Offer = Rider & {
   giza?: boolean;
   /** Goes through the square to another road, and this many meters along it. */
   via?: { road: "hara" | "haram" | "country"; rest: number };
+  /** A regular who trusts the driver, with an order of his own. */
+  special?: boolean;
   /** What a meter past the first tiers pays on this road. */
   rate?: number;
 };

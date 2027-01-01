@@ -1,16 +1,16 @@
 import { arabic } from "./service-menu.ts";
-import { BROKEN, DRIVERS, FLEET_STARS, GARAGES, driverOf, fixPrice, inSafe, journey, nextGarage, slotsLeft, tukPrice, type DriverId, type Fleet } from "./fleet.ts";
+import { rentOf, BROKEN, DRIVERS, FLEET_STARS, GARAGES, driverOf, fixPrice, inSafe, journey, nextGarage, slotsLeft, tukPrice, type DriverId, type Fleet } from "./fleet.ts";
 import { GOODS, PRICES, askPrice, askText, buyPrice, goodOf, partFor, spaceFor, stockCount, type GoodId, type PriceId, type Store } from "./store.ts";
 import type { RideAccountKey } from "./profile.ts";
 import { HORNS } from "./horns.ts";
 import { RIDE_UPGRADES, upgradePrice, type Gains } from "./vehicle-upgrades.ts";
-import { PAINTS, PARTS, STICKERS, nextStep, oilState, tukRating, type PartId, type Workshop } from "./workshop.ts";
+import { WORDS_MAX, PAINTS, PARTS, STICKERS, nextStep, oilState, tukRating, type PartId, type Workshop } from "./workshop.ts";
 
-export type GarageTab = "ride" | "power" | "style" | "fleet" | "store";
-export type GarageAct = { tab: GarageTab } | { mod: string } | { part: PartId } | { paint: string } | { sticker: string } | { horn: string } | { hire: DriverId } | { fix: number } | { part4: number } | { buy: GoodId } | { sell: number; price: PriceId } | { grow: true } | { collect: true } | { close: true };
+export type GarageTab = "ride" | "power" | "style" | "fleet" | "store" | "books";
+export type GarageAct = { tab: GarageTab } | { mod: string } | { part: PartId } | { paint: string } | { sticker: string } | { horn: string } | { words: string } | { hire: DriverId } | { fix: number } | { part4: number } | { buy: GoodId } | { sell: number; price: PriceId } | { grow: true } | { collect: true } | { close: true };
 
 /** The garage screen. It draws from the save each time and reports taps back. */
-export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fleet: Fleet, store: Store, wallet: number, mine: { ride: RideAccountKey; owned: Record<string, number>; gains: Gains; top: number; base: number }, act: (event: GarageAct) => void) {
+export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fleet: Fleet, store: Store, wallet: number, mine: { ride: RideAccountKey; owned: Record<string, number>; gains: Gains; top: number; base: number }, act: (event: GarageAct) => void, today = "") {
   const rating = tukRating(shop);
   const dots = (have: number, all: number) => `<span class="dots" aria-hidden="true">${Array.from({ length: all }, (_, i) => `<i class="${i < have ? "on" : ""}"></i>`).join("")}</span>`;
   const parts = PARTS.filter((card) => card.group === tab)
@@ -38,6 +38,7 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
     tab === "style"
       ? `<p class="label">الدهان</p><div class="looks">${PAINTS.map((item) => look("paint", item.id, item.name, item.price, shop.paint === item.id, item.id ? `<i style="background:#${item.color.toString(16).padStart(6, "0")}"></i>` : "")).join("")}</div>` +
         `<p class="label">جملة على الضهر</p><div class="looks">${STICKERS.map((item) => look("sticker", item.id, item.text || "من غير", item.price, shop.sticker === item.id)).join("")}</div>` +
+        (shop.looks.includes("own") ? `<form class="own-words" data-own><input maxlength="${WORDS_MAX}" value="${shop.words.replace(/[&"]/g, "")}" placeholder="اكتب جملتك هنا" aria-label="جملتك على ضهر التوك توك"><button type="submit">اكتبها</button></form>` : "") +
         `<p class="label">الكلاكس · دوس عليه وانت مركّبه تسمعه</p><div class="looks">${HORNS.map((item) => look("horn", item.id, item.name, item.price, shop.horn === item.id)).join("")}</div>`
       : `<p class="care">الكاوتش ${arabic(Math.round(shop.tyres))}٪ · الزيت بقاله ${arabic(shop.oil)} مشاوير${oilState(shop.oil) === "ok" ? "" : " · غيّره في مركز الصيانة"}</p>`;
 
@@ -64,6 +65,20 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
       })
       .join("");
     return `<p class="stage"><b>تعديلات ${RIDE_NAMES[mine.ride]}</b></p>${board}<ul>${rows}</ul>`;
+  };
+
+  const accounts = () => {
+    const { books } = fleet;
+    const line = (icon: string, name: string, money: number, out = false) => `<li><span class="icon" aria-hidden="true">${icon}</span><div><b>${name}</b></div><em class="${out ? "out" : "in"}">${out ? "-" : "+"}${arabic(money)} ج</em></li>`;
+    const came = books.drivers + books.workshop + store.made;
+    const gone = books.rent + books.licence + books.fines + books.fixes;
+    return (
+      `<p class="stage"><b>حسابات الجراج</b> ${books.days ? `في ${arabic(books.days)} يوم شغل` : "لسه مفيش أيام شغل"}</p>` +
+      `<p class="label">الأرباح</p><ul>${line("👨", "يوميات السواقين", books.drivers)}${line("🔧", "دخل الورشة", books.workshop)}${line("📦", "بيع قطع الغيار", store.made)}</ul>` +
+      `<p class="label">المصاريف</p><ul>${line("🏠", `إيجار الجراج${fleet.garage ? ` · ${arabic(rentOf(fleet))} ج في اليوم` : ""}`, books.rent, true)}${line("📄", "تجديد الرخص · كل أسبوع", books.licence, true)}${line("🚨", "مخالفات المرور", books.fines, true)}${line("🛠️", "تصليح التوكات", books.fixes, true)}</ul>` +
+      `<p class="net"><b>الصافي</b><strong class="${came >= gone ? "in" : "out"}">${came >= gone ? "+" : "-"}${arabic(Math.abs(came - gone))} ج</strong></p>` +
+      `<p class="care">${books.owed ? `الإيجار والرخص المستحقة ${arabic(books.owed)} ج بتتخصم وانت بتحصّل الخزنة.` : "مفيش حاجة مستحقة عليك."}${today ? ` ${today}` : ""}</p>`
+    );
   };
 
   const stage = journey(fleet, rating.stars);
@@ -107,7 +122,7 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
         : "";
     return (
       `<p class="stage"><b>المرحلة ${arabic(stage.step)} من ٤: ${stage.title}</b><small>${stage.goal}</small></p>` +
-      (fleet.tuks.length ? `<button type="button" class="collect" data-collect${money ? "" : " disabled"}>${money ? `حصّل ${arabic(money)} ج` : "الخزنة فاضية"}</button><ul>${rows}</ul>` : "") +
+      (fleet.tuks.length ? `<button type="button" class="collect" data-collect${money ? "" : " disabled"}>${money ? `حصّل ${arabic(Math.max(0, money - fleet.books.owed))} ج${fleet.books.owed ? ` بعد خصم ${arabic(Math.min(money, fleet.books.owed))}` : ""}` : "الخزنة فاضية"}</button><ul>${rows}</ul>` : "") +
       hiring +
       grow
     );
@@ -123,7 +138,7 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
         return (
           `<li class="ask"><div><b>${ask.who}: ${ask.job === "fix" ? `ركّب لي ${good.one}` : `عايز ${good.one}`}</b><small>${askText(ask)}</small></div>` +
           (have
-            ? `<div class="offers">${PRICES.map((price) => `<button type="button" data-sell="${ask.key}" data-price="${price.id}"><b>${arabic(askPrice(ask, price.id))} ج</b><small>${price.name}</small></button>`).join("")}</div>`
+            ? `<div class="offers">${PRICES.map((price) => `<button type="button" data-sell="${ask.key}" data-price="${price.id}"><b>${arabic(askPrice(ask, price.id, store))} ج</b><small>${price.name}</small></button>`).join("")}</div>`
             : `<small class="none">مش عندك. اشتريها من السوق تحت، هو مستني ${ask.days > 1 ? `${arabic(ask.days)} أيام` : "النهارده بس"}.</small>`) +
           `</li>`
         );
@@ -148,8 +163,8 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
   const at = host.querySelector(".garage-body")?.scrollTop ?? 0;
   host.innerHTML =
     `<div class="garage-card"><header><div><b>${rating.title.replace("توكتوك", { tuk: "توكتوك", cargo: "تروسيكل", bus: "أتوبيس", micro: "ميكروباص", car: "تاكسي", suv: "جيب", bicycle: "عجل", scooter: "سكوتر" }[mine.ride])}</b><span class="stars" aria-label="${arabic(rating.stars)} من ٥">${"★".repeat(rating.stars)}${"☆".repeat(5 - rating.stars)}</span></div><strong>${arabic(wallet)} ج</strong></header>` +
-    `<nav role="tablist"><button type="button" role="tab" data-tab="ride" aria-selected="${tab === "ride"}">التعديلات</button><button type="button" role="tab" data-tab="power" aria-selected="${tab === "power"}">الأداء</button><button type="button" role="tab" data-tab="style" aria-selected="${tab === "style"}">الشياكة</button><button type="button" role="tab" data-tab="fleet" aria-selected="${tab === "fleet"}">السواقين</button><button type="button" role="tab" data-tab="store" aria-selected="${tab === "store"}">المخزن${store.asks.length ? ` <i class="count">${arabic(store.asks.length)}</i>` : ""}</button></nav>` +
-    `<div class="garage-body">${tab === "ride" ? mods() : tab === "store" ? shelf() : tab === "fleet" ? crew() : `<ul>${parts}</ul>${looks}`}</div>` +
+    `<nav role="tablist"><button type="button" role="tab" data-tab="ride" aria-selected="${tab === "ride"}">التعديلات</button><button type="button" role="tab" data-tab="power" aria-selected="${tab === "power"}">الأداء</button><button type="button" role="tab" data-tab="style" aria-selected="${tab === "style"}">الشياكة</button><button type="button" role="tab" data-tab="fleet" aria-selected="${tab === "fleet"}">السواقين</button><button type="button" role="tab" data-tab="store" aria-selected="${tab === "store"}">المخزن${store.asks.length ? ` <i class="count">${arabic(store.asks.length)}</i>` : ""}</button><button type="button" role="tab" data-tab="books" aria-selected="${tab === "books"}">الحسابات</button></nav>` +
+    `<div class="garage-body">${tab === "ride" ? mods() : tab === "store" ? shelf() : tab === "fleet" ? crew() : tab === "books" ? accounts() : `<ul>${parts}</ul>${looks}`}</div>` +
     `<button type="button" class="close" data-close>تمام، ارجع</button></div>`;
   const body = host.querySelector<HTMLElement>(".garage-body");
   if (body && host.dataset.shown === tab) body.scrollTop = at;
@@ -169,5 +184,9 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
   on("[data-sell]", (el) => ({ sell: Number(el.dataset.sell), price: el.dataset.price as PriceId }));
   on("[data-grow]", () => ({ grow: true }));
   on("[data-collect]", () => ({ collect: true }));
+  host.querySelector<HTMLFormElement>("[data-own]")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    act({ words: (event.currentTarget as HTMLFormElement).querySelector("input")!.value });
+  });
   on("[data-close]", () => ({ close: true }));
 }

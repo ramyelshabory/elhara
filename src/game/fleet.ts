@@ -22,9 +22,16 @@ export const GARAGES = [
 ] as const;
 
 type FleetTuk = { driver: DriverId; name: string; health: number; safe: number };
-export type Fleet = { garage: number; tuks: FleetTuk[]; /** Seconds into the current day. */ clock: number; /** Workshop money waiting. */ shop: number };
+export type Fleet = { garage: number; tuks: FleetTuk[]; /** Seconds into the current day. */ clock: number; /** Workshop money waiting. */ shop: number; books: Books };
+/** What the garage cost since it opened, and what of it is not paid yet. */
+export type Books = { days: number; drivers: number; workshop: number; rent: number; licence: number; fines: number; fixes: number; owed: number };
+const newBooks = (): Books => ({ days: 0, drivers: 0, workshop: 0, rent: 0, licence: 0, fines: 0, fixes: 0, owed: 0 });
+/** Rent a day for each size of garage, and a licence a week for every vehicle. */
+const RENT = [0, 35, 60, 95] as const;
+const LICENCE = 60;
+export const rentOf = (fleet: Fleet) => RENT[Math.min(fleet.garage, RENT.length - 1)]!;
 
-export const newFleet = (): Fleet => ({ garage: 0, tuks: [], clock: 0, shop: 0 });
+export const newFleet = (): Fleet => ({ garage: 0, tuks: [], clock: 0, shop: 0, books: newBooks() });
 export const driverOf = (id: DriverId) => DRIVERS.find((driver) => driver.id === id)!;
 
 const num = (value: unknown, low: number, high: number, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback);
@@ -37,6 +44,7 @@ export function readFleet(text: string | null): Fleet {
     clean.garage = Math.trunc(num(raw.garage, 0, GARAGES.length - 1, 0));
     clean.clock = num(raw.clock, 0, WORK_DAY, 0);
     clean.shop = Math.round(num(raw.shop, 0, GARAGES[clean.garage]!.shop * SAFE_DAYS, 0));
+    for (const key of Object.keys(clean.books) as Array<keyof Books>) clean.books[key] = Math.round(num(raw.books?.[key], 0, 1e9, 0));
     for (const tuk of Array.isArray(raw.tuks) ? raw.tuks : []) {
       const driver = DRIVERS.find((item) => item.id === tuk?.driver);
       if (!driver || clean.tuks.length >= GARAGES[clean.garage]!.slots) continue;
@@ -80,7 +88,7 @@ export function fixTuk(fleet: Fleet, index: number, wallet: number): Deal {
   if (!tuk || tuk.health >= 100) return null;
   const price = fixPrice(fleet, tuk.health);
   if (price > wallet) return null;
-  return { fleet: { ...fleet, tuks: fleet.tuks.map((item, i) => (i === index ? { ...item, health: 100 } : item)) }, wallet: wallet - price };
+  return { fleet: { ...fleet, books: { ...fleet.books, fixes: fleet.books.fixes + price }, tuks: fleet.tuks.map((item, i) => (i === index ? { ...item, health: 100 } : item)) }, wallet: wallet - price };
 }
 
 export const inSafe = (fleet: Fleet) => fleet.tuks.reduce((sum, tuk) => sum + tuk.safe, fleet.shop);
@@ -88,8 +96,14 @@ export const inSafe = (fleet: Fleet) => fleet.tuks.reduce((sum, tuk) => sum + tu
 export function collect(fleet: Fleet, wallet: number): Deal {
   const money = inSafe(fleet);
   if (money <= 0) return null;
-  return { fleet: { ...fleet, shop: 0, tuks: fleet.tuks.map((tuk) => ({ ...tuk, safe: 0 })) }, wallet: wallet + money };
+  // Rent and licences are settled first.
+  const { books } = fleet;
+  const paid = Math.min(books.owed, money);
+  return { fleet: { ...fleet, shop: 0, books: { ...books, owed: books.owed - paid }, tuks: fleet.tuks.map((tuk) => ({ ...tuk, safe: 0 })) }, wallet: wallet + money - paid };
 }
+
+/** A fine is paid on the spot, and written down. */
+export const addFine = (fleet: Fleet, amount: number): Fleet => ({ ...fleet, books: { ...fleet.books, fines: fleet.books.fines + amount } });
 
 export type DayNews = { earned: number; broke: string[] };
 
@@ -99,6 +113,7 @@ export function workOn(fleet: Fleet, seconds: number): { fleet: Fleet; news: Day
   let clock = fleet.clock + seconds;
   if (clock < WORK_DAY) return { fleet: { ...fleet, clock }, news: null };
   const news: DayNews = { earned: 0, broke: [] };
+  const books = { ...fleet.books };
   let { shop } = fleet;
   let tuks = fleet.tuks;
   while (clock >= WORK_DAY) {
@@ -106,6 +121,15 @@ export function workOn(fleet: Fleet, seconds: number): { fleet: Fleet; news: Day
     const daily = GARAGES[fleet.garage]!.shop;
     const added = Math.min(daily, daily * SAFE_DAYS - shop);
     shop += added;
+    books.workshop += added;
+    books.days += 1;
+    if (fleet.garage > 0) {
+      const due = rentOf(fleet);
+      const papers = books.days % 7 === 0 ? LICENCE * (fleet.tuks.length + 1) : 0;
+      books.rent += due;
+      books.licence += papers;
+      books.owed += due + papers;
+    }
     news.earned += added;
     tuks = tuks.map((tuk) => {
       const driver = driverOf(tuk.driver);
@@ -113,10 +137,11 @@ export function workOn(fleet: Fleet, seconds: number): { fleet: Fleet; news: Day
       const health = Math.max(0, tuk.health - driver.wear);
       if (health <= BROKEN) news.broke.push(tuk.name);
       news.earned += driver.pay;
+      books.drivers += driver.pay;
       return { ...tuk, health, safe: tuk.safe + driver.pay };
     });
   }
-  return { fleet: { ...fleet, clock, shop, tuks }, news };
+  return { fleet: { ...fleet, clock, shop, tuks, books }, news };
 }
 
 export type Stage = { step: number; title: string; goal: string };

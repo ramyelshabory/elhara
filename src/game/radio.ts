@@ -1,3 +1,4 @@
+import { ECONOMY_SAID } from "./economy.ts";
 import { clipName } from "./voice-clips.ts";
 
 /** What the radio plays: the presenter with his jokes, music alone, or nothing. */
@@ -142,7 +143,7 @@ export const JOKES: readonly string[] = [
   "مرة واحد سايق في الحارة، الراكب قاله: يا أسطى إنت أحسن سواق في مصر! قاله: تسلم يا باشا، بس انزل بقى عشان إحنا وصلنا من نص ساعة!",
 ];
 
-export const RADIO_LINES: readonly string[] = [...OPEN_DAY, OPEN_EVENING, ...OPEN_NIGHT, ...Object.values(TRAFFIC), ...ADVERTS, ...INTROS, ...JOKES];
+export const RADIO_LINES: readonly string[] = [...OPEN_DAY, OPEN_EVENING, ...OPEN_NIGHT, ...Object.values(TRAFFIC), ...ADVERTS, ...INTROS, ...JOKES, ...ECONOMY_SAID];
 export const radioClip = (text: string) => clipName("man", text);
 
 const WORDS: Array<[RegExp, string]> = [

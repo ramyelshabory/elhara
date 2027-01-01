@@ -58,6 +58,8 @@ export const STICKERS = [
   { id: "nour", text: "ماشي بالبركة", price: 60 },
   { id: "embaba", text: "الحلوة من إمبابة", price: 60 },
   { id: "hasood", text: "عين الحسود", price: 60 },
+  /** The owner writes this one himself. */
+  { id: "own", text: "اكتب جملتك", price: 120 },
 ] as const;
 
 export type Workshop = {
@@ -66,6 +68,8 @@ export type Workshop = {
   sticker: string;
   /** The horn on every ride. Empty is the one it came with. */
   horn: string;
+  /** The words on the back, when the owner wrote them himself. */
+  words: string;
   /** Bought looks stay bought. */
   looks: string[];
   /** 100 is new, 0 is flat. */
@@ -74,8 +78,13 @@ export type Workshop = {
   oil: number;
 };
 
+export const WORDS_MAX = 18;
+/** One short line, without anything that could break the page or the sign. */
+export const cleanWords = (text: unknown) => (typeof text === "string" ? [...text.replace(/[<>{}\n\r\t]/g, " ").replace(/\s+/g, " ").trim()].slice(0, WORDS_MAX).join("").trim() : "");
+export const backWords = (shop: Workshop) => (shop.sticker === "own" ? shop.words || "ماشي بالبركة" : (STICKERS.find((item) => item.id === shop.sticker)?.text ?? ""));
+
 export function newWorkshop(): Workshop {
-  return { parts: { engine: 0, tyres: 0, brakes: 0, tank: 0, seat: 0, lights: 0, speaker: 0 }, paint: "", sticker: "", horn: "", looks: [], tyres: 100, oil: 0 };
+  return { parts: { engine: 0, tyres: 0, brakes: 0, tank: 0, seat: 0, lights: 0, speaker: 0 }, paint: "", sticker: "", horn: "", words: "", looks: [], tyres: 100, oil: 0 };
 }
 
 const between = (value: unknown, low: number, high: number, fallback: number) =>
@@ -97,6 +106,7 @@ export function readWorkshop(text: string | null): Workshop {
   if (PAINTS.some((item) => item.id === raw.paint) && (!raw.paint || clean.looks.includes(raw.paint))) clean.paint = raw.paint!;
   if (STICKERS.some((item) => item.id === raw.sticker) && (!raw.sticker || clean.looks.includes(raw.sticker))) clean.sticker = raw.sticker!;
   if (HORNS.some((item) => item.id === raw.horn) && (!raw.horn || clean.looks.includes(raw.horn))) clean.horn = raw.horn!;
+  clean.words = cleanWords(raw.words);
   clean.tyres = between(raw.tyres, 0, 100, 100);
   clean.oil = Math.trunc(between(raw.oil, 0, 99, 0));
   return clean;
@@ -146,6 +156,9 @@ export function tuneStats<T extends Stats>(stats: T, parts: Parts): T {
     brake: stats.brake * at([1, 1.12, 1.35], parts.brakes),
   };
 }
+
+/** What is left of the hold on a wet road. Better tyres give back what the rain takes. */
+export const rainGrip = (level: number) => at([0.837, 0.93, 1], level);
 
 export const fuelSaving = (parts: Parts) => at([1, 0.75, 0.65], parts.tank);
 export const nitroCharge = (parts: Parts) => at([1, 1.15, 1.7], parts.tank);

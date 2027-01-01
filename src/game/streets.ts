@@ -8,8 +8,10 @@ import type { WaterZone } from "./water.ts";
 type Knot = { x: number; z: number };
 export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[]; /** How many vehicles fill a crowded street. */ jam?: number; /** The part of the map that is water. */ water?: WaterZone };
 
-/** One lane, in meters. Every street is at least seven of them wide. */
-export const LANE = 2.6;
+/** One lane, in meters. A street has four of them, and a big road five. */
+export const LANE = 3;
+export const STREET = LANE * 2;
+export const BIG_ROAD = LANE * 2.5;
 
 const loop = (...points: Array<[number, number]>): Knot[] => [...points, points[0]!].map(([x, z]) => ({ x, z }));
 
@@ -19,7 +21,7 @@ export const CAIRO_TRACKS: Track[] = [
     id: "ninety",
     name: "شارع التسعين",
     detail: "التجمع الخامس",
-    half: 13.5,
+    half: BIG_ROAD,
     theme: "ninety",
     stops: ["الجامعة", "البنوك", "المول", "المستشفى", "النافورة", "النادي", "القنصلية", "البوابة"],
     traffic: ["car-city", "car-taxi", "car-muscle", "scoot-pink"],
@@ -29,7 +31,7 @@ export const CAIRO_TRACKS: Track[] = [
     id: "mehwar",
     name: "محور الشيخ زايد",
     detail: "تحت المونوريل",
-    half: 14.3,
+    half: BIG_ROAD,
     theme: "mehwar",
     stops: ["المونوريل", "الهايبر", "الكمباوند", "كوبري المشاة", "المول", "النادي", "البوابة", "جهينة"],
     traffic: ["car-city", "car-muscle", "car-taxi", "car-city"],
@@ -39,7 +41,7 @@ export const CAIRO_TRACKS: Track[] = [
     id: "road9",
     name: "شارع ٩",
     detail: "المعادي جنب المترو",
-    half: 9.7,
+    half: STREET,
     theme: "road9",
     stops: ["المحطة", "المكتبة", "الكافيهات", "الفيلات", "المخبز", "الثكنات", "المزلقان", "الجنينة"],
     traffic: ["car-taxi", "bike-hara", "car-city", "scoot-classic"],
@@ -49,7 +51,7 @@ export const CAIRO_TRACKS: Track[] = [
     id: "shubra",
     name: "الشارع الجديد",
     detail: "شبرا الخيمة",
-    half: 10.1,
+    half: STREET,
     theme: "shubra",
     stops: ["الموقف", "الدائري", "السوق", "المصنع", "قطع الغيار", "الكشري", "المترو", "عرابي"],
     traffic: ["tuk-balad", "moto-work", "tuk-race", "car-taxi"],
@@ -62,7 +64,7 @@ CAIRO_TRACKS.push({
   theme: "alex",
   name: "كورنيش إسكندرية",
   detail: "بحر وستانلي",
-  half: 13.7,
+  half: BIG_ROAD,
   stops: ["بحري", "محطة الرمل", "الشاطبي", "الإبراهيمية", "ستانلي", "سيدي جابر", "سان ستيفانو", "المنتزه"],
   traffic: ["car-taxi", "car-city", "scoot-classic", "bike-hara"],
   knots: loop([0, 0], [65, -18], [155, -26], [250, -10], [335, 28], [380, 95], [345, 158], [245, 175], [120, 155], [20, 102], [-18, 45]),
@@ -73,7 +75,7 @@ CAIRO_TRACKS.push({
   theme: "haram",
   name: "شارع الهرم",
   detail: "آخره الأهرامات",
-  half: 13.1,
+  half: BIG_ROAD,
   stops: ["الجيزة", "المساحة", "نصر الدين", "الطالبية", "المريوطية", "المتحف", "أبو الهول", "الأهرامات"],
   traffic: ["car-taxi", "car-city", "tuk-balad", "moto-work"],
   // Two long straights. The Pyramids stand past the top end, so they grow all the way there.
@@ -93,7 +95,7 @@ CAIRO_TRACKS.push(
     theme: "nile",
     name: "طريق النيل",
     detail: "انزل الميه وعدّي عايم",
-    half: 11.3,
+    half: STREET,
     stops: ["المعدّية", "الكورنيش", "الجزيرة", "البرج", "النادي", "الأوبرا", "المرسى", "الكازينو"],
     traffic: ["tuk-balad", "car-taxi", "car-city", "moto-work"],
     // Both long sides cross the river: out to the island, and back.
@@ -105,7 +107,7 @@ CAIRO_TRACKS.push(
     theme: "sea",
     name: "طريق البحر",
     detail: "لفّة كاملة جوه البحر",
-    half: 12.3,
+    half: STREET,
     stops: ["الشاطئ", "الشاليهات", "الفنار", "المرسى", "السمك", "الكافتيريا", "الممشى", "البوابة"],
     traffic: ["car-taxi", "car-city", "scoot-classic", "tuk-balad"],
     water: { kind: "sea", from: -900, to: -72 },
@@ -118,10 +120,10 @@ CAIRO_TRACKS.push({
   theme: "downtown",
   name: "وسط البلد",
   detail: "باب اللوق والعتبة بإشاراتها",
-  half: 13.2,
+  half: BIG_ROAD,
   stops: ["باب اللوق", "ميدان الفلكي", "طلعت حرب", "القهوة", "الأوبرا", "العتبة", "سور الكتب", "الموسكي"],
   traffic: ["car-taxi", "car-city", "suv-white", "scoot-classic", "car-muscle", "car-taxi", "suv-black", "moto-work", "car-city", "suv-red"],
-  jam: 26,
+  jam: 15,
   // Up through Bab El-Louq and downtown, round by the Opera to Ataba, and back.
   knots: loop([0, 70], [0, 0], [0, -80], [0, -160], [16, -205], [60, -226], [130, -226], [200, -226], [244, -205], [260, -160], [260, -100], [240, -55], [200, -38], [150, -30], [112, -8], [100, 40], [100, 90], [86, 127], [50, 144], [14, 127]),
 });
@@ -131,8 +133,8 @@ CAIRO_TRACKS.push({
   theme: "country",
   name: "الطريق الزراعي",
   detail: "غيطان وترعة · رحلات لحد ٨٠٠ متر",
-  // Eighteen meters of asphalt, and dirt on both sides.
-  half: 9.1,
+  // Dirt on both sides of the asphalt.
+  half: BIG_ROAD,
   stops: ["الموقف", "القهوة", "قليوب", "الكوبري", "قها", "العزبة", "طوخ", "بنها"],
   traffic: ["tractor", "pickup-fruit", "micro-line", "car-taxi", "pickup-fruit", "micro-line", "moto-work", "car-city"],
   // Two straights of more than five hundred meters, with fields between them and the canal outside.
