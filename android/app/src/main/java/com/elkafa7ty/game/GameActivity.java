@@ -53,6 +53,12 @@ public class GameActivity extends Activity {
             });
         }
 
+        /** The exit button: the page has saved and asked already. */
+        @JavascriptInterface
+        public void quit() {
+            runOnUiThread(GameActivity.this::finishAndRemoveTask);
+        }
+
         /** One fixed page, so the game can never send the player anywhere else. */
         @JavascriptInterface
         public void openPrivacy() {

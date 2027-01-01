@@ -56,6 +56,7 @@ import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, pickFr
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
 import { guestPays, sendToGiza, sendAcross, sendFar, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
+import { mountQuit } from "./quit";
 import { ICONS, menuPicture } from "./menu-icons";
 import { portrait } from "./portraits";
 import { inCairo, placeOffers, sightOn, vipTrip } from "./places";
@@ -639,7 +640,8 @@ export function mountRace(host: HTMLElement) {
     "</div>" +
     "<button type='button' class='go' data-act='start' data-on='shift'><b>العب</b><small data-k='plan' data-from='1'></small></button>" +
     "</div>" +
-    `<button type='button' class='radio-chip' data-act='radio' data-from='1'>${ICONS.radio}<span><b>اليوم لايف</b><small></small></span></button>`;
+    `<button type='button' class='radio-chip' data-act='radio' data-from='1'>${ICONS.radio}<span><b>اليوم لايف</b><small></small></span></button>` +
+    `<button type='button' class='exit-key' data-act='exit'>${ICONS.exit}<span>خروج</span></button>`;
 
   const sheet = document.createElement("div");
   sheet.className = "sheet is-hidden";
@@ -668,7 +670,8 @@ export function mountRace(host: HTMLElement) {
     "<button type='button' data-act='resume'>كمّل</button>" +
     "<button type='button' class='ghost' data-sound data-words></button>" +
     "<button type='button' class='ghost' data-act='end-shift'>أنهي الوردية</button>" +
-    "<button type='button' class='ghost' data-act='quit'>خروج</button>" +
+    "<button type='button' class='ghost' data-act='quit'>القائمة الرئيسية</button>" +
+    "<button type='button' class='ghost' data-act='exit'>اقفل اللعبة</button>" +
     "</div></div>";
 
   host.append(canvas, grade, streak, hud, phrase, touch, menu, sheet, pauseSheet);
@@ -9491,8 +9494,26 @@ export function mountRace(host: HTMLElement) {
   const ro = new ResizeObserver(() => resize());
   ro.observe(host);
 
+  const leaving = mountQuit(host, {
+    leave: () => {
+      if (phase !== "menu") pauseSheet.querySelector<HTMLButtonElement>("[data-act='quit']")!.click();
+      keepStory();
+      keepLegend();
+      saveRig();
+    },
+    sleep: () => {
+      running = false;
+      renderer.setAnimationLoop(null);
+      hush();
+      void audioCtx?.suspend();
+    },
+  });
+  menu.querySelector("[data-act='exit']")!.addEventListener("click", () => leaving.ask(false));
+  pauseSheet.querySelector("[data-act='exit']")!.addEventListener("click", () => leaving.ask(true));
+
   /** One step back, the way the phone's back button means it. False when there is nowhere left to go but out. */
   function goBack() {
+    if (leaving.back()) return true;
     if (!notesSheet.classList.contains("is-hidden")) {
       closeNotes();
       return true;
