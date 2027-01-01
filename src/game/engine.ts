@@ -6,19 +6,20 @@ import { BODY_LOW, FUEL_LOW, driveFactor, fuelCost, jobPace, fuelUse, repairCost
 import { bumpCombo, breakCombo } from "./combo";
 import { DRIVERS, NAME_MAX, PROFILE_KEY, RIDES, SHIFT_CHOICES, activeDriver, checkTargetBonus, cleanName, createDefaultProfile, readProfile, shiftTargetFor, type RideAccountKey, type ShiftMinutes } from "./profile";
 import { buyUpgrade, shownParts, upgradeGains, upgradeMultipliers } from "./vehicle-upgrades";
-import { climb, lifeGains, nextLife, readLife } from "./life";
+import { LIFE, climb, countLife, goalText, lifeGains, nextLife, readLife, type GoalKind } from "./life";
+import { playFilm, popGoal } from "./life-film";
 import { CAST, CASUAL_SHIRT, HERO, STORY_CAR, STORY_KEY, STORY_MINUTES, dayPlan, endDay, endScene, newStory, nextScene, payDebt, readStory, storyGains, type StoryState } from "./story";
 import { drawHub, drawScene, storyCard } from "./story-panel";
 import { ABU, LEGEND_KEY, answer as answerEvent, buyLevel, driveDay, isFirm, legendGains, legendPlan, newLegend, nextLegendScene, passDays, readLegend, rise, stageOf, type LegendState } from "./legend";
 import { drawLegend, drawResult, legendCard } from "./legend-panel";
-import { drawLife, lifeCard } from "./life-panel";
+import { drawLife, goalList, home, lifeCard } from "./life-panel";
 import { hornFile, hornFor, hornReach, type HornId } from "./horns";
 import { BEAT_PAY, TALK_TIME, pickPrey, rivalPace, rivalWins } from "./rival";
 import { personPitch, stretchVoice } from "./voice-shift";
 import { GATE_SHARE, buildGiza, gateTrip } from "./giza";
 import { pickBanter, talkHold, type TalkTime } from "./banter";
 import { upgradeParts } from "./upgrade-look";
-import { DRIVER_LINES, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDialogue, swerveMood, type TalkKind } from "./dialogue";
+import { DRIVER_LINES, LIFE_CHEER, LOYAL, RIVAL_LINES, THRILL_TIP, THRILL_TIP_MAX, createSwerveTracker, detectSwerve, pickDialogue, swerveMood, type TalkKind } from "./dialogue";
 import { WEATHERS, createWeather, type WeatherId } from "./weather";
 import { COACH_KEY, FULL_MENU_AT, LESSONS, coachHoldsClock, coachShare, coachStep, menuStage, type CoachStep } from "./coach";
 import { GAME_VERSION, NOTES_KEY, RUN_KEY, addNote, readNotes, reportText } from "./crash-notes";
@@ -37,7 +38,7 @@ import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel
 import { COUNTRY_PACE, buildCountryRide, isCountryRide } from "./country-rides";
 import { MOUTH, ROAD_NAMES, inMouth, isLinked, nearJunction, sideTo, wayOut, type LinkedRoad } from "./junction";
 import { chunkMeshes } from "./merge-static";
-import { VIP_TRIPS, addRating, average, opensVip, readRatings, tripStars } from "./rating";
+import { addRating, average, opensVip, readRatings, tripStars } from "./rating";
 import { SPECIAL_FARE, afterRide, greeting, readBonds, regularOf, sendRegular } from "./regulars";
 import { newStitch, passClose, stitchTimes } from "./near-miss";
 import { MIST_SAID, RAIN_SAID, dawned, fareToday, isFeast, mistAt, mistDensity, priceToday, rollDay, type DayEvent } from "./economy";
@@ -55,6 +56,7 @@ import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, pickFr
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
 import { guestPays, sendToGiza, sendAcross, sendFar, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
+import { inCairo, placeOffers, sightOn, vipTrip } from "./places";
 import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
 import { CLEAN_STOP, JAM_CLOCK, LINE_BACK, OFFICER, RED_FINE, SIGNAL_LINES, STOP, lightAt, nearSignal, paceToLine } from "./signals";
 import { buildSignals } from "./signal-scene";
@@ -926,7 +928,7 @@ export function mountRace(host: HTMLElement) {
   try {
     profile = readProfile(localStorage.getItem(PROFILE_KEY), { wallet: Number(localStorage.getItem("hara-wallet")) || 0, earned: Number(localStorage.getItem("hara-earned")) || 0 });
     career = readCareer(localStorage.getItem("hara-career-v1"), dayKey());
-    life = readLife(localStorage.getItem("hara-life-v1"));
+    life = readLife(localStorage.getItem("hara-life-v2"), localStorage.getItem("hara-life-v1"));
     dash.rival = localStorage.getItem("hara-rival") !== "off";
     ({ wallet, earned } = profile.accounts[job]);
     rider = driverNow().gender;
@@ -4145,7 +4147,7 @@ export function mountRace(host: HTMLElement) {
       banter(visitor.name, happy ? "thrill" : "scare", voice, happy ? "glad" : "mad");
       return;
     }
-    const words = rideLine(voice, event, type === "hurry", Math.floor(Math.random() * 60));
+    const words = rideLine(voice, event, type === "hurry", Math.floor(Math.random() * 60), job);
     if (!words) return;
     const glad = event === "smooth" || (event === "nitro" && type === "hurry");
     speakPassenger(words, voice, COMMENT_HOLD, glad ? "glad" : "mad");
@@ -4171,7 +4173,7 @@ export function mountRace(host: HTMLElement) {
   /** One joke or question with its answer. False when this rider has nothing new to say about it. */
   function banter(name: string, when: TalkTime, voice: RiderVoice, mood: "talk" | "mad" | "glad" = "talk") {
     if (voice === "crate") return false;
-    const talk = pickBanter(name, when, banterTurn, heard, driverVoice(), voice, taxiStep === "drop" && !!active?.giza);
+    const talk = pickBanter(name, when, banterTurn, heard, driverVoice(), voice, { giza: taxiStep === "drop" && !!active?.giza, cairo: inCairo(trackId), ride: job });
     if (!talk) return false;
     banterTurn += 1;
     heard.add(talk.key);
@@ -4191,7 +4193,7 @@ export function mountRace(host: HTMLElement) {
       banter(visitor.name, kind === "thrill" ? "thrill" : kind === "fear" ? "scare" : "ride", voice, kind === "thrill" ? "glad" : "mad");
       return;
     }
-    const talk = pickDialogue(kind, Math.floor(Math.random() * 60), driverVoice(), voice);
+    const talk = pickDialogue(kind, Math.floor(Math.random() * 60), driverVoice(), voice, job === "scooter");
     if (talk.rider) speakPassenger(talk.rider, voice, COMMENT_HOLD, kind === "thrill" ? "glad" : "mad");
     reply = { said: talk.driver, left: talk.rider ? COMMENT_HOLD + 0.1 : 0.1 };
   }
@@ -5393,7 +5395,7 @@ export function mountRace(host: HTMLElement) {
       profile.accounts[job] = { ...profile.accounts[job], wallet, earned, level: stageFor(earned).level };
       localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
       localStorage.setItem("hara-career-v1", JSON.stringify(career));
-      localStorage.setItem("hara-life-v1", JSON.stringify(life));
+      localStorage.setItem("hara-life-v2", JSON.stringify(life));
       localStorage.setItem("hara-rival", dash.rival ? "on" : "off");
       localStorage.setItem("hara-workshop", JSON.stringify(workshop));
       localStorage.setItem("hara-fleet", JSON.stringify(fleet));
@@ -5412,7 +5414,21 @@ export function mountRace(host: HTMLElement) {
     ({ wallet, earned } = profile.accounts[job]);
   }
 
+  /** Counts toward the driver's own journey, and celebrates a goal at the moment it is reached. */
+  function journey(kind: GoalKind, by: number | string = 1) {
+    if (inTale() || learning()) return;
+    const goal = countLife(life, profile.driverId, kind, by);
+    if (!goal) return;
+    wallet += goal.reward;
+    saveRig();
+    popGoal(host, goalText(goal), goal.reward);
+    finishCheer();
+    haptics.bump();
+    if (bubbleLeft <= 0) speak(LIFE_CHEER.goal, driverVoice(), "glad", "driver");
+  }
+
   function mission(id: MissionId, amount = 1) {
+    if (id === "swerve") journey("stitch");
     if (inTale()) {
       if (id !== "drops" && id !== "money" && id !== "clean" && id !== "tip") return;
       tally[id] += amount;
@@ -5432,12 +5448,20 @@ export function mountRace(host: HTMLElement) {
   }
 
   /** After every payment: the 70 percent bonus and whatever the missions count. */
-  function countMoney(money: number, tip: number, trip: { clean: boolean; far: boolean; vip: boolean }) {
+  function countMoney(money: number, tip: number, trip: { clean: boolean; far: boolean; vip: boolean; stars?: number; guest?: boolean }) {
     if (!inTale()) {
       career.totalDrops += 1;
       life[profile.driverId]!.drops += 1;
       career.reputation += trip.vip ? 5 : 1;
     }
+    if (trip.clean) journey("clean");
+    if (trip.far) journey("far");
+    if (trip.stars === 5) journey("five");
+    if (trip.guest) journey("guest");
+    if (night > 0.5) journey("night");
+    journey("tip", tip);
+    journey("earn", money);
+    journey("roads", trackId);
     mission("drops");
     mission("money", money);
     mission("tip", tip);
@@ -5699,7 +5723,7 @@ export function mountRace(host: HTMLElement) {
     const offer = active;
     const late = forcedLate || tripIsLate(fareAge, offer.clock);
     const voice = passenger?.voice ?? riderVoice(offer.name, !!offer.haul);
-    const line = dropLine(voice, { late, hits: tripHits, horned: tripHorned, drifts: tripDrifts }, offerSeed + taxiDrops);
+    const line = dropLine(voice, { late, hits: tripHits, horned: tripHorned, drifts: tripDrifts }, offerSeed + taxiDrops, job);
     if (tripHits === 0 && !late) combo = bumpCombo(combo);
     else if (late || tripHits > 0) combo = breakCombo();
     bestCombo = Math.max(bestCombo, combo);
@@ -5752,7 +5776,7 @@ export function mountRace(host: HTMLElement) {
     else if (offer.giza && !forcedLate) shout("وصلت الأهرامات! 🐫", 2);
     if (inTime && voice !== "crate") speakPassenger(ramadanSays("onTime", voice, offerSeed), voice, 2.3, "glad");
     else if (!guest() || !banter(offer.name, late ? "dropLate" : "drop", voice, late ? "mad" : "glad")) speakPassenger(line, voice, 2.3, late ? "mad" : "glad");
-    if (!forcedLate) countMoney(pay + tip, tip, { clean: tripHits === 0, far: offer.meters >= 200, vip: !!offer.vip });
+    if (!forcedLate) countMoney(pay + tip, tip, { clean: tripHits === 0, far: offer.meters >= 200, vip: !!offer.vip, stars: given, guest: !offer.haul && riderFrom(offer.name) !== "egypt" });
     if (!passenger) dressPassenger(offer);
     if (customer.parent !== scene) scene.attach(customer);
     customer.visible = !(offer.haul && realDelivery());
@@ -6243,15 +6267,16 @@ export function mountRace(host: HTMLElement) {
     }
     offerSeed += 1;
     let dealt = (job === "cargo" ? dealCargo(offerSeed) : haulJob() ? dealDelivery(offerSeed) : pillion() ? dealScooter(offerSeed, rider === "girl", trackId === "haram") : dealOffers(offerSeed, trackId === "haram"));
+    dealt = placeOffers(dealt, trackId, offerSeed);
     // The first customer of all is alone in the street, close by, and going nowhere far.
     if (learning()) dealt.splice(0, dealt.length, { ...dealt.reduce((near, offer) => (offer.meters < near.meters ? offer : near)), party: 1 });
     // Fame brings one important customer into the mix.
     else {
-      if (!haulJob() && !inTale()) dealt = sendRegular(dealt, bonds, offerSeed, pillion() ? rider === "girl" : undefined);
+      if (!haulJob() && !inTale()) dealt = sendRegular(dealt, bonds, offerSeed, pillion() ? rider === "girl" : undefined, sightOn(trackId, offerSeed));
       // In the free game the important customers come to drivers with a good name only.
       const at = [0, 1, 2, 3].map((i) => (offerSeed + i) % 4).find((i) => dealt[i] && !regularOf(dealt[i]!.name)) ?? 0;
       if (inTale() ? rollVipChance(career.reputation) : opensVip(ratings) && rollVipChance(career.reputation + 250))
-        dealt[at] = { ...dealt[at]!, vip: true, color: VIP_COLOR, ...(haulJob() || inTale() ? {} : VIP_TRIPS[offerSeed % VIP_TRIPS.length]!) };
+        dealt[at] = { ...dealt[at]!, vip: true, color: VIP_COLOR, ...(haulJob() || inTale() ? {} : vipTrip(trackId, offerSeed)) };
     }
     const base = player?.along ?? 10;
     const len = Math.max(1, COURSE.length);
@@ -10051,9 +10076,33 @@ export function mountRace(host: HTMLElement) {
     menu.querySelector("[data-k='rise-note']")!.textContent = ready ? `${driverNow().name} ${driverNow().gender === "girl" ? "جاهزة تطلع" : "جاهز يطلع"} خطوة!` : "ابدأ من الصفر واكبر";
   }
 
+  /** The film of one step, with the neighbours cheering over it. */
+  function showFilm(step: number) {
+    ensureAudio();
+    playFilm(host, { driver: driverNow(), ride: job, at: step, home: home(step, driverNow().shirt) }, {
+      beat: (beat) => {
+        if (beat === 0) speak(DRIVER_LINES.climb, driverVoice(), "glad", "driver");
+        else if (beat === 1) {
+          finishCheer();
+          const who = step % 2 ? "woman" : "man";
+          speak(LIFE_CHEER[who], who, "glad", "الجيران");
+        } else {
+          finishCheer();
+          haptics.bump();
+          speak(LIFE_CHEER.drive, driverVoice(), "glad", "driver");
+        }
+      },
+      end: () => undefined,
+    });
+  }
+
   function openLife() {
     lifeSheet.classList.remove("is-hidden");
     drawLife(lifeSheet, life, driverNow(), wallet, phase === "menu", (what) => {
+      if (typeof what === "object") {
+        showFilm(Math.max(1, Math.min(LIFE[profile.driverId]!.length - 1, what.film)));
+        return;
+      }
       if (what !== "climb") {
         lifeSheet.classList.add("is-hidden");
         lifeSheet.innerHTML = "";
@@ -10066,10 +10115,8 @@ export function mountRace(host: HTMLElement) {
       life = done.life;
       wallet = done.wallet;
       saveRig();
-      ensureAudio();
-      finishCheer();
-      speak(DRIVER_LINES.climb, driverVoice(), "glad", "driver");
       openLife();
+      showFilm(life[profile.driverId]!.step);
     });
   }
   sheet.querySelector("[data-act='life']")!.addEventListener("click", openLife);
@@ -10330,6 +10377,8 @@ export function mountRace(host: HTMLElement) {
       `<p class="label">مهام النهارده <small>⭐ ${fame.name} · ${arabic(career.reputation)}${fame.next ? ` / ${arabic(fame.next)}` : ""}</small></p>` +
       `<ul>${career.missions.map((item) => `<li class="${item.claimed ? "is-done" : ""}"><b>${item.claimed ? "✓ " : ""}${item.title}</b><span>${item.claimed ? "اتصرفت" : `${arabic(Math.floor(item.progress))} / ${arabic(item.goal)}`}</span><em>${arabic(item.reward)} ج</em><i style="width:${Math.round((item.progress / item.goal) * 100)}%"></i></li>`).join("")}</ul>`;
     for (const box of [menu.querySelector("#career"), sheet.querySelector("[data-k='finish-career']")]) if (box) box.innerHTML = html;
+    const board = sheet.querySelector("[data-k='finish-career']");
+    if (board) board.insertAdjacentHTML("afterbegin", `<p class="label">رحلة كفاح ${driverNow().name}</p>${goalList(life, profile.driverId, wallet)}`);
   }
   nameBox.addEventListener("change", () => {
     profile.customName = cleanName(nameBox.value);

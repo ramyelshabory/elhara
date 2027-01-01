@@ -37,7 +37,7 @@ export const PARTS: PartCard[] = [
   { id: "lights", icon: "💡", title: "الإضاءة", group: "style", steps: [
     { name: "كشاف عادي", note: "على القد", price: 0 },
     { name: "زينون", note: "أجرة الليل أعلى ١٠٪", price: 450 },
-    { name: "ليد تحت التوك", note: "أجرة الليل أعلى ٢٠٪", price: 1300 },
+    { name: "ليد من تحت", note: "أجرة الليل أعلى ٢٠٪", price: 1300 },
   ] },
   { id: "speaker", icon: "🔊", title: "السماعات", group: "style", steps: [
     { name: "كاسيت", note: "صوت هادي", price: 0 },
