@@ -194,3 +194,57 @@ export function thin(shape: THREE.BufferGeometry, cell: number): THREE.BufferGeo
   light.computeVertexNormals();
   return light;
 }
+
+/**
+ * Cuts the big still meshes under `root` into pieces of about `size` meters.
+ * Each piece has its own bounds, so the renderer skips every one that is out of view or too far.
+ */
+export function chunkMeshes(root: THREE.Object3D, size: number, skip: Iterable<THREE.Object3D> = []) {
+  const left = new Set(skip);
+  const found: THREE.Mesh[] = [];
+  const visit = (obj: THREE.Object3D) => {
+    if (left.has(obj)) return;
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && !(mesh as THREE.InstancedMesh).isInstancedMesh && !Array.isArray(mesh.material) && !mesh.userData.keepGeometry && mesh.children.length === 0) found.push(mesh);
+    for (const child of obj.children) visit(child);
+  };
+  visit(root);
+  let pieces = 0;
+  for (const mesh of found) {
+    const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+    const spots = source.attributes.position!;
+    const groups = new Map<string, number[]>();
+    for (let i = 0; i < spots.count; i += 3) {
+      const x = (spots.getX(i) + spots.getX(i + 1) + spots.getX(i + 2)) / 3;
+      const z = (spots.getZ(i) + spots.getZ(i + 1) + spots.getZ(i + 2)) / 3;
+      const key = `${Math.round(x / size)},${Math.round(z / size)}`;
+      const list = groups.get(key);
+      if (list) list.push(i);
+      else groups.set(key, [i]);
+    }
+    if (groups.size > 1) {
+      for (const list of groups.values()) {
+        const part = new THREE.BufferGeometry();
+        for (const [name, from] of Object.entries(source.attributes)) {
+          const wide = from.itemSize;
+          const Values = (from.array as Float32Array).constructor as new (length: number) => Float32Array;
+          const to = new Values(list.length * 3 * wide);
+          list.forEach((at, k) => to.set((from.array as Float32Array).subarray(at * wide, (at + 3) * wide), k * 3 * wide));
+          part.setAttribute(name, new THREE.BufferAttribute(to, wide, from.normalized));
+        }
+        const piece = new THREE.Mesh(part, mesh.material);
+        piece.position.copy(mesh.position);
+        piece.quaternion.copy(mesh.quaternion);
+        piece.scale.copy(mesh.scale);
+        piece.castShadow = mesh.castShadow;
+        piece.receiveShadow = mesh.receiveShadow;
+        mesh.parent!.add(piece);
+        pieces++;
+      }
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+    if (source !== mesh.geometry) source.dispose();
+  }
+  return pieces;
+}

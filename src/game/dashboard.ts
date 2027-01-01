@@ -1,10 +1,11 @@
+import { RADIO_NAMES, nextMode, type RadioMode } from "./radio.ts";
 import { arabic } from "./service-menu.ts";
 
 export const CAMERAS = ["chase", "cabin", "close", "hood"] as const;
 export type CameraMode = (typeof CAMERAS)[number];
 export const CAMERA_NAMES: Record<CameraMode, string> = { chase: "خلفية", cabin: "من جوه", close: "قريبة", hood: "على الكبوت" };
 
-export type DashState = { camera: CameraMode; radio: boolean; lights: boolean; map: boolean; rival: boolean };
+export type DashState = { camera: CameraMode; radio: RadioMode; lights: boolean; map: boolean; rival: boolean };
 
 /** The quick buttons and the shift target, drawn from one state and reporting each tap back. */
 export function mountDashboard(hud: HTMLElement, state: DashState, changed: (what: keyof DashState, note: string) => void) {
@@ -27,7 +28,11 @@ export function mountDashboard(hud: HTMLElement, state: DashState, changed: (wha
 
   const paint = () => {
     button("camera").setAttribute("aria-label", `الكاميرا: ${CAMERA_NAMES[state.camera]}`);
-    for (const [key, name] of [["radio", "الراديو"], ["lights", "الكشافات"], ["map", "الخريطة"], ["rival", "المنافس الشرس"]] as const) {
+    const radio = button("radio");
+    radio.textContent = state.radio === "songs" ? "🎵" : "📻";
+    radio.setAttribute("aria-label", `الراديو: ${RADIO_NAMES[state.radio]}`);
+    radio.setAttribute("aria-pressed", String(state.radio !== "off"));
+    for (const [key, name] of [["lights", "الكشافات"], ["map", "الخريطة"], ["rival", "المنافس الشرس"]] as const) {
       button(key).setAttribute("aria-label", name);
       button(key).setAttribute("aria-pressed", String(state[key]));
     }
@@ -45,8 +50,8 @@ export function mountDashboard(hud: HTMLElement, state: DashState, changed: (wha
     return `كاميرا ${CAMERA_NAMES[state.camera]}`;
   });
   tap("radio", () => {
-    state.radio = !state.radio;
-    return state.radio ? "الراديو شغال" : "الراديو مقفول";
+    state.radio = nextMode(state.radio);
+    return state.radio === "off" ? "الراديو مقفول" : `الراديو: ${RADIO_NAMES[state.radio]}`;
   });
   tap("lights", () => {
     state.lights = !state.lights;

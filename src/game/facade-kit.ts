@@ -18,7 +18,7 @@ export function cellRect(cell: Cell): [number, number, number, number] {
 type Vec = [number, number, number];
 /** Corners go bottom left, bottom right, top right, top left, as seen from the street. */
 export type Quad = { corners: [Vec, Vec, Vec, Vec]; cell: Cell; tint: number };
-export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea" | "downtown";
+export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea" | "downtown" | "country";
 /** A wall of glass panels. `u` and `v` say how many times the panel picture repeats. */
 export type GlassWall = { corners: [Vec, Vec, Vec, Vec]; u: number; v: number; tint: number };
 
@@ -35,6 +35,7 @@ export const SHOP_SETS: Record<Theme, readonly string[]> = {
   haram: ["بردي", "عطور", "بازار", "فندق", "كشري", "هدايا", "صرافة", "مطعم"],
   nile: ["كازينو", "ترمس", "فلوكة", "ذرة مشوي", "عصير قصب", "كافيه", "سمك", "ورد"],
   downtown: ["كتب قديمة", "قهوة", "كشري", "سينما", "نظارات", "أقمشة", "صاغة", "أحذية"],
+  country: ["علافة", "قهوة", "بقالة", "فاكهة", "أسمدة", "فرن بلدي", "ورشة جرارات", "ألبان"],
   sea: ["عوّامات", "جمبري", "آيس كريم", "مايوهات", "شماسي", "فريسكا", "كافيه", "صيد"],
 };
 
@@ -63,6 +64,7 @@ const PLASTER: Record<Theme, number[]> = {
   haram: [0xe6cfa2, 0xd9bd8c, 0xefe0bf, 0xcfae80, 0xe9d6b4, 0xdcc6a4],
   nile: [0xf0dfc0, 0xe8cfa4, 0xdfe4d8, 0xf3e6cc, 0xe3b893, 0xd4c3a2],
   downtown: [0xefe3c8, 0xe6d5b2, 0xf3ead6, 0xdcc9a4, 0xe9dccb, 0xd8cdb8],
+  country: [0xd9b98c, 0xe6cfa6, 0xc9a67c, 0xe9dcc0, 0xbfd0b8],
   sea: [0xfafaf5, 0xeef4f6, 0xf6efe0, 0xdcebf1, 0xf3e4cf, 0xffffff],
 };
 const SHUTTERS = [0x3f7d5a, 0x7a4a2c, 0x3c6f94, 0x5b7a3a, 0x8a5a34];
@@ -108,7 +110,7 @@ function lotsTouch(a: Lot, b: Lot) {
   return true;
 }
 
-export function buildFacades(samples: StreetSample[], roadHalf: number, theme: Theme, adCount: number, light = false, plan: { setback?: [number, number]; avoid?: Lot[] } = {}): FacadeKit {
+export function buildFacades(samples: StreetSample[], roadHalf: number, theme: Theme, adCount: number, light = false, plan: { setback?: [number, number]; avoid?: Lot[]; only?: ReadonlyArray<{ from: number; to: number }> } = {}): FacadeKit {
   const kit: FacadeKit = { walls: [], bricks: [], boxes: [], rounds: [], quads: [], glass: [], ads: [], people: [], gaps: [] };
   const lots: Lot[] = [...(plan.avoid ?? [])];
   const modern = theme === "ninety" || theme === "mehwar";
@@ -139,6 +141,11 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     let dist = side > 0 ? 3 : 0;
     let run = 0;
     while (dist < total - 6) {
+      // Open country: houses only where there is a village.
+      if (plan.only && !plan.only.some((v) => dist > total * v.from && dist < total * v.to)) {
+        dist += 2;
+        continue;
+      }
       const seed = n * 17 + (side > 0 ? 5 : 11);
       const w = modern ? 13 + mix(seed) * 8 : theme === "road9" ? 7.4 + mix(seed) * 2.6 : theme === "downtown" ? 8.2 + mix(seed) * 3 : 5.8 + mix(seed) * 1.7;
       const a = at(dist);
@@ -201,7 +208,7 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     }
   }
 
-  if (!modern && theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "haram" && theme !== "downtown" && theme !== "nile" && theme !== "sea") hangBunting(kit, samples, roadHalf);
+  if (!modern && theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "haram" && theme !== "downtown" && theme !== "nile" && theme !== "sea" && theme !== "country") hangBunting(kit, samples, roadHalf);
   return kit;
 }
 
@@ -220,9 +227,9 @@ function raise(
   const rz = nx;
   const w = lot.w;
   const yaw = Math.atan2(-rz, rx);
-  const floors = theme === "downtown" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "haram" ? 2 + Math.floor(mix(seed + 1) * 4) : theme === "alex" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 5)) : theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : 2 + Math.floor(mix(seed + 1) * 4);
+  const floors = theme === "country" ? 1 + Math.floor(mix(seed + 1) * 2) : theme === "downtown" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "haram" ? 2 + Math.floor(mix(seed + 1) * 4) : theme === "alex" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 5)) : theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : 2 + Math.floor(mix(seed + 1) * 4);
   const height = GROUND + floors * FLOOR + 0.35;
-  const brick = theme === "shubra" ? n % 5 < 2 : theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "downtown" && n % 5 === 3;
+  const brick = theme === "country" ? n % 4 !== 1 : theme === "shubra" ? n % 5 < 2 : theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "downtown" && n % 5 === 3;
   const wall = pick(PLASTER[theme], seed + 2);
   const shutter = pick(SHUTTERS, seed + 3);
   const shop = n % SHOPS.length;

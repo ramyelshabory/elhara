@@ -26,7 +26,7 @@ for (const track of CAIRO_TRACKS) {
 
   test(`${track.name}: closed loop that never meets itself`, () => {
     assert.deepEqual(track.knots[0], track.knots.at(-1));
-    assert.ok(length > 450 && length < 1320, `${length}`);
+    assert.ok(length > 450 && length < 1600, `${length}`);
     for (let i = 0; i < samples.length; i++) for (let j = i + 1; j < samples.length; j++) {
       const along = Math.min((j - i) * 3, length - (j - i) * 3);
       if (along > 90) assert.ok(Math.hypot(samples[i]!.x - samples[j]!.x, samples[i]!.z - samples[j]!.z) > track.half * 2 + FACE * 2 + 4, `${i} ${j}`);
@@ -45,7 +45,7 @@ for (const track of CAIRO_TRACKS) {
 
   test(`${track.name}: buildings stay off the road and off everything beside it`, () => {
     const kit = buildFacades(samples, track.half, track.theme, 5, false, plan);
-    assert.ok(kit.boxes.length > 500);
+    assert.ok(kit.boxes.length > (track.id === "country" ? 120 : 500));
     for (const wall of kit.walls) assert.ok(clear(wall.x, wall.z) - Math.min(wall.sx, wall.sz) / 2 > track.half + 1, `wall ${clear(wall.x, wall.z)} ${wall.sx} ${wall.sz}`);
     for (const quad of [...kit.quads, ...kit.glass.map((g) => ({ ...g, cell: null }))]) for (const [x, y, z] of quad.corners) {
       assert.ok(Number.isFinite(x + y + z));

@@ -1,9 +1,9 @@
 import * as THREE from "three";
 
-export type FoodKind = "foul" | "liver" | "koshary" | "fish" | "iftar";
-export const isFood = (kind: string): kind is FoodKind => kind === "foul" || kind === "liver" || kind === "koshary" || kind === "fish" || kind === "iftar";
+export type FoodKind = "foul" | "liver" | "koshary" | "fish" | "iftar" | "cafe";
+export const isFood = (kind: string): kind is FoodKind => kind === "foul" || kind === "liver" || kind === "koshary" || kind === "fish" || kind === "iftar" || kind === "cafe";
 /** How high the steam starts over each cart. */
-export const STEAM_FROM: Record<FoodKind, number> = { foul: 1.62, liver: 1.25, koshary: 1.72, fish: 1.3, iftar: 0.95 };
+export const STEAM_FROM: Record<FoodKind, number> = { foul: 1.62, liver: 1.25, koshary: 1.72, fish: 1.3, iftar: 0.95, cafe: 1.25 };
 type Paint = (color: number, rough?: number, metal?: number) => THREE.Material;
 
 const COPPER = 0xc8763a;
@@ -13,6 +13,7 @@ const STEEL = 0xb9bec4;
 export function buildFoodCart(kind: FoodKind, paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
   if (kind === "koshary") return kosharyCart(paint, bulbMat, sign);
   if (kind === "fish") return fishHouse(paint, bulbMat, sign);
+  if (kind === "cafe") return cafeHut(paint, bulbMat);
   const group = new THREE.Group();
   const foul = kind === "foul";
   const body = foul ? 0x2f6b3a : 0x9c2f2a;
@@ -177,6 +178,57 @@ function fishHouse(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material)
   return group;
 }
 
+/** The country café: a reed roof on palm trunks, a tea stove, and low chairs round a tray. It opens toward -x. */
+function cafeHut(paint: Paint, bulbMat: THREE.Material) {
+  const { group, shiny, add, box } = stallKit(paint, bulbMat);
+  const REED = [0xc9a45c, 0xb8924c, 0xd6b46e];
+  box(2.2, 0.08, 4.6, 0xb79a6a, 0.2, 0.04, 0);
+  for (const x of [-0.72, 1.2]) for (const z of [-2.1, 2.1]) add(new THREE.CylinderGeometry(0.075, 0.1, 2.5, 7), paint(0x7a5b3a, 0.9), x, 1.25, z);
+  for (let i = 0; i < 16; i++) box(2.5, 0.07, 0.3, REED[i % 3]!, 0.24, 2.52 + (i % 2) * 0.03, -2.25 + i * 0.3, 0.95).rotation.z = 0.05;
+  for (let i = 0; i < 14; i++) box(0.05, 0.3 + (i % 3) * 0.07, 0.3, REED[(i + 1) % 3]!, -1.0, 2.3, -2.1 + i * 0.32, 0.95);
+  // The back wall of whitewashed brick, with a shelf of glasses.
+  box(0.14, 1.5, 4.3, 0xe9e2d0, 1.2, 0.8, 0);
+  box(0.16, 0.34, 4.32, 0x2f7f9a, 1.19, 0.24, 0);
+  box(0.3, 0.05, 1.7, 0x8a5a34, 1.0, 1.3, -1.1);
+  for (let i = 0; i < 8; i++) add(new THREE.CylinderGeometry(0.045, 0.035, 0.13, 7), paint(i % 2 ? 0xb5451c : 0xdfe8ea, 0.3), 1.0, 1.39, -1.8 + i * 0.2);
+  // The stove: a copper tray, a big kettle and two small pots.
+  box(0.6, 0.72, 1.1, 0x8a5a34, 0.72, 0.44, -1.2);
+  box(0.64, 0.04, 1.14, COPPER, 0.72, 0.82, -1.2, 0.3, 0.75);
+  add(new THREE.SphereGeometry(0.19, 12, 9), paint(STEEL, 0.25, 0.8), 0.72, 1.0, -1.4);
+  add(new THREE.CylinderGeometry(0.03, 0.05, 0.24, 6), paint(STEEL, 0.25, 0.8), 0.5, 1.06, -1.4, [0, 0, 0.9]);
+  for (const z of [-1.0, -0.82]) add(new THREE.CylinderGeometry(0.06, 0.08, 0.14, 8), paint(COPPER, 0.25, 0.8), 0.72, 0.92, z);
+  // Two low tables with reed chairs.
+  for (const z of [0.1, 1.45]) {
+    add(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 14), paint(COPPER, 0.3, 0.7), 0.2, 0.56, z);
+    add(new THREE.CylinderGeometry(0.05, 0.16, 0.48, 7), paint(0x5b3a22, 0.8), 0.2, 0.3, z);
+    for (const dz of [-0.09, 0.1]) add(new THREE.CylinderGeometry(0.04, 0.03, 0.11, 7), paint(0xb5451c, 0.3), 0.2 + dz, 0.64, z + dz);
+    for (const [dx, dz, turn] of [[-0.55, 0, 0], [0.55, 0, Math.PI], [0, 0.56, Math.PI / 2]] as const) {
+      const seat = new THREE.Group();
+      seat.position.set(0.2 + dx, 0, z + dz);
+      seat.rotation.y = turn;
+      group.add(seat);
+      const part = (w: number, h: number, d: number, color: number, x: number, y: number) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), paint(color, 0.9, 0));
+        mesh.position.set(x, y, 0);
+        mesh.castShadow = true;
+        seat.add(mesh);
+      };
+      part(0.36, 0.06, 0.36, 0xd2ac66, 0, 0.36);
+      part(0.05, 0.44, 0.36, 0x7a4a2c, -0.18, 0.6);
+      part(0.05, 0.34, 0.32, 0x7a4a2c, 0.14, 0.18);
+      part(0.05, 0.34, 0.32, 0x7a4a2c, -0.14, 0.18);
+    }
+  }
+  // Clay water jars on a stand, in the shade.
+  for (const z of [1.5, 1.85]) {
+    add(new THREE.SphereGeometry(0.17, 10, 8), paint(0xb5653a, 0.85), 0.95, 0.5, z).scale.y = 1.35;
+    add(new THREE.CylinderGeometry(0.06, 0.08, 0.14, 8), paint(0xb5653a, 0.85), 0.95, 0.76, z);
+  }
+  for (const z of [-1, 1]) add(new THREE.SphereGeometry(0.07, 7, 6), bulbMat, -0.2, 2.3, z);
+  group.userData.shiny = shiny;
+  return group;
+}
+
 /** The koshary cart: a glass front, a shining dome, steel pots of rice, pasta and lentils, and a wall of bowls. */
 function kosharyCart(paint: Paint, bulbMat: THREE.Material, sign?: THREE.Material) {
   const { group, shiny, add, box } = stallKit(paint, bulbMat);
@@ -287,7 +339,7 @@ export function iconTexture(kind: FoodKind | "fork" | "pin") {
   const g = board.getContext("2d");
   if (!g) return null;
   g.lineCap = "round";
-  g.fillStyle = kind === "foul" ? "#2f6b3a" : kind === "liver" ? "#9c2f2a" : kind === "koshary" ? "#1565a8" : kind === "fish" ? "#0e86b4" : kind === "iftar" ? "#4b2a86" : kind === "fork" ? "#f2c14e" : "#ffffff";
+  g.fillStyle = kind === "foul" ? "#2f6b3a" : kind === "liver" ? "#9c2f2a" : kind === "koshary" ? "#1565a8" : kind === "fish" ? "#0e86b4" : kind === "iftar" ? "#4b2a86" : kind === "cafe" ? "#7a4a2c" : kind === "fork" ? "#f2c14e" : "#ffffff";
   g.beginPath();
   g.arc(64, 64, 56, 0, Math.PI * 2);
   g.fill();
@@ -302,6 +354,18 @@ export function iconTexture(kind: FoodKind | "fork" | "pin") {
     g.fill();
     g.fillRect(54, 34, 20, 24);
     g.fillRect(48, 30, 32, 8);
+  } else if (kind === "cafe") {
+    // A glass of tea on its saucer.
+    g.fillStyle = "#c4501c";
+    g.beginPath();
+    g.moveTo(44, 40);
+    g.lineTo(84, 40);
+    g.lineTo(77, 86);
+    g.lineTo(51, 86);
+    g.fill();
+    g.fillStyle = "#fff8e8";
+    g.fillRect(36, 88, 56, 8);
+    g.fillRect(44, 34, 40, 8);
   } else if (kind === "liver") {
     g.fillStyle = "#26282b";
     g.beginPath();

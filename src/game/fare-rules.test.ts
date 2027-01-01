@@ -1,7 +1,7 @@
 import { riderFrom, riderVoice } from "./rider-lines.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GUEST_FARE, guestPays, sendToGiza, SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealOffers, dealScooter, perkMark, settleFare, shiftClock, trafficForStage, dealDelivery } from "./fare-rules.ts";
+import { GUEST_FARE, SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, guestPays, perkMark, sendAcross, sendFar, sendToGiza, settleFare, shiftClock, trafficForStage } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -115,4 +115,24 @@ test("on the Pyramids street the four longest trips belong to guests, and visito
   assert.equal(sendToGiza(guest, null).meters, 359);
   const local = dealOffers(3, true).find((offer) => offer.meters === 60)!;
   assert.equal(sendToGiza(local, 640), local);
+});
+
+test("a long trip pays by the meter, and a third more when nothing was hit", () => {
+  assert.equal(baseFare(359), 180);
+  assert.equal(baseFare(659, 0.5), 330);
+  const trip = { seconds: 90, hits: 0, drifts: 0, horned: false };
+  const offer = { meters: 659, rate: 0.5, clock: 100, perk: "none" as const };
+  assert.equal(settleFare(offer, trip, 1), 429);
+  assert.equal(settleFare(offer, { ...trip, hits: 1 }, 1), 330);
+  assert.equal(settleFare({ ...offer, meters: 359 }, trip, 1), 180);
+});
+
+test("the country road has trips of five to eight hundred meters, and some cross to another road", () => {
+  const far = dealOffers(4).map((offer, i) => sendFar(offer, i)).filter((offer) => offer.meters > 400);
+  assert.ok(far.length >= 3);
+  for (const offer of far) assert.ok(offer.meters >= 500 && offer.meters <= 800 && offer.clock > 100);
+  const across = sendAcross(dealOffers(4)[0]!, "haram", 200, 430, 1);
+  assert.equal(across.meters, 630);
+  assert.equal(across.dest, "الأهرامات");
+  assert.deepEqual(across.via, { road: "haram", rest: 430 });
 });

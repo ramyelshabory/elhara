@@ -2,6 +2,7 @@ import type { Lot, Theme } from "./facade-kit.ts";
 import type { StreetBox } from "./street-kit.ts";
 import { GATE_SHARE } from "./giza.ts";
 import { CROSS, nearSignal, placeSignals } from "./signals.ts";
+import { JUNCTIONS, MOUTH, ROAD_NAMES, isLinked, nearJunction, placeJunction } from "./junction.ts";
 import type { WaterZone } from "./water.ts";
 
 type Knot = { x: number; z: number };
@@ -80,8 +81,8 @@ CAIRO_TRACKS.push({
 });
 
 export type Spot = { x: number; z: number; tx: number; tz: number; rx: number; rz: number; yaw: number };
-type Band = { from: number; to: number; y: number; color: number };
-type Tree = { x: number; z: number; kind: "palm" | "ficus"; size: number };
+type Band = { from: number; to: number; y: number; color: number; /** Shines like water. */ wet?: boolean };
+type Tree = { x: number; z: number; kind: "palm" | "ficus" | "willow"; size: number };
 type Board = { lines: string[]; x: number; y: number; z: number; yaw: number; w: number; h: number; bg: string; ink: string; twoSided?: boolean };
 type Mover = { kind: "monorail" | "metro" | "cars" | "bridge"; offset: number; y: number; speed: number; count: number; s?: number };
 type Parked = { id: string; x: number; z: number; yaw: number };
@@ -125,9 +126,24 @@ CAIRO_TRACKS.push({
   knots: loop([0, 70], [0, 0], [0, -80], [0, -160], [16, -205], [60, -226], [130, -226], [200, -226], [244, -205], [260, -160], [260, -100], [240, -55], [200, -38], [150, -30], [112, -8], [100, 40], [100, 90], [86, 127], [50, 144], [14, 127]),
 });
 
+CAIRO_TRACKS.push({
+  id: "country",
+  theme: "country",
+  name: "الطريق الزراعي",
+  detail: "غيطان وترعة · رحلات لحد ٨٠٠ متر",
+  // Eighteen meters of asphalt, and dirt on both sides.
+  half: 9.1,
+  stops: ["الموقف", "القهوة", "قليوب", "الكوبري", "قها", "العزبة", "طوخ", "بنها"],
+  traffic: ["tractor", "pickup-fruit", "micro-line", "car-taxi", "pickup-fruit", "micro-line", "moto-work", "car-city"],
+  // Two straights of more than five hundred meters, with fields between them and the canal outside.
+  knots: loop([0, 260], [0, 180], [0, 100], [2, 20], [-3, -60], [-2, -140], [3, -220], [2, -300], [16, -345], [75, -372], [134, -345], [148, -300], [147, -220], [152, -140], [150, -60], [147, 20], [150, 100], [149, 180], [150, 260], [134, 305], [75, 332], [16, 305]),
+});
+
 export type StreetPlan = {
   /** How far the buildings stand back on the left and on the right, past the usual sidewalk. */
   setback: [number, number];
+  /** When set, buildings stand only inside these shares of the lap. */
+  only?: ReadonlyArray<{ from: number; to: number }>;
   avoid: Lot[];
   bands: Band[];
   dashes: number[];
@@ -145,8 +161,13 @@ export type StreetPlan = {
   lampTall: boolean;
   /** Traffic lights, in meters along the street. */
   signals: number[];
+  /** Where this road meets the others. */
+  junction: number | null;
   cartGap: number;
 };
+
+/** Where the brick villages stand on the country road, as shares of the lap. */
+export const VILLAGES = [{ from: 0.215, to: 0.285 }, { from: 0.69, to: 0.77 }] as const;
 
 const CONCRETE = 0xc9c5bc;
 const GRASS = 0x5f9a4a;
@@ -163,7 +184,7 @@ function wobble(index: number) {
 export function planStreet(theme: Theme, half: number, length: number, at: (s: number) => Spot, taken: (s: number) => boolean = () => false): StreetPlan {
   const plan: StreetPlan = {
     setback: [0, 0], avoid: [], bands: [], dashes: [], boxes: [], rounds: [], trees: [], boards: [], billboards: [], movers: [], parked: [], wires: [],
-    crowd: { left: true, cap: 180 }, lampTall: false, cartGap: 56, signals: [],
+    crowd: { left: true, cap: 180 }, lampTall: false, cartGap: 56, signals: [], junction: null,
   };
   const point = (s: number, off: number, along = 0) => {
     const p = at(s);
@@ -219,6 +240,122 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     plan.setback[0] = middle + road;
     plan.crowd.left = false;
   };
+
+  if (isLinked(theme)) {
+    // The square where three roads meet: a side road on both hands, and signs that say where each one goes.
+    const s = placeJunction(theme, length, (m) => at(m).yaw, taken);
+    plan.junction = s;
+    const ends = JUNCTIONS[theme];
+    const long = 42;
+    for (const side of [-1, 1]) {
+      const to = side > 0 ? ends.right : ends.left;
+      plan.avoid.push(lotAt(point(s, side * (half + long / 2)), long, MOUTH * 2 + 1.6));
+      box(s, side * (half + long / 2), 0.09, long, 0.17, MOUTH * 2, ASPHALT);
+      for (const edge of [-1, 1]) {
+        box(s, side * (half + long / 2 + 1), 0.16, long - 2, 0.26, 0.3, 0xe8e4da, 0, edge * (MOUTH + 0.15));
+        for (let k = 0; k < 4; k++) post(s, side * (half + 2.6 + k * 4.5), 0.5, 0.14, 1, k % 2 ? 0xf4f4f0 : 0xd23c2a, edge * (MOUTH + 0.5));
+      }
+      for (let k = 0; k < 8; k++) box(s, side * (half + 2.5 + k * 4.6), 0.18, 2.2, 0.02, 0.16, 0xf4f4f0);
+      // The name of the next road stands over its mouth.
+      for (const edge of [-1, 1]) box(s, side * (half + 14), 3.2, 0.3, 6.4, 0.3, 0x8f959b, 0, edge * (MOUTH + 0.6));
+      box(s, side * (half + 14), 6.3, 0.2, 0.2, MOUTH * 2 + 1.4, 0x9aa0a6);
+      const p = point(s, side * (half + 13.8));
+      plan.boards.push({ lines: [ROAD_NAMES[to]], x: p.x, y: 5.5, z: p.z, yaw: p.yaw - (side * Math.PI) / 2, w: 8.4, h: 1.5, bg: "#123f7a", ink: "#ffffff" });
+      if (!taken(s - 13)) for (const k of [-1, 1]) tree(s + k * 11, side * (half + 1.8), "palm", 1);
+    }
+    gantry(s - 34, [[`${ROAD_NAMES[ends.left]} ←`], [`↑ ${ROAD_NAMES[theme]}`], [`→ ${ROAD_NAMES[ends.right]}`]]);
+  }
+  const cross = (s: number) => plan.junction !== null && nearJunction(s, plan.junction, length);
+
+  if (theme === "country") {
+    plan.crowd = { left: false, cap: 46 };
+    plan.cartGap = 128;
+    plan.lampTall = true;
+    // Houses on the right stand behind the dirt, and on the left across the canal.
+    plan.setback = [31, 4.5];
+    plan.only = VILLAGES;
+    const SAND = 0xcbb083;
+    plan.bands.push(
+      { from: half + 2.5, to: half + 5.2, y: 0.07, color: SAND },
+      { from: half - 0.05, to: half + 0.3, y: 0.06, color: SAND },
+      { from: -half + 0.05, to: -half - 0.3, y: 0.06, color: SAND },
+      { from: -half - 2.5, to: -half - 3.7, y: 0.07, color: SAND },
+      { from: -half - 3.7, to: -half - 4.9, y: 0.06, color: 0x6f9a45 },
+      { from: -half - 4.9, to: -half - 5.3, y: 0.04, color: 0x7a6242 },
+      { from: -half - 5.3, to: -half - 16.4, y: 0.03, color: 0x2c6a72, wet: true },
+      { from: -half - 16.4, to: -half - 17.2, y: 0.04, color: 0x7a6242 },
+      { from: -half - 17.2, to: -half - 19.4, y: 0.1, color: 0x6f9a45 },
+      // The other way runs on the far bank.
+      { from: -half - 19.4, to: -half - 28.6, y: 0.05, color: ASPHALT },
+      { from: -half - 28.6, to: -half - 31, y: 0.07, color: SAND },
+    );
+    plan.dashes.push(-half - 22.4, -half - 25.5);
+    plan.movers.push({ kind: "cars", offset: -half - 21, y: 0.02, speed: -12, count: 9 }, { kind: "cars", offset: -half - 27, y: 0.02, speed: -8, count: 6 });
+    const bends = (s: number, reach = 20) => {
+      const a = at(s - reach).yaw - at(s + reach).yaw;
+      return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > 0.14;
+    };
+    // Weeping trees along the canal, palms here and there, and reeds in the water.
+    every(13, 6, (s, i) => {
+      if (cross(s)) return;
+      tree(s, -half - 4.3, "willow", 0.95 + wobble(i) * 0.35);
+      if (i % 3 === 1) tree(s + 5, -half - 18.3, i % 2 ? "willow" : "palm", 1 + wobble(i + 9) * 0.3);
+      for (let k = 0; k < 4; k++) post(s + 3, -half - 5.5 - wobble(i * 4 + k) * 0.7, 0.55, 0.07, 1 + wobble(i + k) * 0.5, k % 2 ? 0x5f8f3a : 0x7fa64a, k * 0.45);
+      if (i % 2 && !taken(s)) tree(s, half + 4.6, "palm", 1 + wobble(i + 30) * 0.35);
+    });
+    // The fields: clover, maize, wheat and turned earth, one plot after another with a ditch between them.
+    const plot = 31;
+    every(plot, 12, (s, i) => {
+      if (bends(s)) return;
+      if (VILLAGES.some((v) => s > length * v.from - 18 && s < length * v.to + 18)) return;
+      for (const [near, deep] of [[half + 8.5, 24], [half + 34.5, 20]] as const) {
+        const kind = Math.floor(wobble(i * 5 + near) * 4);
+        const mid = near + deep / 2;
+        if (plan.junction !== null && Math.abs(s - plan.junction) < plot / 2 + 9) continue;
+        box(s, mid, 0.05, deep, 0.16, plot - 2.4, [0x5faa3c, 0x6b5a34, 0xd2b04a, 0x6e5238][kind]!);
+        box(s, mid, 0.03, deep, 0.12, 1.1, 0x4f7f86, 0, plot / 2 - 0.4);
+        if (kind === 0) for (let k = 0; k < 5; k++) box(s, near + 2 + k * (deep / 5), 0.16, 0.35, 0.1, plot - 3, 0x74bf4a);
+        if (kind === 1) for (let k = 0; k < 9; k++) {
+          const off = near + 1 + k * ((deep - 2) / 8);
+          box(s, off, 0.95, 0.55, 1.7, plot - 3.4 - (k % 3) * 0.8, k % 2 ? 0x4f8f2f : 0x5c9c38);
+          box(s, off, 1.9, 0.3, 0.3, plot - 4.2 - (k % 2), 0xc7b35a);
+        }
+        if (kind === 2) for (let k = 0; k < 10; k++) box(s, near + 0.9 + k * ((deep - 1.6) / 9), 0.42, 0.85, 0.66, plot - 3.2, k % 2 ? 0xdcbc5a : 0xcaa53f);
+        if (kind === 3) for (let k = 0; k < 11; k++) box(s, near + 0.9 + k * ((deep - 1.6) / 10), 0.16, 0.6, 0.16, plot - 3, 0x7d6044);
+      }
+    });
+    // Small bridges over the canal: a slab with low brick walls.
+    for (const share of [0.19, 0.4, 0.66, 0.9]) {
+      const s = length * share;
+      box(s, -half - 11, 0.3, 16.6, 0.34, 4, 0xb9ab92);
+      for (const edge of [-1.9, 1.9]) box(s, -half - 11, 0.78, 16.6, 0.7, 0.28, 0xa8583c, 0, edge);
+      for (const off of [-half - 9, -half - 14.8]) box(s, off, 0.05, 0.8, 0.5, 4, 0x8f8571);
+      plan.avoid.push(lotAt(point(s, -half - 12), 16, 5));
+    }
+    // A water wheel turning its back to the road, stacks of hay, and a buffalo under a tree.
+    for (const share of [0.135, 0.3, 0.57, 0.8]) {
+      const s = length * share;
+      if (cross(s)) continue;
+      for (let k = 0; k < 3; k++) {
+        post(s, half + 6.6, 0.6, 1.9, 1.2, 0xd9b95a, k * 2.3);
+        post(s, half + 6.6, 1.4, 1.3, 0.5, 0xe2c66a, k * 2.3);
+      }
+      box(s - 4, half + 6.6, 0.85, 0.62, 0.66, 1.5, 0x3a3230, 0.3);
+      box(s - 4, half + 6.3, 1.1, 0.34, 0.36, 0.5, 0x332b2a, 0.3, -1);
+      for (const a of [-0.2, 0.2]) for (const b of [-0.5, 0.5]) box(s - 4, half + 6.6 + a, 0.28, 0.14, 0.56, 0.14, 0x2b2423, 0, b);
+    }
+    // Blue and green signs on two legs, at the side of the road.
+    const sign = (s: number, lines: string[], bg: string) => {
+      const off = half + 4.3;
+      for (const a of [-1.5, 1.5]) post(s, off + a, 1.9, 0.12, 3.8, 0x8f959b);
+      board(s, off, 3.5, 4, 1.7, lines, bg, "#ffffff", 0, true);
+    };
+    sign(length * 0.1, ["بنها ٣٥ كم", "طنطا ٨٠ كم"], "#0b6b45");
+    sign(length * 0.33, ["هدّي السرعة", "خروج جرارات"], "#123f7a");
+    sign(length * 0.53, ["القاهرة ٣٠ كم"], "#0b6b45");
+    sign(length * 0.84, ["مزلقان", "انتبه"], "#123f7a");
+    nameplate(20, ["الطريق الزراعي", "القاهرة - الإسكندرية"], half + 1.4);
+  }
 
   if (theme === "downtown") {
     plan.crowd.cap = 180;

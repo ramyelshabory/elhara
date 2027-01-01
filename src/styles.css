@@ -3420,3 +3420,62 @@ a.download {
 .suv-paints b {
   font-size: 0.72rem;
 }
+
+/* What the radio presenter is saying, for whoever plays with the sound off */
+.radio-strip {
+  position: absolute;
+  z-index: 6;
+  bottom: max(0.6rem, env(safe-area-inset-bottom));
+  left: 51.7%;
+  box-sizing: border-box;
+  width: min(27rem, 36.5vw);
+  padding: 0.4rem 0.7rem 0.45rem;
+  transform: translateX(-50%);
+  border: 1px solid rgba(242, 193, 78, 0.5);
+  border-radius: 0.8rem;
+  background: rgba(16, 15, 18, 0.66);
+  color: #fff6df;
+  direction: rtl;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  text-align: right;
+  pointer-events: none;
+}
+
+.radio-strip.is-hidden {
+  display: none;
+}
+
+.radio-strip b {
+  display: block;
+  color: #f2c14e;
+  font-size: 0.66rem;
+}
+
+@media (orientation: portrait) {
+  .radio-strip {
+    left: 50%;
+    bottom: 13rem;
+    width: min(25rem, 88vw);
+  }
+}
+
+/* The blink between two roads */
+.road-veil {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #123f7a;
+  color: #fff;
+  font-size: clamp(1.6rem, 6vw, 3rem);
+  font-weight: 800;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.road-veil.is-on {
+  opacity: 1;
+}

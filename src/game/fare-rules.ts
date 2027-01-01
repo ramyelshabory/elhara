@@ -114,6 +114,10 @@ export type Offer = Rider & {
   client?: string;
   /** Ends at the Pyramids gate. */
   giza?: boolean;
+  /** Goes through the square to another road, and this many meters along it. */
+  via?: { road: "hara" | "haram" | "country"; rest: number };
+  /** What a meter past the first tiers pays on this road. */
+  rate?: number;
 };
 
 /** A shift lasts ten minutes. The player can add another one when it ends. */
@@ -178,7 +182,7 @@ export function cargoFare(meters: number) {
   if (meters <= 220) return 102;
   // Past that every metre pays more, so a long trip is worth the road.
   if (meters <= 290) return 155;
-  return 210;
+  return Math.round(210 + Math.max(0, meters - 359) * 0.7);
 }
 
 const CARGO: Rider[] = [
@@ -219,13 +223,38 @@ export function dealCargo(seed: number): Offer[] {
   }));
 }
 
-export function baseFare(meters: number) {
+/** Short trips have set prices. A long one pays the base, and then the distance at the rate of its road. */
+export function baseFare(meters: number, rate = 0.55) {
   if (meters <= 60) return 18;
   if (meters <= 120) return 55;
   if (meters <= 220) return 88;
   if (meters <= 290) return 135;
   if (meters <= 359) return 180;
-  return Math.round(180 + (meters - 359) * 0.55);
+  return Math.round(180 + (meters - 359) * rate);
+}
+
+/** A trip longer than this earns a bonus when nothing was hit on the way. */
+export const LONG_TRIP = 400;
+export const LONG_BONUS = 1.3;
+export const earnsLong = (offer: { meters: number }, hits: number) => offer.meters > LONG_TRIP && hits === 0;
+
+const COUNTRY_RATE = 0.5;
+const TOWNS = ["قليوب", "قها", "طوخ", "بنها"];
+const FAR_TRIPS = [520, 610, 700, 790];
+
+/** On the country road the long trips are really long: from five hundred to eight hundred meters. */
+export function sendFar(offer: Offer, turn: number): Offer {
+  if (offer.meters < 290 || offer.light) return offer;
+  const meters = FAR_TRIPS[turn % FAR_TRIPS.length]!;
+  const town = TOWNS[turn % TOWNS.length]!;
+  return { ...offer, meters, clock: Math.round((offer.clock * meters) / offer.meters), label: "سفر", rate: COUNTRY_RATE, ...(offer.haul || riderFrom(offer.name) !== "egypt" ? {} : { dest: town, ask: offer.perk === "none" ? `مشوار سفر لـ${town}` : offer.ask }) };
+}
+
+/** A trip that starts on one road and ends on another, through the square. */
+export function sendAcross(offer: Offer, road: "hara" | "haram" | "country", toSquare: number, rest: number, turn: number): Offer {
+  const meters = Math.round(toSquare + rest);
+  const dest = road === "haram" ? "الأهرامات" : road === "country" ? TOWNS[turn % TOWNS.length]! : "الحارة";
+  return { ...offer, meters, clock: longClock(meters) + 8, label: "بين الطرق", dest, ask: `من الميدان على ${dest}`, perk: "none", rate: COUNTRY_RATE, giza: undefined, via: { road, rest } };
 }
 
 /** Time for a trip measured to the gate, a little kinder than an ordinary one, since the whole street is in the way. */
@@ -267,13 +296,13 @@ export function dealDelivery(seed: number): Offer[] {
 }
 
 /** The plain fare for one trip, before what the customer promised. */
-export function tripFare(offer: { meters: number; haul?: boolean; light?: boolean; party?: number }) {
+export function tripFare(offer: { meters: number; rate?: number; haul?: boolean; light?: boolean; party?: number }) {
   if (offer.haul) return Math.round(cargoFare(offer.meters) * (offer.light ? 0.8 : 1));
-  return partyFare(baseFare(offer.meters), offer.party);
+  return partyFare(baseFare(offer.meters, offer.rate), offer.party);
 }
 
 export function settleFare(
-  offer: { meters: number; clock: number; perk: Perk; haul?: boolean; light?: boolean; party?: number },
+  offer: { meters: number; rate?: number; clock: number; perk: Perk; haul?: boolean; light?: boolean; party?: number },
   trip: { seconds: number; hits: number; drifts: number; horned: boolean },
   combo: number,
 ) {
@@ -282,6 +311,7 @@ export function settleFare(
   if (offer.perk === "hurry" && trip.seconds < offer.clock / 2) pay *= 2;
   if (offer.perk === "drift") pay += trip.drifts * 5;
   if (offer.perk === "quiet" && !trip.horned) pay = Math.round(pay * 1.5);
+  if (earnsLong(offer, trip.hits)) pay = Math.round(pay * LONG_BONUS);
   return Math.round(pay * combo);
 }
 
