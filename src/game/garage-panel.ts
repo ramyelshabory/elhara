@@ -1,5 +1,5 @@
 import { arabic } from "./service-menu.ts";
-import { rentOf, BROKEN, DRIVERS, FLEET_STARS, GARAGES, driverOf, fixPrice, inSafe, journey, nextGarage, payOn, slotsLeft, tukPrice, type DriverId, type Fleet } from "./fleet.ts";
+import { rentOf, BROKEN, DRIVERS, FLEET_STARS, GARAGES, driverOf, fixPrice, inSafe, journey, canPlan, crowdShare, dayPay, nextGarage, payoff, planFor, slotsLeft, tukPrice, type DriverId, type Fleet } from "./fleet.ts";
 import { GOODS, PRICES, askPrice, askText, buyPrice, goodOf, partFor, spaceFor, stockCount, type GoodId, type PriceId, type Store } from "./store.ts";
 import type { RideAccountKey } from "./profile.ts";
 import { HORNS } from "./horns.ts";
@@ -7,10 +7,10 @@ import { RIDE_UPGRADES, upgradePrice, type Gains } from "./vehicle-upgrades.ts";
 import { WORDS_MAX, PAINTS, PARTS, STICKERS, nextStep, oilState, tukRating, type PartId, type Workshop } from "./workshop.ts";
 
 export type GarageTab = "ride" | "power" | "style" | "fleet" | "store" | "books";
-export type GarageAct = { tab: GarageTab } | { mod: string } | { part: PartId } | { paint: string } | { sticker: string } | { horn: string } | { words: string } | { hire: DriverId } | { post: number; hood: string } | { fix: number } | { part4: number } | { buy: GoodId } | { sell: number; price: PriceId } | { grow: true } | { collect: true } | { close: true };
+export type GarageAct = { tab: GarageTab } | { mod: string } | { part: PartId } | { paint: string } | { sticker: string } | { horn: string } | { words: string } | { hire: DriverId } | { planHire: DriverId } | { planGarage: true } | { settle: number } | { post: number; hood: string } | { fix: number } | { part4: number } | { buy: GoodId } | { sell: number; price: PriceId } | { grow: true } | { collect: true } | { close: true };
 
 /** The garage screen. It draws from the save each time and reports taps back. */
-export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fleet: Fleet, store: Store, wallet: number, roads: Array<{ id: string; name: string; standing: number }>, mine: { ride: RideAccountKey; owned: Record<string, number>; gains: Gains; top: number; base: number }, act: (event: GarageAct) => void, today = "") {
+export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fleet: Fleet, store: Store, wallet: number, roads: Array<{ id: string; name: string; standing: number }>, rank: number, mine: { ride: RideAccountKey; owned: Record<string, number>; gains: Gains; top: number; base: number }, act: (event: GarageAct) => void, today = "") {
   const rating = tukRating(shop);
   const dots = (have: number, all: number) => `<span class="dots" aria-hidden="true">${Array.from({ length: all }, (_, i) => `<i class="${i < have ? "on" : ""}"></i>`).join("")}</span>`;
   const parts = PARTS.filter((card) => card.group === tab)
@@ -82,7 +82,9 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
   };
 
   const stage = journey(fleet, rating.stars);
+  const known = (id: string) => roads.find((road) => road.id === id)?.standing ?? 0;
   const crew = () => {
+    const free0 = slotsLeft(fleet);
     const money = inSafe(fleet);
     const rows = fleet.tuks
       .map((tuk, index) => {
@@ -91,7 +93,7 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
         const down = tuk.health <= BROKEN;
         return (
           `<li><span class="icon" aria-hidden="true">${down ? "🔧" : driver.icon}</span><div><b>${tuk.name} · ${driver.title}</b>` +
-          `<small>${down ? "التوك عطلان ومستني تصليح" : `يومية ${arabic(tuk.hood ? payOn(driver.pay, roads.find((road) => road.id === tuk.hood)?.standing ?? 0) : driver.pay)} ج · في الخزنة ${arabic(tuk.safe)}`}</small>` +
+          `<small>${down ? "التوك عطلان ومستني تصليح" : `يومية ${arabic(dayPay(fleet, tuk, known))} ج · في الخزنة ${arabic(tuk.safe)}`}</small>` +
           `<span class="bar${down ? " low" : ""}" role="img" aria-label="حالة التوك ${arabic(Math.round(tuk.health))}٪"><i style="width:${Math.round(tuk.health)}%"></i></span>` +
           `<select class="post" data-post="${index}" aria-label="منطقة ${tuk.name}"><option value="">من غير منطقة</option>${roads.map((road) => `<option value="${road.id}"${road.id === tuk.hood ? " selected" : ""}>${road.name} | +${arabic(Math.round(road.standing / 4))}٪</option>`).join("")}</select></div>` +
           (tuk.health >= 90
@@ -105,6 +107,19 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
       .join("");
     const next = nextGarage(fleet);
     const price = tukPrice(fleet);
+    /** The second button under a dear thing: a part of it now, the rest after the shifts. */
+    const partly = (cost: number, tag: string) => {
+      if (!canPlan(fleet, rank, cost)) return "";
+      const { down } = planFor(cost);
+      return `<button type="button" class="plan" ${tag}${down > wallet ? " disabled" : ""}>${down > wallet ? `مقدم ${arabic(down)}` : `قسّط | ادفع ${arabic(down)}`}</button>`;
+    };
+    const plans = fleet.plans.length
+      ? `<p class="label">أقساط ماشية</p><ul>${fleet.plans
+          .map((plan, i) => `<li><span class="icon" aria-hidden="true">🧾</span><div><b>${plan.title}</b><small>باقي ${arabic(plan.left)} ج | ${arabic(Math.min(plan.share, plan.left))} ج بعد كل وردية</small></div><button type="button" data-settle="${i}"${payoff(plan) > wallet ? " disabled" : ""}>سدّد الكل ${arabic(payoff(plan))}</button></li>`)
+          .join("")}</ul><p class="care">القسط بيتدفع من خزنة الجراج الأول، وبعدها من محفظة المركبة اللي بتسوقها. لو الفلوس ناقصة بيستنى من غير غرامة.</p>`
+      : "";
+    const terms = canPlan(fleet, rank, 2500) && (next || free0 > 0) ? `<p class="care">التقسيط: ٣٠٪ مقدم والباقي على ١٠ ورديات بمصاريف ثابتة ١٠٪. لو سددت بدري مصاريف الباقي بتتشال.</p>` : rank < 2 ? `<p class="care">🔒 التقسيط بيفتح من رتبة أسطى.</p>` : "";
+    const shared = crowdShare(fleet.tuks.length) < 1 ? `<p class="care">بعد أول ٣ سواقين، الباقي بيقسموا معاهم نفس الزباين، فاليومية بتقل شوية.</p>` : "";
     const free = slotsLeft(fleet);
     const locked = rating.stars < FLEET_STARS;
     const hiring = locked
@@ -114,18 +129,22 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
         : `<p class="label">توك جديد بسواق · ${arabic(price)} ج · أماكن فاضية: ${arabic(free)}</p><ul>${DRIVERS.map(
             (driver) =>
               `<li><span class="icon" aria-hidden="true">${driver.icon}</span><div><b>${driver.title} · ${arabic(driver.pay)} ج اليومية</b><small>${driver.note}</small></div>` +
-              `<button type="button" data-hire="${driver.id}"${price > wallet ? " disabled" : ""}>${price > wallet ? `ناقص ${arabic(price - wallet)}` : "عيّنه"}</button></li>`,
+              `<button type="button" data-hire="${driver.id}"${price > wallet ? " disabled" : ""}>${price > wallet ? `ناقص ${arabic(price - wallet)}` : "عيّنه"}</button>${partly(price, `data-plan-hire="${driver.id}"`)}</li>`,
           ).join("")}</ul>`;
     const grow =
       next && fleet.tuks.length
         ? `<p class="label">${GARAGES[fleet.garage]!.name}</p><ul><li><span class="icon" aria-hidden="true">🏠</span><div><b>${next.name} · ${arabic(next.slots)} توكاتك</b><small>${fleet.garage ? "" : "تصليح بنص التمن · "}ورشة بتكسب ${arabic(next.shop)} ج في اليوم</small></div>` +
-          `<button type="button" data-grow${next.price > wallet ? " disabled" : ""}>${next.price > wallet ? `ناقص ${arabic(next.price - wallet)}` : `${arabic(next.price)} ج`}</button></li></ul>`
+          `<button type="button" data-grow${next.price > wallet ? " disabled" : ""}>${next.price > wallet ? `ناقص ${arabic(next.price - wallet)}` : `${arabic(next.price)} ج`}</button>${partly(next.price, "data-plan-garage")}</li></ul>`
         : "";
     return (
       `<p class="stage"><b>المرحلة ${arabic(stage.step)} من ٤: ${stage.title}</b><small>${stage.goal}</small></p>` +
-      (fleet.tuks.length ? `<button type="button" class="collect" data-collect${money ? "" : " disabled"}>${money ? `حصّل ${arabic(Math.max(0, money - fleet.books.owed))} ج${fleet.books.owed ? ` بعد خصم ${arabic(Math.min(money, fleet.books.owed))}` : ""}` : "الخزنة فاضية"}</button><ul>${rows}</ul>` : "") +
+      (fleet.tuks.length ? `<button type="button" class="collect" data-collect${money ? "" : " disabled"}>${money ? `حصّل ${arabic(Math.max(0, money - fleet.books.owed))} ج${fleet.books.owed ? ` بعد خصم ${arabic(Math.min(money, fleet.books.owed))}` : ""}` : "الخزنة فاضية"}</button>` : "") +
+      plans +
+      (fleet.tuks.length ? `<ul>${rows}</ul>` : "") +
+      shared +
       hiring +
-      grow
+      grow +
+      terms
     );
   };
 
@@ -179,6 +198,9 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
   on("[data-sticker]", (el) => ({ sticker: el.dataset.sticker ?? "" }));
   on("[data-horn]", (el) => ({ horn: el.dataset.horn ?? "" }));
   on("[data-hire]", (el) => ({ hire: el.dataset.hire as DriverId }));
+  on("[data-plan-hire]", (el) => ({ planHire: el.dataset.planHire as DriverId }));
+  on("[data-plan-garage]", () => ({ planGarage: true }));
+  on("[data-settle]", (el) => ({ settle: Number(el.dataset.settle) }));
   on("[data-fix]", (el) => ({ fix: Number(el.dataset.fix) }));
   on("[data-part4]", (el) => ({ part4: Number(el.dataset.part4) }));
   on("[data-buy]", (el) => ({ buy: el.dataset.buy as GoodId }));

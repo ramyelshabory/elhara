@@ -17,15 +17,17 @@ export const DRIVERS: Array<{ id: DriverId; icon: string; title: string; note: s
 export const GARAGES = [
   { name: "من غير جراج", slots: 1, price: 0, shop: 0 },
   { name: "جراج المعلم", slots: 3, price: 25_000, shop: 120 },
-  { name: "جراج كبير", slots: 5, price: 18_000, shop: 200 },
-  { name: "جراج الحتة كلها", slots: 10, price: 45_000, shop: 320 },
+  { name: "جراج كبير", slots: 5, price: 18_000, shop: 160 },
+  { name: "جراج الحتة كلها", slots: 10, price: 45_000, shop: 200 },
 ] as const;
 
 type FleetTuk = { driver: DriverId; name: string; health: number; safe: number; /** The road he was sent to. He earns more where you are known. */ hood?: string };
 /** A quarter more at the very most. */
 const HOOD_SHARE = 400;
 export const payOn = (pay: number, standing: number) => Math.round(pay * (1 + Math.min(100, Math.max(0, standing)) / HOOD_SHARE));
-export type Fleet = { garage: number; tuks: FleetTuk[]; /** Seconds into the current day. */ clock: number; /** Workshop money waiting. */ shop: number; books: Books };
+export type Fleet = { garage: number; tuks: FleetTuk[]; /** Seconds into the current day. */ clock: number; /** Workshop money waiting. */ shop: number; books: Books; /** What is being paid for in parts. */ plans: Plan[] };
+/** `left` is all that is still to be paid, and `share` is what one shift pays of it. */
+export type Plan = { title: string; left: number; share: number };
 /** What the garage cost since it opened, and what of it is not paid yet. */
 export type Books = { days: number; drivers: number; workshop: number; rent: number; licence: number; fines: number; fixes: number; owed: number };
 const newBooks = (): Books => ({ days: 0, drivers: 0, workshop: 0, rent: 0, licence: 0, fines: 0, fixes: 0, owed: 0 });
@@ -34,7 +36,7 @@ const RENT = [0, 35, 60, 95] as const;
 const LICENCE = 60;
 export const rentOf = (fleet: Fleet) => RENT[Math.min(fleet.garage, RENT.length - 1)]!;
 
-export const newFleet = (): Fleet => ({ garage: 0, tuks: [], clock: 0, shop: 0, books: newBooks() });
+export const newFleet = (): Fleet => ({ garage: 0, tuks: [], clock: 0, shop: 0, books: newBooks(), plans: [] });
 export const driverOf = (id: DriverId) => DRIVERS.find((driver) => driver.id === id)!;
 
 const num = (value: unknown, low: number, high: number, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback);
@@ -48,6 +50,11 @@ export function readFleet(text: string | null): Fleet {
     clean.clock = num(raw.clock, 0, WORK_DAY, 0);
     clean.shop = Math.round(num(raw.shop, 0, GARAGES[clean.garage]!.shop * SAFE_DAYS, 0));
     for (const key of Object.keys(clean.books) as Array<keyof Books>) clean.books[key] = Math.round(num(raw.books?.[key], 0, 1e9, 0));
+    for (const plan of Array.isArray(raw.plans) ? raw.plans.slice(0, 2) : []) {
+      const left = Math.round(num(plan?.left, 0, 1e6, 0));
+      const share = Math.round(num(plan?.share, 1, 1e6, 0));
+      if (left > 0 && share > 0) clean.plans.push({ title: GARAGES.find((item) => item.name === plan.title)?.name ?? "توك جديد", left, share });
+    }
     for (const tuk of Array.isArray(raw.tuks) ? raw.tuks : []) {
       const driver = DRIVERS.find((item) => item.id === tuk?.driver);
       if (!driver || clean.tuks.length >= GARAGES[clean.garage]!.slots) continue;
@@ -122,6 +129,63 @@ export const postTo = (fleet: Fleet, index: number, hood: string): Fleet => ({
   }),
 });
 
+/** Three drivers find all the customers they can carry. The ones after them share the same streets. */
+const ROOM = 3;
+const AFTER = 0.45;
+export const crowdShare = (drivers: number) => (drivers <= ROOM ? 1 : (ROOM + (drivers - ROOM) * AFTER) / drivers);
+/** What a driver brings home in a day. */
+export const dayPay = (fleet: Fleet, tuk: { driver: DriverId; hood?: string }, known: (road: string) => number) => Math.round(payOn(driverOf(tuk.driver).pay, tuk.hood ? known(tuk.hood) : 0) * crowdShare(fleet.tuks.length));
+
+/** A third less a little goes down, the rest in ten parts, and a fixed fee that never grows. */
+export const PLAN = { down: 0.3, fee: 0.1, parts: 10, rank: 2, least: 2000, pocket: 50 } as const;
+export function planFor(price: number) {
+  const down = Math.ceil(price * PLAN.down);
+  const left = Math.round((price - down) * (1 + PLAN.fee));
+  return { down, left, share: Math.ceil(left / PLAN.parts) };
+}
+/** One thing at a time, and two for whoever has a fleet to his name. */
+export const canPlan = (fleet: Fleet, rank: number, price: number) => rank >= PLAN.rank && price >= PLAN.least && fleet.plans.length < (rank >= 4 ? 2 : 1);
+
+/** The same purchase, with the down payment now and the rest shift by shift. It is his from the first day. */
+export function onPlan(fleet: Fleet, what: { hire: DriverId } | "garage", wallet: number, stars: number, rank: number): Deal {
+  const price = what === "garage" ? (nextGarage(fleet)?.price ?? 0) : tukPrice(fleet);
+  const { down, left, share } = planFor(price);
+  if (!canPlan(fleet, rank, price) || down > wallet) return null;
+  const done = what === "garage" ? growGarage(fleet, price) : hire(fleet, what.hire, price, stars);
+  if (!done) return null;
+  return { fleet: { ...done.fleet, plans: [...fleet.plans, { title: what === "garage" ? nextGarage(fleet)!.name : "توك جديد", left, share }] }, wallet: wallet - down };
+}
+
+/** After a shift: the garage safe pays first, then the pocket, and it always keeps enough for petrol. What is missing waits, with nothing added. */
+export function payPlans(fleet: Fleet, wallet: number): { fleet: Fleet; wallet: number; paid: number; short: number } {
+  const due = fleet.plans.reduce((sum, plan) => sum + Math.min(plan.share, plan.left), 0);
+  let fromSafe = Math.min(due, inSafe(fleet));
+  const fromPocket = Math.min(due - fromSafe, Math.max(0, wallet - PLAN.pocket));
+  const paid = fromSafe + fromPocket;
+  let pot = paid;
+  const plans = fleet.plans.flatMap((plan) => {
+    const part = Math.min(plan.share, plan.left, pot);
+    pot -= part;
+    return plan.left - part > 0 ? [{ ...plan, left: plan.left - part }] : [];
+  });
+  const shop = Math.max(0, fleet.shop - fromSafe);
+  fromSafe -= fleet.shop - shop;
+  const tuks = fleet.tuks.map((tuk) => {
+    const part = Math.min(tuk.safe, fromSafe);
+    fromSafe -= part;
+    return part ? { ...tuk, safe: tuk.safe - part } : tuk;
+  });
+  return { fleet: { ...fleet, plans, shop, tuks }, wallet: wallet - fromPocket, paid, short: due - paid };
+}
+
+/** Paying it all at once saves the fee that is left. */
+export const payoff = (plan: Plan) => Math.round(plan.left / (1 + PLAN.fee));
+export function settle(fleet: Fleet, index: number, wallet: number): Deal {
+  const plan = fleet.plans[index];
+  if (!plan || payoff(plan) > wallet) return null;
+  return { fleet: { ...fleet, plans: fleet.plans.filter((_, i) => i !== index) }, wallet: wallet - payoff(plan) };
+}
+
 /** Runs the clock. Every finished day pays each working tuk's driver share into the safe. */
 export function workOn(fleet: Fleet, seconds: number, known: (road: string) => number = () => 0): { fleet: Fleet; news: DayNews | null } {
   if (fleet.tuks.length === 0) return { fleet, news: null };
@@ -148,7 +212,7 @@ export function workOn(fleet: Fleet, seconds: number, known: (road: string) => n
     news.earned += added;
     tuks = tuks.map((tuk) => {
       const driver = driverOf(tuk.driver);
-      const pay = tuk.hood ? payOn(driver.pay, known(tuk.hood)) : driver.pay;
+      const pay = dayPay(fleet, tuk, known);
       if (tuk.health <= BROKEN || tuk.safe >= pay * SAFE_DAYS) return tuk;
       const health = Math.max(0, tuk.health - driver.wear);
       if (health <= BROKEN) news.broke.push(tuk.name);

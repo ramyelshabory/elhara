@@ -86,7 +86,7 @@ import { BIG_ROAD, LANE, STREET } from "./streets";
 import { boxGap, boxPush, loopGap } from "./traffic-rules";
 import { chooseVoice, masri } from "./masri";
 import { CLIPS, clipName } from "./voice-clips";
-import { addFine, collect, fixTuk, growGarage, hire, inSafe, newFleet, postTo, readFleet, workOn, type Fleet } from "./fleet";
+import { addFine, collect, fixTuk, growGarage, hire, inSafe, newFleet, onPlan, payPlans, postTo, readFleet, settle, workOn, type Fleet } from "./fleet";
 import { answerAsk, buyGood, goodOf, newStore, openDay, readStore, usePart, type Store } from "./store";
 import { drawGarage, type GarageTab } from "./garage-panel";
 import { backWords, cleanWords, rainGrip, OIL_DUE, tukRating, PAINTS, buyPart, fareWith, fuelSaving, joltShare, nitroCharge, oilState, readWorkshop, tipWith, tuneStats, tyreWear, wearLook, wearPace, type Workshop } from "./workshop";
@@ -5564,6 +5564,9 @@ export function mountRace(host: HTMLElement) {
   /** The contracts whose customers he has taken in this shift. */
   let working = new Set<string>();
   let shiftOpen = false;
+  /** Deliveries that an earlier end of this shift has already counted. */
+  let closedAt = 0;
+  let planNote = "";
   function beginWork(id: string) {
     if (working.has(id)) return;
     working.add(id);
@@ -5572,8 +5575,17 @@ export function mountRace(host: HTMLElement) {
   }
   /** The shift is over, whichever way it ended. */
   function endWork() {
-    if (!shiftOpen || inTale() || (!working.size && taxiDrops <= 0)) return;
+    if (!shiftOpen || inTale() || (!working.size && taxiDrops <= closedAt)) return;
     shiftOpen = false;
+    planNote = "";
+    if (fleet.plans.length && taxiDrops > closedAt) {
+      const paid = payPlans(fleet, wallet);
+      fleet = paid.fleet;
+      wallet = paid.wallet;
+      const left = fleet.plans.reduce((sum, plan) => sum + plan.left, 0);
+      planNote = `القسط: اتدفع ${arabic(paid.paid)} ج${paid.short ? `، و${arabic(paid.short)} ج مستنيين الوردية الجاية` : ""}. ${left ? `باقي ${arabic(left)} ج.` : "خلّصت الأقساط كلها، مبروك!"} `;
+    }
+    closedAt = taxiDrops;
     working = new Set();
     const over = closeShift(social);
     social = over.social;
@@ -5659,6 +5671,8 @@ export function mountRace(host: HTMLElement) {
     bonusMoney = 0;
     working = new Set();
     shiftOpen = true;
+    closedAt = 0;
+    planNote = "";
     reply = null;
     career = readCareer(JSON.stringify(career), dayKey());
   }
@@ -7072,7 +7086,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function paintGaragePanel() {
-    drawGarage(garageSheet, garageTab, workshop, fleet, store, wallet, postings(social).map((id) => ({ id, name: roadName(id), standing: standingIn(social.hoods, id) })), { ride: job, owned: profile.accounts[job].upgrades, gains: gains(), top: taxiKit().stats.max, base: taxiKit().stats.max / (1 + gains().speed) }, (event) => {
+    drawGarage(garageSheet, garageTab, workshop, fleet, store, wallet, postings(social).map((id) => ({ id, name: roadName(id), standing: standingIn(social.hoods, id) })), rankNow().level, { ride: job, owned: profile.accounts[job].upgrades, gains: gains(), top: taxiKit().stats.max, base: taxiKit().stats.max / (1 + gains().speed) }, (event) => {
       if ("close" in event) {
         closeGarage();
         return;
@@ -7115,6 +7129,17 @@ export function mountRace(host: HTMLElement) {
       } else if ("post" in event) {
         fleet = postTo(fleet, event.post, event.hood);
         saveRig();
+      } else if ("planHire" in event || "planGarage" in event || "settle" in event) {
+        const { stars } = tukRating(workshop);
+        const done = "settle" in event ? settle(fleet, event.settle, wallet) : onPlan(fleet, "planHire" in event ? { hire: event.planHire } : "garage", wallet, stars, rankNow().level);
+        if (!done) return;
+        fleet = done.fleet;
+        wallet = done.wallet;
+        if ("planHire" in event && store.day === 0) store = openDay(store, fleet.garage).store;
+        saveRig();
+        serviceSound("market");
+        if ("planHire" in event) speak("تحت أمرك يا معلم!", "man", "glad");
+        if ("planGarage" in event) speak("مبروك الجراج يا معلم!", "man", "glad");
       } else if ("hire" in event || "fix" in event || "grow" in event || "collect" in event) {
         const stars = tukRating(workshop).stars;
         const done =
@@ -7242,7 +7267,7 @@ export function mountRace(host: HTMLElement) {
       }
     }
     finishPlace.textContent = `${starText(stars)}  الرصيد ${arabic(wallet)} جنيه`;
-    finishTime.textContent = `مكسب الوردية ${arabic(taxiMoney)} جنيه من هدف ${arabic(shiftTarget)}. ${bonusPaid ? `بونص ${arabic(bonusMoney)} جنيه. ` : ""}${bestNote}الزباين ${arabic(taxiDrops)}. ${lineJob() ? `أكبر حمولة ${arabic(lineMost)} ركاب` : `أعلى كومبو x${bestCombo}`}.${crewMoney ? ` السواقين جابوا ${arabic(crewMoney)} جنيه${inSafe(fleet) ? "، حصّلهم من الجراج" : ""}.` : ""}`;
+    finishTime.textContent = `مكسب الوردية ${arabic(taxiMoney)} جنيه من هدف ${arabic(shiftTarget)}. ${bonusPaid ? `بونص ${arabic(bonusMoney)} جنيه. ` : ""}${planNote}${bestNote}الزباين ${arabic(taxiDrops)}. ${lineJob() ? `أكبر حمولة ${arabic(lineMost)} ركاب` : `أعلى كومبو x${bestCombo}`}.${crewMoney ? ` السواقين جابوا ${arabic(crewMoney)} جنيه${inSafe(fleet) ? "، حصّلهم من الجراج" : ""}.` : ""}`;
     const retry = sheet.querySelector<HTMLButtonElement>("[data-act='retry']");
     if (retry) retry.textContent = "وردية تانية";
     for (const act of ["garage", "life"]) sheet.querySelector(`[data-act='${act}']`)?.classList.remove("is-hidden");
@@ -7281,6 +7306,7 @@ export function mountRace(host: HTMLElement) {
       begin();
       return;
     }
+    shiftOpen = true;
     refitPlayer();
     finishedOnce = false;
     phase = "race";
