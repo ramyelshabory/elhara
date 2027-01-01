@@ -9,6 +9,7 @@ export function clipName(voice: RiderVoice, text: string) {
 
 /** Recorded lines found in public/voices. A line that is not here is read by the phone's own voice. */
 export const CLIPS: ReadonlySet<string> = new Set<string>([
+  "man-1oz3yif",
   "man-hastj7",
   "man-cbo1l2",
   "woman-1ic6g5s",

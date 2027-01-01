@@ -11,6 +11,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { CAST, STORY_SPOKEN } from "./story.ts";
 import { LEGEND_SPOKEN } from "./legend.ts";
 import { CLIPS, clipName } from "./voice-clips.ts";
+import { TOW_SAID } from "./tow.ts";
 
 test("every built-in rider line has its recording", () => {
   for (const card of LINE_BOOK) {
@@ -87,4 +88,8 @@ test("no line in the game uses the holy name", () => {
 test("every line of the stories is recorded", () => {
   for (const { who, text } of LEGEND_SPOKEN) assert.ok(CLIPS.has(clipName(CAST[who].voice, text)), `${who}: ${text}`);
   for (const { voice, text } of STORY_SPOKEN) assert.ok(CLIPS.has(clipName(voice, text)), `${voice}: ${text}`);
+});
+
+test("the man with the truck has his recording", () => {
+  assert.ok(CLIPS.has(clipName("man", TOW_SAID)));
 });

@@ -66,6 +66,8 @@ import { mountBoard } from "./board-panel";
 import { ANGLES, MOODS, SHOT, frameOn, paintCard, screenFov, standIn, type AngleId, type MoodId, type Size } from "./photo";
 import { mountPhoto } from "./photo-sheet";
 import { splitAtZ } from "./two-paints";
+import { trikeTrim } from "./trike-trim";
+import { TOW_SAID, TOW_TIME, afterTow, nearestBay, stranded, towPays, towPrice } from "./tow";
 import { mountPictureGuard } from "./picture-guard";
 import { mountSettings } from "./settings-panel";
 import { CHOICE_KEYS, LOOK_KEY, SHIRT_RACK, dressed, readLook } from "./look";
@@ -1377,6 +1379,44 @@ export function mountRace(host: HTMLElement) {
   }
 
   /** A vehicle from public/assets. `close` is the full one, for the player and the menu. `still` is for traffic. */
+  const trikeNames = new Map<string, { side: THREE.Material; back: THREE.Material }>();
+  /** The name of the game where a maker would put his own. */
+  function trikeWords(box: number) {
+    // Dark letters on a light box.
+    const light = 0.3 * (box >> 16) + 0.59 * ((box >> 8) & 255) + 0.11 * (box & 255) > 150;
+    const ink = light ? "#20232a" : "#fff6df";
+    const ready = trikeNames.get(ink);
+    if (ready) return ready;
+    const paintWords = (ink: string, size: number, w: number, h: number) => {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const g = c.getContext("2d")!;
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      const write = () => {
+        g.clearRect(0, 0, w, h);
+        g.fillStyle = ink;
+        g.font = `400 ${size}px 'Kafa7ty Title', 'Kafa7ty Text', sans-serif`;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.direction = "rtl";
+        g.fillText("الكفاحتي", w / 2, h * 0.5, w * 0.94);
+        tex.needsUpdate = true;
+      };
+      write();
+      // The lettering may arrive after the trike.
+      void document.fonts.load(`400 ${size}px 'Kafa7ty Title'`, "الكفاحتي").then(write, () => undefined);
+      const made = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, roughness: 0.5 });
+      disposables.push(tex, made);
+      return made;
+    };
+    const words = { side: paintWords(ink, 118, 420, 128), back: paintWords("#ffc94d", 104, 384, 232) };
+    trikeNames.set(ink, words);
+    return words;
+  }
+
   /** In the trike's own model the box and the frame end here, behind the driver. Its front is +z. */
   const BOX_ENDS = -0.11;
   const twoPaints = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -1434,6 +1474,12 @@ export function mountRace(host: HTMLElement) {
       } else if (skin.name === "Lamp_Rear") node.material = close ? tailMat : rearGlowMat;
       else if (skin.name === "Lamp_Front") node.material = lampMat;
     });
+    if (kit.family === "moto" && close) {
+      const trim = trikeTrim(mat, trikeWords(kit.box ?? kit.paint), lampMat);
+      rig.body.add(trim.body);
+      model.getObjectByName("Fork_Front")?.add(trim.fork);
+      for (const wheel of rig.wheels) wheel.add(trim.tread.clone());
+    }
     const root = new THREE.Group();
     const visual = new THREE.Group();
     root.add(visual);
@@ -6060,6 +6106,83 @@ export function mountRace(host: HTMLElement) {
   }
 
   // --- The square: three roads that lead to each other.
+  // --- Help on the road.
+  const towKey = document.createElement("button");
+  towKey.type = "button";
+  towKey.className = "tow-key is-hidden";
+  const towFilm = document.createElement("div");
+  towFilm.className = "tow-film is-hidden";
+  towFilm.setAttribute("role", "status");
+  host.append(towKey, towFilm);
+  /** Nothing moves while the truck is on its way. */
+  let towing = false;
+
+  /** What is wrong, and where the truck would take it. Null while the vehicle still goes, or its hands are full. */
+  function towNeeds() {
+    const me = player;
+    if (!me || phase !== "race" || playMode !== "taxi" || learning() || openBay || handling || turning || entering || swimNow > 0.1) return null;
+    if (taxiStep === "alight" || passenger?.phase === "board") return null;
+    const want = stranded(fuel, condition, pedals());
+    if (!want) return null;
+    const stations = bays.filter((bay) => bay.kind === want);
+    const wrap = (s: number) => ((s % COURSE.length) + COURSE.length) % COURSE.length;
+    const stop = taxiStep === "drop" && dropPad.visible ? wrap(nearestCourse(dropPad.position.x, dropPad.position.z).s - me.along) : Infinity;
+    // A bus keeps its line, so its petrol comes to it.
+    const at = taxiStep === "line" ? null : nearestBay(wrap(me.along), stations.map((bay) => bay.s), COURSE.length, stop);
+    return { want, bay: at ? stations[at.index]! : null, gap: at?.gap ?? 0, price: towPays(towPrice(at?.gap ?? 60), wallet) };
+  }
+
+  function watchTow() {
+    const needs = towNeeds();
+    towKey.classList.toggle("is-hidden", !needs);
+    if (!needs) return;
+    const words = `🛻 اطلب ونش | ${needs.price ? `${arabic(needs.price)} ج` : "على حساب الجدعنة"}`;
+    if (towKey.textContent !== words) towKey.textContent = words;
+  }
+
+  function callTow() {
+    const needs = towNeeds();
+    const me = player;
+    if (!needs || !me || towing) return;
+    towing = true;
+    dropKeys();
+    me.speed = 0;
+    towKey.classList.add("is-hidden");
+    const ride = job === "suv" ? "suv" : job;
+    towFilm.innerHTML = `<div><i class="tow-truck"><img src="${menuPicture(`ride-${ride}`)}" alt=""><b></b><u></u><s></s><s></s></i><p>${needs.bay ? "الونش واخدك لأقرب محطة" : "المساعدة وصلت ومعاها اللي ناقصك"}</p></div>`;
+    towFilm.classList.remove("is-hidden");
+    speak(TOW_SAID, "man", "glad", "الونش");
+    setTimeout(() => {
+      towing = false;
+      towFilm.classList.add("is-hidden");
+      towFilm.innerHTML = "";
+      if (!running || player !== me || phase === "menu" || phase === "done") return;
+      wallet -= needs.price;
+      ({ fuel, condition } = afterTow(fuel, condition));
+      if (Number.isFinite(shiftLeft)) shiftLeft = Math.max(1, shiftLeft - TOW_TIME);
+      shiftElapsed += TOW_TIME;
+      if (taxiStep === "drop") fareAge += TOW_TIME;
+      if (needs.bay) {
+        const { bay } = needs;
+        clearTraffic();
+        skids.clear();
+        me.x = bay.x;
+        me.z = bay.z;
+        me.along += needs.gap;
+        me.yaw = sampleAt(bay.s).yaw;
+        me.lat = 0;
+        me.root.position.set(me.x, 0, me.z);
+        me.root.rotation.y = me.yaw;
+        camera.position.set(me.x - bay.tx * 6, 3, me.z - bay.tz * 6);
+        usedBay = "";
+        stopHeld = 0;
+      }
+      saveRig();
+    }, 2600);
+  }
+  towKey.addEventListener("click", callTow);
+  disposables.push({ dispose: () => (towKey.remove(), towFilm.remove()) });
+
   const veil = document.createElement("div");
   veil.className = "road-veil";
   veil.setAttribute("aria-hidden", "true");
@@ -8474,6 +8597,7 @@ export function mountRace(host: HTMLElement) {
       shout("المركبة محتاجة صيانة · عدّي على الورشة", 1.8);
     } else if (condition > BODY_LOW + 15) careSaid.body = true;
     watchBays(dt);
+    watchTow();
     if (openBay) return;
     farePop = Math.max(0, farePop - dt);
     if (farePop <= 0) fareChip.classList.add("is-hidden");
@@ -8893,7 +9017,8 @@ export function mountRace(host: HTMLElement) {
     hornCd = Math.max(0, hornCd - dt);
     sayCd = Math.max(0, sayCd - dt);
     if (phraseTimer <= 0) phrase.classList.remove("show");
-    if (entering) return;
+    if (phase !== "race") towKey.classList.add("is-hidden");
+    if (entering || towing) return;
 
     if (phase === "menu" || !player) {
       if (garageOpen) {
