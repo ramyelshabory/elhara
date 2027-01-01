@@ -57,10 +57,10 @@ const PLASTER: Record<Theme, number[]> = {
   hara: [0xe8b98a, 0xf0d9a0, 0xe9dcc0, 0xe3a08a, 0xf3e6cc, 0xd9b98c, 0xf0c49a, 0xc9cfb4],
   corniche: [0xf6f1e4, 0xd5e4ea, 0xf3e2bd, 0xf7ede0, 0xe6d3c4, 0xcfe0da],
   alleys: [0xd8a878, 0xe0c08c, 0xcf9a74, 0xe6cfa6, 0xc99078, 0xd6c49c],
-  ninety: [0xf1ede4, 0xd9d2c4, 0xcfd6da, 0xe6dcc8],
-  mehwar: [0xf2e6cf, 0xe9d8b8, 0xf6f1e6, 0xdccdb4],
-  road9: [0xf3e7cc, 0xe8cfa0, 0xf4efe2, 0xe3b893, 0xdfe0cc, 0xf0d8b8],
-  shubra: [0xcdb79a, 0xc2a888, 0xd8c4a4, 0xb9a18a, 0xc9b8a4, 0xd2a98c],
+  ninety: [0xf7f8f8, 0xdfe5e9, 0xcfd9e0, 0xeef1f2],
+  mehwar: [0xe8cf9f, 0xdcb987, 0xf0dfba, 0xd9a878],
+  road9: [0xf3e2b4, 0xefc98a, 0xf7f0da, 0xe8a98a, 0xd3dcc0, 0xf2d0a0],
+  shubra: [0xb9a084, 0xa98f72, 0xc4ab88, 0xa48c74, 0xb7a48c, 0xbd9376],
   alex: [0xf7f1e2, 0xf3e7c8, 0xe9ddc4, 0xf8f5ee, 0xdce6ea, 0xf0dcc0],
   haram: [0xe6cfa2, 0xd9bd8c, 0xefe0bf, 0xcfae80, 0xe9d6b4, 0xdcc6a4],
   nile: [0xf0dfc0, 0xe8cfa4, 0xdfe4d8, 0xf3e6cc, 0xe3b893, 0xd4c3a2],
@@ -195,9 +195,9 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
         continue;
       }
       lots.push(lot);
-      if (modern && !(theme === "mehwar" && n % 5 > 1)) raiseGlass(kit, lot, { fx, fz, nx, nz }, theme, seed, n, adCount, light);
+      if (modern && !(theme === "mehwar" && n % 6 !== 4)) raiseGlass(kit, lot, { fx, fz, nx, nz }, theme, seed, n, adCount, light);
       else if (theme === "mehwar") raiseCompound(kit, lot, { fx, fz, nx, nz }, seed, n, light);
-      else if (theme === "road9" && n % 3 === 2) raiseVilla(kit, lot, { fx, fz, nx, nz }, seed, n, light);
+      else if (theme === "road9" && n % 5 > 1) raiseVilla(kit, lot, { fx, fz, nx, nz }, seed, n, light);
       else raise(kit, lot, { fx, fz, nx, nz }, theme, seed, n, adCount, light);
       n++;
       run++;
@@ -229,9 +229,9 @@ function raise(
   const rz = nx;
   const w = lot.w;
   const yaw = Math.atan2(-rz, rx);
-  const floors = theme === "ring" ? 5 + Math.floor(mix(seed + 1) * 4) : theme === "country" ? 1 + Math.floor(mix(seed + 1) * 2) : theme === "downtown" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "haram" ? 2 + Math.floor(mix(seed + 1) * 4) : theme === "alex" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 5)) : theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : 2 + Math.floor(mix(seed + 1) * 4);
+  const floors = theme === "ring" ? 5 + Math.floor(mix(seed + 1) * 4) : theme === "country" ? 1 + Math.floor(mix(seed + 1) * 2) : theme === "downtown" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "haram" ? 2 + Math.floor(mix(seed + 1) * 4) : theme === "alex" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 5)) : theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 3 : 5)) : 2 + Math.floor(mix(seed + 1) * 4);
   const height = GROUND + floors * FLOOR + 0.35;
-  const brick = theme === "ring" ? n % 3 !== 1 : theme === "country" ? n % 4 !== 1 : theme === "shubra" ? n % 5 < 2 : theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "downtown" && n % 5 === 3;
+  const brick = theme === "ring" ? n % 3 !== 1 : theme === "country" ? n % 4 !== 1 : theme === "shubra" ? n % 4 !== 2 : theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "downtown" && n % 5 === 3;
   const wall = pick(PLASTER[theme], seed + 2);
   const shutter = pick(SHUTTERS, seed + 3);
   const shop = n % SHOPS.length;
@@ -491,7 +491,9 @@ function draw(kit: FacadeKit, face: Front) {
   return { spot, box, pane, glaze, yaw };
 }
 
-const GLASS_TINTS = [0x9fc4d6, 0x86b3a8, 0xa9b8cc, 0xc9b58a, 0x7fa6c4];
+const GLASS_TINTS = [0x8fd0ee, 0x7fc8d8, 0xa9c8ea, 0xbfe3ee, 0x6fb4e2];
+const BRONZE_TINTS = [0xe2b77a, 0xd8a468, 0xe9cb98];
+const BLOOM = [0xd24a8a, 0xe0762f, 0xc9408a] as const;
 const LEAF = 0x4f8a45;
 
 /** Offices, banks and malls: glass over a row of tall shop fronts. */
@@ -502,10 +504,12 @@ function raiseGlass(kit: FacadeKit, lot: Lot, face: Front, theme: Theme, seed: n
   const ground = 3.9;
   const step = 3.1;
   const mall = theme === "mehwar" || n % 4 === 2;
-  const floors = mall ? 2 : 3 + Math.floor(mix(seed + 1) * 4);
+  // Every third block of the Ninety is a real tower.
+  const tower = !mall && n % 3 === 0;
+  const floors = mall ? 2 : tower ? 8 + Math.floor(mix(seed + 1) * 4) : 3 + Math.floor(mix(seed + 1) * 3);
   const top = ground + floors * step;
   const stone = pick(PLASTER[theme], seed + 2);
-  const tint = pick(GLASS_TINTS, seed + 5);
+  const tint = pick(theme === "mehwar" ? BRONZE_TINTS : GLASS_TINTS, seed + 5);
   const kind = n % 3;
   // New stone is clean, so it goes with the plain boxes and not with the stained plaster.
   kit.boxes.push({ x: lot.x, y: top / 2, z: lot.z, yaw, sx: w - 0.2, sy: top, sz: d - 0.2, tint: stone });
@@ -546,6 +550,12 @@ function raiseGlass(kit: FacadeKit, lot: Lot, face: Front, theme: Theme, seed: n
     box(0, y0 + half * 0.5, 0.42, half * 2 + 0.3, half + 0.3, 0.2, 0x15181b);
     kit.ads.push({ corners: [spot(-half, y0, 0.54), spot(half, y0, 0.54), spot(half, y0 + half, 0.54), spot(-half, y0 + half, 0.54)], cell: { kind: "plain" }, tint: 0xffffff, ad: Math.floor(n / 3) % adCount });
   }
+  if (tower) {
+    // A lit crown and a mast.
+    box(0, top + 1.1, -d * 0.3, w * 0.62, 1.9, d * 0.4, 0xe9ecee);
+    box(0, top + 2.2, -d * 0.3, w * 0.66, 0.28, d * 0.44, 0x2f8fd0);
+    box(0, top + 5, -d * 0.3, 0.16, 5.6, 0.16, 0xb9c0c6);
+  }
   for (const [r, size] of [[-w * 0.25, 1.6], [w * 0.1, 1.1], [w * 0.28, 1.4]] as const) box(r, top + 0.75, -2, size, 0.9, 1.2, 0xc3c8cc);
 }
 
@@ -575,6 +585,8 @@ function raiseCompound(kit: FacadeKit, lot: Lot, face: Front, seed: number, n: n
     box(mid, 1.05, 0, wide, 2.1, 0.34, stone);
     box(mid, 2.18, 0, wide, 0.16, 0.5, 0xf6efdf);
     box(mid, 2.6, -0.45, wide, 0.9, 0.7, LEAF);
+    // Bougainvillea hangs over the wall.
+    for (let r = from + 1.4; r < w / 2 - 0.8; r += 3.2) box(side * r, 2.3, 0.1, 1.5, 0.9, 0.55, BLOOM[(n + Math.round(r)) % 3]!);
     box(mid, 0.35, 0.5, wide, 0.5, 0.5, 0x6aa04e);
     for (let r = from + 0.3; r < w / 2; r += 3.2) box(side * r, 1.25, 0.06, 0.5, 2.5, 0.5, 0xe8d8b4);
   }

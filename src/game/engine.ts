@@ -2062,7 +2062,7 @@ export function mountRace(host: HTMLElement) {
   scene.environmentIntensity = 1.05;
   disposables.push(envMaps.day, envMaps.sunset, envMaps.night);
 
-  function makeAsphaltMap() {
+  function makeAsphaltMap(fresh = false) {
     const size = quality === "low" ? 512 : 1024;
     const board = document.createElement("canvas");
     board.width = size;
@@ -2087,7 +2087,7 @@ export function mountRace(host: HTMLElement) {
     ctx.fillStyle = wear;
     ctx.fillRect(0, 0, size, size);
     // Repair patches.
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < (fresh ? 0 : 6); i++) {
       const w = (90 + rnd() * 150) * px;
       const h = (70 + rnd() * 170) * px;
       const x = rnd() * (size - w);
@@ -2108,7 +2108,7 @@ export function mountRace(host: HTMLElement) {
     }
     // Cracks.
     ctx.strokeStyle = "rgba(24,24,26,0.72)";
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < (fresh ? 1 : 9); i++) {
       let x = rnd() * size;
       let y = rnd() * size;
       let turn = rnd() * Math.PI * 2;
@@ -2124,7 +2124,7 @@ export function mountRace(host: HTMLElement) {
       ctx.stroke();
     }
     // Oil stains.
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < (fresh ? 1 : 5); i++) {
       const x = (0.2 + rnd() * 0.6) * size;
       const y = (0.1 + rnd() * 0.8) * size;
       const radius = (18 + rnd() * 34) * px;
@@ -2143,6 +2143,7 @@ export function mountRace(host: HTMLElement) {
     return tex;
   }
   const asphaltMap = makeAsphaltMap();
+  let freshMap: ReturnType<typeof makeAsphaltMap> = null;
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltMap ?? undefined,
     color: 0xa8a8aa,
@@ -2526,12 +2527,14 @@ export function mountRace(host: HTMLElement) {
     return new THREE.Mesh(geo, curtainMat);
   }
 
-  /** On the long roads things are kept in plots, so the ones far away are not drawn. Elsewhere it is all one plot. */
+  const PLOTTED = new Set(["ring", "country", "ninety", "mehwar", "road9", "shubra"]);
+  /** On the roads with the most on them things are kept in plots, so what is out of view is not drawn. Elsewhere it is all one plot. */
   function plots<T extends { x: number; z: number }>(list: T[]) {
-    if (trackId !== "ring" && trackId !== "country") return [list];
+    if (!PLOTTED.has(trackId)) return [list];
+    const size = trackId === "ring" || trackId === "country" ? 170 : 90;
     const found = new Map<string, T[]>();
     for (const item of list) {
-      const key = `${Math.round(item.x / 170)},${Math.round(item.z / 170)}`;
+      const key = `${Math.round(item.x / size)},${Math.round(item.z / size)}`;
       const plot = found.get(key);
       if (plot) plot.push(item);
       else found.set(key, [item]);
@@ -2831,9 +2834,9 @@ export function mountRace(host: HTMLElement) {
       roadMat.color.setHex(0x5e5a56);
       sidewalkMat.color.setHex(0xc4ae90);
     } else if (theme === "ninety" || theme === "mehwar") {
-      groundMat.color.setHex(theme === "ninety" ? 0xcdb88e : 0xd2b98a);
-      roadMat.color.setHex(0x9a9ca0);
-      sidewalkMat.color.setHex(0xe9e4d8);
+      groundMat.color.setHex(theme === "ninety" ? 0xc9c6b8 : 0xdcb67a);
+      roadMat.color.setHex(theme === "ninety" ? 0x8e98a8 : 0xc2b49e);
+      sidewalkMat.color.setHex(theme === "ninety" ? 0xeef1f3 : 0xeacb95);
     } else if (theme === "alex") {
       groundMat.color.setHex(0xe3cf9f);
       roadMat.color.setHex(0xa2a4a6);
@@ -2844,8 +2847,8 @@ export function mountRace(host: HTMLElement) {
       sidewalkMat.color.setHex(0xe4d3ae);
     } else if (theme === "road9") {
       groundMat.color.setHex(0x8f9a62);
-      roadMat.color.setHex(0x97979a);
-      sidewalkMat.color.setHex(0xdcccae);
+      roadMat.color.setHex(0xa79f96);
+      sidewalkMat.color.setHex(0xd9a982);
     } else if (theme === "nile") {
       groundMat.color.setHex(0x8f9a62);
       roadMat.color.setHex(0x97979a);
@@ -2868,13 +2871,18 @@ export function mountRace(host: HTMLElement) {
       sidewalkMat.color.setHex(0xcfc7b6);
     } else if (theme === "shubra") {
       groundMat.color.setHex(0x9c8462);
-      roadMat.color.setHex(0x77736e);
-      sidewalkMat.color.setHex(0xb5a792);
+      roadMat.color.setHex(0x8c7a64);
+      sidewalkMat.color.setHex(0xa58f72);
     } else {
       groundMat.color.setHex(0xc6a36a);
       roadMat.color.setHex(0xa8a8aa);
       sidewalkMat.color.setHex(0xe6d8c6);
     }
+    // The new cities have new asphalt, with no patches in it.
+    const fresh = theme === "ninety" || theme === "mehwar";
+    if (fresh) freshMap ??= makeAsphaltMap(true);
+    roadMat.map = (fresh ? freshMap : null) ?? asphaltMap ?? null;
+    curtainMat.metalness = fresh ? 0.3 : 0.72;
     dryRoad = roadMat.color.getHex();
     soakRoad();
     let minX = Infinity;
@@ -3074,7 +3082,7 @@ export function mountRace(host: HTMLElement) {
     const dashes: Array<{ x: number; z: number; yaw: number }> = [];
     function paintDashes(offset: number, stride: number, phase: number, width: number, length: number) {
       const lineSamples = COURSE.samples;
-      if (trackId === "ring" || trackId === "country") {
+      if (PLOTTED.has(trackId)) {
         // One mesh for all the lines of a plot, made when the last line is known.
         for (let i = phase; i < lineSamples.length; i += stride) {
           const point = lineSamples[i]!;

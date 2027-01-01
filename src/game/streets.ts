@@ -295,6 +295,14 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
   }
   const cross = (s: number) => nearOpening(s, plan.openings, length);
 
+  /** Painted curbs, one color after another, the way each district paints its own. */
+  const curbs = (...paint: number[]) => {
+    for (let s = 0, i = 0; s < length - 1; s += 3, i++) for (const side of [-1, 1]) {
+      if (plan.openings.some((item) => (side > 0 ? item.right : item.left) && Math.abs(s + 1.5 - item.s) < MOUTH + 1.6)) continue;
+      box(s + 1.5, side * (half + 0.13), 0.1, 0.24, 0.22, 3.04, paint[i % paint.length]!);
+    }
+  };
+
   if (theme === "country") {
     plan.crowd = { left: false, cap: 46 };
     plan.cartGap = 128;
@@ -618,6 +626,7 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
 
   if (theme === "ninety") {
     otherWay(4.4, 9.6, GRASS);
+    curbs(0xf7f7f4, 0x1c2024);
     plan.setback[1] = 3.2;
     plan.lampTall = true;
     plan.cartGap = 112;
@@ -650,7 +659,8 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
       for (const [slide, up] of [[-0.8, 1.1], [0, 2], [0.8, 1.1]] as const) post(s, -half - 2.2, 0.6 + up / 2, 0.14, up, 0xe6f7ff, slide);
     }
   } else if (theme === "mehwar") {
-    otherWay(5.6, 10.6, 0xb9b1a0);
+    otherWay(5.6, 10.6, 0xd2b27c);
+    curbs(0xe8d2a4, 0xc98f5a);
     plan.setback[1] = 6.4;
     plan.lampTall = true;
     plan.cartGap = 112;
@@ -702,6 +712,23 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     // The old surface metro runs beside the whole street.
     const [near, far] = [-half - 5.3, -half - 9.3];
     plan.setback[0] = 12.4;
+    curbs(0xf7f4ea, 0x2f7a52);
+    // Strings of warm bulbs from tree to tree.
+    every(19, 8, (s, i) => {
+      if (cross(s)) return;
+      const across = half + 1.6;
+      let last = point(s, -across);
+      let lastY = 5.9;
+      for (let k = 1; k <= 8; k++) {
+        const t = k / 8;
+        const next = point(s + (i % 2 ? t * 5 : 5 - t * 5), -across + t * across * 2);
+        const y = 5.9 - Math.sin(t * Math.PI) * 0.8;
+        plan.wires.push({ a: [last.x, lastY, last.z], b: [next.x, y, next.z] });
+        if (k < 8) plan.rounds.push({ x: next.x, y: y - 0.14, z: next.z, yaw: 0, sx: 0.2, sy: 0.24, sz: 0.2, tint: 0xffdf8f });
+        last = next;
+        lastY = y;
+      }
+    });
     plan.crowd.left = false;
     plan.crowd.cap = 130;
     plan.bands.push({ from: -half - 0.25, to: -half - 2.4, y: 0.13, color: 0xcfc3ac }, { from: -half - 3, to: -half - 11.6, y: 0.08, color: 0x7d7468 }, { from: -half - 11.6, to: -half - 15, y: 0.12, color: 0x6f9a52 });
@@ -725,8 +752,8 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     const byHall = (s: number) => [0.2, 0.68].some((share) => Math.abs(s - length * share) < 8);
     // Old ficus trees meet over the road.
     every(11, 3, (s, i) => {
-      if (!taken(s)) tree(s, half + 1.9, "ficus", 1.15 + wobble(i) * 0.35);
-      if (i % 2 && !byHall(s)) tree(s, -half - 1.3, "ficus", 1.1 + wobble(i + 40) * 0.35);
+      if (!taken(s)) tree(s, half + 1.9, "ficus", 1.5 + wobble(i) * 0.4);
+      if (i % 2 && !byHall(s)) tree(s, -half - 1.3, "ficus", 1.45 + wobble(i + 40) * 0.4);
       if (i % 2) tree(s + 4, -half - 13.4, "ficus", 1.2);
     });
     every(19, 14, (s, i) => {
@@ -906,6 +933,22 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
   } else if (theme === "shubra") {
     plan.crowd.cap = 180;
     plan.cartGap = 50;
+    curbs(0xf0c014, 0x2a2622);
+    // Earth on both edges, and what the builders left: sand, bricks and steel.
+    plan.bands.push({ from: half - 0.9, to: half + 0.1, y: 0.07, color: 0x8a7150 }, { from: -half + 0.9, to: -half - 0.1, y: 0.07, color: 0x8a7150 });
+    every(34, 19, (s, i) => {
+      if (taken(s) || cross(s)) return;
+      const off = half + 2;
+      if (i % 2) for (let k = 0; k < 4; k++) box(s, off, 0.2 + k * 0.24, 0.9, 0.22, 1.5 - k * 0.2, 0xa8583c, k * 0.05);
+      else for (let k = 0; k < 4; k++) post(s, off, 0.14 + k * 0.2, 1.7 - k * 0.42, 0.22, 0xcdae78);
+    });
+    // Washing between the houses, high over the street.
+    every(38, 30, (s, i) => {
+      if (cross(s)) return;
+      const [a, b] = [point(s, -half - 2.4), point(s, half + 2.4)];
+      plan.wires.push({ a: [a.x, 8.4, a.z], b: [b.x, 8.4, b.z] });
+      for (let k = 0; k < 9; k++) box(s, -half + 0.6 + k * ((half * 2 - 1.2) / 8), 7.9 - (k % 3) * 0.1, 0.85, 0.9 + (k % 3) * 0.2, 0.05, [0xf7f7f4, 0xd3455b, 0x2f68b4, 0xf2c14e, 0x5fa87a, 0xe98a4a][(k + i) % 6]!);
+    });
     // Two crossings of the ring road, high over the street.
     for (const [i, share] of [[0, 0.17], [1, 0.62]] as const) {
       const s = length * share;
