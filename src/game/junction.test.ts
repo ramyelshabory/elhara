@@ -24,7 +24,7 @@ test("there is a way between every two roads of the net, and no step of it is mi
       const way = route(from, to);
       assert.ok(way, `${from} ${to}`);
       assert.equal(way.length === 0, from === to);
-      assert.ok(way.length <= 3);
+      assert.ok(way.length <= 6);
       let at: LinkedRoad = from;
       for (const next of way) {
         assert.ok(JOINTS[at].some((joint) => joint.left === next || joint.right === next));
@@ -34,8 +34,10 @@ test("there is a way between every two roads of the net, and no step of it is mi
     }
   assert.deepEqual(route("road9", "ninety"), ["ring", "ninety"]);
   assert.deepEqual(route("hara", "haram"), ["haram"]);
-  assert.equal(route("nile", "hara"), null);
-  assert.ok(!isLinked("nile"));
+  assert.deepEqual(route("nile", "country"), ["ezba", "country"]);
+  assert.deepEqual(route("mehwar", "alex-corniche"), ["desert", "alex-corniche"]);
+  assert.equal(route("sea", "hara"), null);
+  assert.ok(!isLinked("sea"));
 });
 
 test("the square is on a straight part, clear of the service bays", () => {

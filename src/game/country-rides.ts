@@ -4,7 +4,7 @@ type Paint = (color: number, rough?: number, metal?: number) => THREE.Material;
 type V = [number, number, number];
 type Wheel = { pivot: THREE.Group; radius: number };
 
-export const COUNTRY_RIDES = ["tractor", "pickup-fruit"] as const;
+export const COUNTRY_RIDES = ["tractor", "pickup-fruit", "cart", "truck"] as const;
 export type CountryRide = (typeof COUNTRY_RIDES)[number];
 export const isCountryRide = (id: string): id is CountryRide => (COUNTRY_RIDES as readonly string[]).includes(id);
 
@@ -12,6 +12,8 @@ export const isCountryRide = (id: string): id is CountryRide => (COUNTRY_RIDES a
 export const COUNTRY_PACE: Record<string, { speed: number; long: number; wide: number }> = {
   tractor: { speed: 2.3, long: 3.4, wide: 0.95 },
   "pickup-fruit": { speed: 6.4, long: 2.1, wide: 0.85 },
+  cart: { speed: 1.7, long: 1.9, wide: 0.75 },
+  truck: { speed: 8.2, long: 4.3, wide: 1.15 },
   "micro-line": { speed: 11.8, long: 2, wide: 0.8 },
 };
 
@@ -91,6 +93,44 @@ export function buildCountryRide(kind: CountryRide, paint: Paint) {
     wheel(0.86, 2.3, 0.4, 0.2, 0xb9bec4);
     // A red triangle, the only thing that shows at night.
     add(new THREE.CircleGeometry(0.2, 3), 0xff4a2a, [0, 0.98, 3.33], [0, 0, Math.PI / 2]);
+  } else if (kind === "cart") {
+    // A donkey between two shafts, and a flat cart of vegetables behind it.
+    const GREY = 0x8d8681;
+    add(new THREE.CapsuleGeometry(0.24, 0.72, 4, 10), GREY, [0, 0.86, -1.15], [Math.PI / 2, 0, 0]);
+    add(new THREE.CapsuleGeometry(0.12, 0.4, 3, 8), GREY, [0, 1.16, -1.72], [-0.75, 0, 0]);
+    add(new THREE.CapsuleGeometry(0.1, 0.24, 3, 8), 0x9c958f, [0, 1.34, -2.02], [-1.9, 0, 0]);
+    for (const x of [-0.07, 0.07]) add(new THREE.ConeGeometry(0.045, 0.28, 6), GREY, [x, 1.58, -1.84], [0.2, 0, x * 3]);
+    for (const x of [-0.14, 0.14]) for (const z of [-1.55, -0.78]) add(new THREE.CylinderGeometry(0.05, 0.04, 0.72, 6), 0x7d7671, [x, 0.36, z]);
+    add(new THREE.CylinderGeometry(0.02, 0.03, 0.5, 5), 0x4a4440, [0, 0.72, -0.5], [-0.3, 0, 0]);
+    for (const x of [-0.36, 0.36]) add(new THREE.CylinderGeometry(0.03, 0.03, 2, 6), 0x7a4f2c, [x, 0.72, -0.8], [Math.PI / 2, 0, 0]);
+    box(1.3, 0.1, 1.9, 0x8a5a32, [0, 0.78, 0.9]);
+    for (const x of [-0.64, 0.64]) box(0.06, 0.2, 1.9, 0x2f6f9f, [x, 0.92, 0.9]);
+    farmer(-0.2, 0.82, 0.2, 0x5f7f5a);
+    const green = [0x5fa23e, 0xd23c2a, 0xf08a1c, 0x3f7d2c];
+    for (let i = 0; i < 6; i++) {
+      const at: V = [((i % 2) - 0.5) * 0.6, 0.98, 0.72 + Math.floor(i / 2) * 0.44];
+      box(0.54, 0.26, 0.4, 0xb98350, at);
+      box(0.48, 0.1, 0.34, green[i % 4]!, [at[0], 1.14, at[2]]);
+    }
+    for (const x of [-0.74, 0.74]) wheel(x, 0.9, 0.44, 0.12, 0xc8402f);
+  } else if (kind === "truck") {
+    const BLUE = 0x2a5f9e;
+    box(2, 0.24, 7.9, 0x2a2c30, [0, 0.72, 0.1]);
+    box(2.05, 1.5, 1.7, BLUE, [0, 1.6, -3.2]);
+    box(1.95, 0.7, 1.5, BLUE, [0, 2.65, -3.05]);
+    box(1.8, 0.72, 0.06, 0x22303a, [0, 2.05, -4.06]);
+    for (const x of [-1.03, 1.03]) box(0.04, 0.6, 0.8, 0x22303a, [x, 2.05, -3.35]);
+    box(1.5, 0.44, 0.06, 0x1f2124, [0, 1.3, -4.07]);
+    for (const x of [-0.8, 0.8]) box(0.34, 0.24, 0.07, 0xfff3cf, [x, 1.05, -4.07]);
+    box(2.1, 0.3, 0.2, 0xc9ced2, [0, 0.72, -4.1]);
+    for (let i = -3; i <= 3; i++) box(0.14, 0.1, 0.05, i % 2 ? 0xf0c014 : 0xff7a2a, [i * 0.28, 3.06, -3.8]);
+    // The long box, with ribs and a painted line.
+    box(2.2, 2.3, 5.9, 0xe9e4d8, [0, 2.05, 1.2]);
+    for (let i = 0; i < 9; i++) for (const x of [-1.12, 1.12]) box(0.05, 2.2, 0.1, 0xcfc8b8, [x, 2.05, -1.5 + i * 0.67]);
+    for (const x of [-1.13, 1.13]) box(0.04, 0.3, 5.9, 0xc8402f, [x, 1.3, 1.2]);
+    for (const x of [-0.55, 0.55]) box(1.02, 2.1, 0.05, 0xd8d2c4, [x, 2.05, 4.17]);
+    for (const x of [-0.85, 0.85]) box(0.26, 0.16, 0.06, 0xb3201c, [x, 0.74, 4.1]);
+    for (const x of [-0.92, 0.92]) for (const z of [-3.1, 1.9, 3.1]) wheel(x, z, 0.48, 0.3, 0xb9bec4);
   } else {
     const WHITE = 0xf1f1ec;
     box(1.5, 0.16, 3.9, 0x2a2c30, [0, 0.5, 0]);

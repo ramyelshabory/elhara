@@ -4,9 +4,10 @@ import { GATE_SHARE } from "./giza.ts";
 import { CROSS, nearSignal, placeSignals } from "./signals.ts";
 import { EXITS, MOUTH, ROAD_NAMES, isLinked, layOpenings, nearOpening, type Opening } from "./junction.ts";
 import type { WaterZone } from "./water.ts";
+import { PLANKS, PLANK_HALF, RADARS, TOLLS } from "./wild-roads.ts";
 
 type Knot = { x: number; z: number };
-export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[]; /** How many vehicles fill a crowded street. */ jam?: number; /** The part of the map that is water. */ water?: WaterZone };
+export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[]; /** How many vehicles fill a crowded street. */ jam?: number; /** The part of the map that is water. */ water?: WaterZone; /** Where its stations are, as shares of the lap. */ stations?: number[] };
 
 /** One lane, in meters. A street has four of them, and a big road five. */
 export const LANE = 3;
@@ -85,7 +86,7 @@ CAIRO_TRACKS.push({
 });
 
 export type Spot = { x: number; z: number; tx: number; tz: number; rx: number; rz: number; yaw: number };
-type Band = { from: number; to: number; y: number; color: number; /** Shines like water. */ wet?: boolean };
+type Band = { from: number; to: number; y: number; color: number; /** Shines like water. */ wet?: boolean; /** Height of the far edge, for a bank. */ yTo?: number; rough?: number };
 type Tree = { x: number; z: number; kind: "palm" | "ficus" | "willow"; size: number };
 type Board = { lines: string[]; x: number; y: number; z: number; yaw: number; w: number; h: number; bg: string; ink: string; twoSided?: boolean };
 type Mover = { kind: "monorail" | "metro" | "cars" | "bridge"; offset: number; y: number; speed: number; count: number; s?: number };
@@ -158,6 +159,32 @@ CAIRO_TRACKS.push({
   })),
 });
 
+/** A dirt track between the farm road and the Nile, with the canal on its left all the way. */
+CAIRO_TRACKS.push({
+  id: "ezba",
+  theme: "ezba",
+  name: "جسر الترعة",
+  detail: "مدق العزبة | من الزراعي للنيل",
+  half: 4,
+  stops: ["العزبة", "الساقية", "الكوبري", "المشتل", "المدرسة", "السوق", "الغيط", "المعدّية"],
+  traffic: ["tuk-balad", "moto-work", "pickup-fruit"],
+  stations: [0.335, 0.84],
+  knots: loop([0, 250], [-2, 170], [3, 90], [-3, 10], [3, -70], [-2, -150], [2, -230], [0, -290], [20, -336], [76, -360], [132, -336], [152, -290], [149, -210], [154, -130], [149, -50], [154, 30], [149, 110], [153, 190], [150, 250], [132, 296], [76, 318], [20, 296]),
+});
+
+/** Six lanes between sand and sky, out to Alexandria and back. */
+CAIRO_TRACKS.push({
+  id: "desert",
+  theme: "desert",
+  name: "الطريق الصحراوي",
+  detail: "من الشيخ زايد لإسكندرية | بوابات ورادار",
+  half: LANE * 3,
+  stops: ["البوابة", "السادات", "الرست هاوس", "النطرون", "المزرعة", "العامرية", "الاستراحة", "زايد"],
+  traffic: ["truck", "car-city", "micro-line", "suv-white", "car-taxi", "truck", "car-muscle", "suv-black"],
+  stations: [0.17, 0.4, 0.66, 0.9],
+  knots: loop([0, 560], [0, 440], [5, 320], [0, 200], [-6, 80], [0, -40], [6, -160], [0, -280], [-5, -400], [0, -520], [26, -586], [95, -618], [164, -586], [190, -520], [194, -400], [190, -280], [184, -160], [190, -40], [195, 80], [190, 200], [185, 320], [190, 440], [190, 560], [164, 626], [95, 658], [26, 626]),
+});
+
 export type StreetPlan = {
   /** How far the buildings stand back on the left and on the right, past the usual sidewalk. */
   setback: [number, number];
@@ -187,6 +214,12 @@ export type StreetPlan = {
   /** When set, people, carts and stands keep to these places. */
   busy?: ReadonlyArray<{ from: number; to: number }>;
   cartGap: number;
+  /** No curbs, no lines and no lamps: a road outside the city, and how far its land reaches on the right. */
+  wild?: { land: number };
+  /** Reeds standing in the water: height and lean are made from the place. */
+  reeds?: Array<{ x: number; y: number; z: number; size: number }>;
+  mounds?: Array<{ x: number; z: number; wide: number; high: number; tint: number }>;
+  mills?: Array<{ x: number; z: number; yaw: number; high: number }>;
 };
 
 /** Where the brick villages stand on the country road, as shares of the lap. */
@@ -267,9 +300,10 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     plan.crowd.left = false;
   };
 
-  if (isLinked(theme)) {
+  const road = theme === "alex" ? "alex-corniche" : theme;
+  if (isLinked(road)) {
     // A side road on one hand or on both, and signs that say where each one goes.
-    plan.openings = layOpenings(theme, length, (m) => at(m).yaw, taken);
+    plan.openings = layOpenings(road, length, (m) => at(m).yaw, taken);
     for (const { s, left, right } of plan.openings) {
       for (const [side, to] of [[-1, left], [1, right]] as const) {
         if (!to) continue;
@@ -289,8 +323,8 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
         plan.boards.push({ lines: [ROAD_NAMES[to]], x: p.x, y: 5.5, z: p.z, yaw: p.yaw - (side * Math.PI) / 2, w: 8.4, h: 1.5, bg: "#123f7a", ink: "#ffffff" });
         if (!taken(s - 13) && theme !== "ring") for (const k of [-1, 1]) tree(s + k * 11, side * (half + 1.8), "palm", 1);
       }
-      if (left && right) gantry(s - 34, [[`${ROAD_NAMES[left]} ←`], [`↑ ${ROAD_NAMES[theme]}`], [`→ ${ROAD_NAMES[right]}`]]);
-      else if (right) gantry(s - 34, [[`↑ ${ROAD_NAMES[theme]}`], [`→ ${ROAD_NAMES[right]}`]]);
+      if (left && right) gantry(s - 34, [[`${ROAD_NAMES[left]} ←`], [`↑ ${ROAD_NAMES[road]}`], [`→ ${ROAD_NAMES[right]}`]]);
+      else if (right) gantry(s - 34, [[`↑ ${ROAD_NAMES[road]}`], [`→ ${ROAD_NAMES[right]}`]]);
     }
   }
   const cross = (s: number) => nearOpening(s, plan.openings, length);
@@ -302,6 +336,194 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
       box(s + 1.5, side * (half + 0.13), 0.1, 0.24, 0.22, 3.04, paint[i % paint.length]!);
     }
   };
+
+  const bent = (s: number, reach = 20) => {
+    const a = at(s - reach).yaw - at(s + reach).yaw;
+    return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > 0.14;
+  };
+  const buffalo = (s: number, off: number, y: number, turn: number) => {
+    box(s, off, y + 0.3, 0.62, 0.62, 1.5, 0x3a3230, turn);
+    box(s, off, y + 0.55, 0.36, 0.36, 0.5, 0x332b2a, turn, -1);
+    for (const a of [-0.3, 0.3]) box(s, off + a, y + 0.78, 0.34, 0.07, 0.1, 0x1f1a19, turn + a, -0.95);
+  };
+
+  if (theme === "ezba") {
+    const MUDDY = 0x4f3d28;
+    const WATER = -0.35;
+    plan.wild = { land: 64 };
+    plan.crowd = { left: false, cap: 34 };
+    plan.setback = [15, 5];
+    plan.only = [{ from: 0.275, to: 0.322 }, { from: 0.362, to: 0.42 }, { from: 0.9, to: 0.95 }];
+    plan.bands.push(
+      { from: -half + 1.3, to: -half - 0.9, y: 0.066, color: MUDDY, rough: 0.35 },
+      { from: -half - 0.88, to: -half - 1.7, y: 0.06, yTo: WATER - 0.05, color: 0x5f4a30, rough: 0.45 },
+      { from: -half - 1.5, to: -half - 11.4, y: WATER, color: 0x2c6a72, wet: true },
+      { from: -half - 11.2, to: -half - 12.4, y: WATER - 0.05, yTo: 0.04, color: 0x6a5236 },
+      { from: -half - 12.4, to: -half - 90, y: 0.03, color: 0x6b9a42 },
+      { from: half - 0.7, to: half + 0.3, y: 0.07, color: 0x7d9148 },
+      { from: half + 2.5, to: half + 5, y: 0.07, color: 0x6b9a42 },
+    );
+    const planks = (s: number, more = 0) => PLANKS.some((share) => Math.abs(s - length * share) < PLANK_HALF + more);
+    for (const share of PLANKS) {
+      const s = length * share;
+      for (let k = -8; k < 8; k++) box(s, 0, 0.06, half * 2 + 1.5, 0.13, 0.44, [0x8a5f38, 0x9c6e43, 0x7a5230][(k + 8) % 3]!, 0, (k + 0.5) * 0.5);
+      for (const side of [-1, 1]) {
+        for (const y of [0.5, 0.95]) box(s, side * (half + 0.55), y, 0.12, 0.12, PLANK_HALF * 2, 0x7a5230);
+        for (const slide of [-3.8, -1.3, 1.3, 3.8]) post(s, side * (half + 0.55), 0.5, 0.16, 1.15, 0x63421f, slide);
+      }
+      // The little stream it goes over, out of the fields and into the canal.
+      box(s, half + 26, 0.05, 46, 0.1, 4.6, 0x2c6a72);
+      for (const edge of [-2.7, 2.7]) box(s, half + 26, 0.1, 46, 0.14, 0.9, 0x5f8f3a, 0, edge);
+      plan.avoid.push(lotAt(point(s, half + 26), 46, 8));
+    }
+    // Reeds in thick rows, with openings where the water shows, and willows behind the far bank.
+    plan.reeds = [];
+    for (let s = 0, i = 0; s < length - 1; s += 0.62, i++) {
+      if (planks(s, 1)) continue;
+      const open = Math.sin(s * 0.055) + wobble(Math.floor(s / 9)) * 0.9;
+      if (open > 0.1) for (let k = 0; k < 2; k++) {
+        const p = point(s, -half - 1.75 - wobble(i * 2 + k) * 1.3, wobble(i + k * 7) * 0.5);
+        plan.reeds.push({ x: p.x, y: WATER, z: p.z, size: 1.5 + wobble(i * 3 + k) * 1.1 });
+      }
+      if (i % 2) {
+        const p = point(s, -half - 10.2 - wobble(i + 90) * 1.1);
+        plan.reeds.push({ x: p.x, y: WATER, z: p.z, size: 1.7 + wobble(i * 5) * 1.1 });
+      }
+    }
+    every(12, 5, (s, i) => {
+      if (!planks(s, 3)) tree(s, -half - 14 - wobble(i) * 2, i % 4 === 3 ? "palm" : "willow", 1 + wobble(i) * 0.4);
+      if (i % 2 && !taken(s) && !cross(s) && !planks(s, 4)) tree(s, half + 4.4, i % 4 === 1 ? "palm" : "willow", 0.85 + wobble(i + 30) * 0.3);
+    });
+    // A buffalo cooling down between the reeds, and ducks.
+    for (const share of [0.07, 0.19, 0.39, 0.55, 0.74, 0.93]) buffalo(length * share, -half - 5.4, WATER - 0.22, 0.5 + share);
+    every(58, 24, (s, i) => {
+      for (let k = 0; k < 4; k++) {
+        const off = -half - 4.6 - wobble(i * 4 + k) * 3.4;
+        const white = k % 3 ? 0xf3f0e6 : 0x6e5a40;
+        box(s, off, WATER + 0.09, 0.2, 0.18, 0.36, white, 0.4, k * 0.9);
+        box(s, off, WATER + 0.27, 0.1, 0.22, 0.1, k % 3 ? 0xf3f0e6 : 0x2f6b3a, 0.4, k * 0.9 - 0.2);
+        box(s, off, WATER + 0.29, 0.06, 0.04, 0.12, 0xe8902a, 0.4, k * 0.9 - 0.3);
+      }
+    });
+    every(31, 12, (s, i) => {
+      if (bent(s) || planks(s, 20) || cross(s) || plan.openings.some((item) => Math.abs(s - item.s) < 26)) return;
+      if (plan.only!.some((v) => s > length * v.from - 18 && s < length * v.to + 18)) return;
+      for (const [near, deep] of [[half + 8, 24], [half + 34, 22]] as const) {
+        const kind = Math.floor(wobble(i * 5 + near) * 3);
+        const mid = near + deep / 2;
+        box(s, mid, 0.05, deep, 0.16, 28.6, [0x5faa3c, 0x6b5a34, 0x6e5238][kind]!);
+        for (let k = 0; k < 8; k++) {
+          const off = near + 1.2 + k * ((deep - 2) / 7.4);
+          if (kind === 0) box(s, off, 0.2, 0.9, 0.2, 27, k % 2 ? 0x74bf4a : 0x66b040);
+          if (kind === 1) box(s, off, 0.95, 0.6, 1.7, 26.4 - (k % 3), k % 2 ? 0x4f8f2f : 0x5c9c38);
+          if (kind === 2) box(s, off, 0.18, 0.7, 0.22, 27, k % 2 ? 0x7d6044 : 0x5fa23e);
+        }
+      }
+    });
+    const sign = (s: number, lines: string[], off = half + 3.1) => {
+      for (const a of [-0.8, 0.8]) post(s, off + a, 0.85, 0.1, 1.7, 0x63421f);
+      board(s, off, 1.75, 2.2, 0.95, lines, "#6b4523", "#fff3d6", 0, true);
+    };
+    sign(length * 0.06, ["جسر الترعة", "هدّي السرعة"]);
+    sign(length * (PLANKS[0] - 0.024), ["كوبري خشب", "حمولة خفيفة"]);
+    sign(length * (PLANKS[1] - 0.024), ["كوبري خشب", "حمولة خفيفة"]);
+    sign(length * 0.3, ["العزبة ترحب بكم"]);
+    sign(length * 0.615, ["طريق النيل", "قدامك على اليمين"]);
+    sign(length * 0.72, ["وصلة الزراعي", "٥٠٠ متر"]);
+  }
+
+  if (theme === "desert") {
+    const SAND = 0xd9bd8a;
+    otherWay(5, 13, 0xd2b27c);
+    plan.lampTall = true;
+    plan.crowd = { left: false, cap: 40 };
+    plan.setback[1] = 15;
+    plan.only = [{ from: 0.4, to: 0.43 }, { from: 0.9, to: 0.925 }];
+    plan.busy = [0.17, 0.4, 0.66, 0.9].map((share) => ({ from: length * share - 55, to: length * share + 75 }));
+    plan.bands.push(
+      { from: half + 2.5, to: half + 14, y: 0.05, color: SAND },
+      { from: half, to: half + 2.4, y: 0.13, color: 0x8b8b8c },
+    );
+    for (let s = 3; s < length; s += 6) {
+      box(s, -half - 0.9, 0.5, 0.3, 0.8, 6.1, 0xd6d2c9);
+      if (!cross(s) && !taken(s)) {
+        box(s, half + 2.8, 0.7, 0.07, 0.3, 6.1, 0xb4babf);
+        post(s, half + 2.9, 0.38, 0.12, 0.76, 0x8d9499);
+      }
+    }
+    // Dunes near and far, a few dry bushes, and palms where there is water.
+    plan.mounds = [];
+    every(19, 6, (s, i) => {
+      if (plan.openings.some((item) => Math.abs(s - item.s) < 22)) return;
+      const town = plan.only!.some((v) => s > length * v.from - 24 && s < length * v.to + 24);
+      for (const [side, near] of [[1, town ? 44 : 20], [-1, 40]] as const) {
+        const wide = 9 + wobble(i * 3 + side) * 11;
+        const p = point(s, side * (half + near + wide / 2 + wobble(i * 7 + side) * (side > 0 ? 24 : 60)));
+        plan.mounds!.push({ x: p.x, z: p.z, wide, high: 1 + wobble(i * 11 + side) * 2.6, tint: [0xdfc391, 0xd3b47e, 0xe6cd9f][i % 3]! });
+      }
+      if (i % 3 === 0 && !taken(s)) post(s, half + 7 + wobble(i) * 5, 0.28, 0.9, 0.5, 0x8c8a4a);
+    });
+    for (const share of [0.17, 0.4, 0.66, 0.9]) for (let k = -3; k < 6; k++) if (!cross(length * share + k * 13)) tree(length * share + k * 13, half + 10.5, "palm", 1.1 + wobble(k + 9) * 0.3);
+    // Greenhouses and rows of olive trees: farms in the sand.
+    for (const share of [0.24, 0.34, 0.71, 0.84]) for (let k = 0; k < 4; k++) {
+      const s = length * share + k * 11;
+      box(s, half + 30, 1.1, 24, 2.1, 7.4, k % 2 ? 0xe9efe9 : 0xdde7e0);
+      box(s, half + 30, 2.3, 24, 0.5, 4.6, 0xf3f7f3);
+      plan.avoid.push(lotAt(point(s, half + 30), 24, 8));
+      for (let n = 0; n < 3; n++) tree(s - 48, half + 20 + n * 7, "ficus", 0.62);
+    }
+    plan.mills = [];
+    for (let k = 0; k < 9; k++) {
+      const p = point(length * 0.44 - k * 46, -half - 62 - (k % 2) * 26);
+      plan.mills.push({ x: p.x, z: p.z, yaw: p.yaw + 0.5, high: 30 });
+    }
+    // The gates: a long roof on thick legs, with a booth on each side and the lanes open.
+    TOLLS.forEach((share, i) => {
+      const s = length * share;
+      for (const side of [-1, 1]) {
+        box(s, side * (half + 1.3), 2.9, 0.9, 5.8, 1.6, 0x0b6b45);
+        box(s, side * (half + 1.3), 1.15, 1.5, 2.3, 2.6, 0xf1eee6, 0, 3.2);
+        box(s, side * (half + 1.3), 1.6, 1.54, 0.8, 1.8, 0x22303a, 0, 3.2);
+      }
+      box(s, 0, 6.1, half * 2 + 5, 0.7, 8, 0xf1eee6);
+      box(s, 0, 5.72, half * 2 + 5.2, 0.24, 8.2, 0xf0c014);
+      board(s - 4.2, 0, 7.3, 14, 1.7, [i ? "بوابة إسكندرية" : "بوابة القاهرة", "كارت الطريق ١٠ جنيه"], "#0b6b45", "#ffffff");
+      for (let k = 0; k < 6; k++) {
+        const off = -half + LANE * (k + 0.5);
+        box(s, off, 5.3, 0.7, 0.6, 0.1, 0x1f2124, 0, 4.1);
+        box(s, off, 5.3, 0.34, 0.34, 0.12, 0x37c46a, 0, 4.1);
+      }
+      plan.avoid.push(lotAt(point(s, 0), half * 2 + 8, 12));
+    });
+    const sign = (s: number, lines: string[], bg = "#0b6b45") => {
+      const off = half + 4.6;
+      for (const a of [-1.7, 1.7]) post(s, off + a, 2, 0.14, 4, 0x8f959b);
+      board(s, off, 3.8, 4.6, 2, lines, bg, "#ffffff", 0, true);
+    };
+    for (const share of RADARS) {
+      const s = length * share;
+      sign(s - 110, ["رادار قدامك", "السرعة ٣٥"], "#a8281e");
+      post(s, half + 3.4, 2.1, 0.18, 4.2, 0x6b7177);
+      box(s, half + 3.1, 4.2, 0.7, 0.5, 0.9, 0xf0c014);
+      box(s, half + 3.1, 4.2, 0.3, 0.3, 0.94, 0x17181b);
+    }
+    sign(length * 0.115, ["الإسكندرية ٢٠٠ كم", "السادات ٧٥ كم"]);
+    sign(length * 0.235, ["وادي النطرون ٤٠ كم", "الإسكندرية ١٢٠ كم"]);
+    sign(length * 0.375, ["رست هاوس", "٢٠٠ متر"], "#123f7a");
+    sign(length * 0.465, ["أهلاً بيك في إسكندرية"], "#123f7a");
+    sign(length * 0.62, ["القاهرة ٢٠٠ كم"]);
+    sign(length * 0.74, ["انتبه", "عواصف رملية"], "#a8281e");
+    sign(length * 0.955, ["الشيخ زايد", "الأهرامات"]);
+    for (const share of [0.06, 0.205, 0.32, 0.44, 0.55, 0.69, 0.81, 0.93]) {
+      const a = length * share;
+      if (cross(a) || taken(a)) continue;
+      const p = point(a, half + 9);
+      post(a, half + 9, 4, 0.6, 8, 0x6b7177);
+      box(a, half + 9, 10.2, 8.4, 4.4, 0.4, 0x2b2f33, -0.2);
+      plan.billboards.push({ x: p.x + Math.sin(p.yaw - 0.2) * 0.24, y: 10.2, z: p.z + Math.cos(p.yaw - 0.2) * 0.24, yaw: p.yaw - 0.2, w: 8, h: 4 });
+      plan.avoid.push(lotAt(p, 9, 5));
+    }
+  }
 
   if (theme === "country") {
     plan.crowd = { left: false, cap: 46 };
@@ -601,7 +823,7 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     const beach = theme === "sea";
     plan.crowd.cap = 110;
     every(15, 6, (s, i) => {
-      if (taken(s)) return;
+      if (taken(s) || cross(s)) return;
       for (const side of [-1, 1]) if ((i + (side > 0 ? 1 : 0)) % 2) tree(s, side * (half + 2.1), "palm", 0.95 + wobble(i) * 0.25);
     });
     every(30, 14, (s, i) => {
@@ -827,7 +1049,7 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
       box(s, -half - 3.9, 0.46, 0.5, 0.1, 2, 0x2f7fa8);
       box(s, -half - 4.16, 0.78, 0.08, 0.5, 2, 0x2f7fa8);
       tree(s + 7, -half - 3.4, "palm", 1 + wobble(i) * 0.2);
-      if (!taken(s)) tree(s, half + 2, "palm", 0.8);
+      if (!taken(s) && !cross(s)) tree(s, half + 2, "palm", 0.8);
     });
     // Fishing boats: a hull, a cabin, and a striped side.
     every(74, 30, (s, i) => {

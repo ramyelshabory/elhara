@@ -246,11 +246,13 @@ const COUNTRY_RATE = 0.5;
 const TOWNS = ["قليوب", "قها", "طوخ", "بنها"];
 const FAR_TRIPS = [520, 610, 700, 790];
 
+const DESERT_TOWNS = ["السادات", "وادي النطرون", "العامرية", "الرست هاوس", "برج العرب"];
 /** On the country road the long trips are really long: from five hundred to eight hundred meters. */
-export function sendFar(offer: Offer, turn: number): Offer {
+export function sendFar(offer: Offer, turn: number, road = "country"): Offer {
   if (offer.meters < 290 || offer.light) return offer;
   const meters = FAR_TRIPS[turn % FAR_TRIPS.length]!;
-  const town = TOWNS[turn % TOWNS.length]!;
+  const towns = road === "desert" ? DESERT_TOWNS : TOWNS;
+  const town = towns[turn % towns.length]!;
   return { ...offer, meters, clock: Math.round((offer.clock * meters) / offer.meters), label: "سفر", rate: COUNTRY_RATE, ...(offer.haul || riderFrom(offer.name) !== "egypt" ? {} : { dest: town, ask: offer.perk === "none" ? `مشوار سفر لـ${town}` : offer.ask }) };
 }
 

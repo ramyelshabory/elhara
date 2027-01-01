@@ -1,9 +1,9 @@
 import { TEMPOS } from "./tempo.ts";
 
 const PARTS = [
+  ["play", "السرعة"],
   ["pic", "الصورة"],
   ["sound", "الصوت"],
-  ["play", "اللعب"],
   ["phone", "الجهاز"],
 ] as const;
 
@@ -31,7 +31,7 @@ export const settingsPage = () =>
   key("buzz") +
   "</div>" +
   "<div data-set='play'>" +
-  "<p class='label'>سرعة العربيات</p>" +
+  "<p class='label'>🚗 سرعة العربيات <small>وكمان من زرار على الشاشة وأنت سايق</small></p>" +
   "<div class='choices tempo'>" +
   TEMPOS.map((item) => choice(`data-tempo='${item.id}'`, item.name)).join("") +
   "</div>" +
@@ -70,5 +70,5 @@ export function mountSettings(menu: HTMLElement) {
     box.querySelectorAll<HTMLElement>("[data-set]").forEach((el) => el.classList.toggle("is-hidden", el.dataset.set !== part));
   };
   box.querySelectorAll<HTMLElement>("[data-part]").forEach((el) => el.addEventListener("click", () => open(el.dataset.part!)));
-  open("pic");
+  open("play");
 }

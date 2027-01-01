@@ -3,7 +3,12 @@ const STATION_GAP = 150;
 /** The ring road has one before each of its six exits. */
 const RING = { longer: 3000, exits: 6, first: 60 } as const;
 
+/** A road outside the city names its own places, as shares of the lap. */
+let own: readonly number[] | null = null;
+export const setStations = (shares: readonly number[] | null) => void (own = shares);
+
 export function stationMarks(length: number) {
+  if (own) return own.map((share) => Math.round(share * length));
   if (length > RING.longer) return Array.from({ length: RING.exits }, (_, i) => RING.first + (i * length) / RING.exits);
   const marks: number[] = [];
   for (let s = 48; s < length - 24; s += STATION_GAP) marks.push(s);

@@ -79,7 +79,8 @@ import { mountSettings } from "./settings-panel";
 import { CHOICE_KEYS, LOOK_KEY, SHIRT_RACK, dressed, readLook } from "./look";
 import { portrait } from "./portraits";
 import { inCairo, placeOffers, sightOn, vipTrip } from "./places";
-import { BAY_OFFSETS, nextBay, onServiceBay, stationMarks } from "./pits";
+import { BAY_OFFSETS, nextBay, onServiceBay, setStations, stationMarks } from "./pits";
+import { CANAL_BODY, CANAL_TOW, DIRT_FARE, RADARS, RADAR_FINE, RADAR_LIMIT, TOLLS, TOLL_CARD, WILD_SAVING, caught, dirtGrip, fitsRoad, inCanal, onPlanks, passedMark, wayFits } from "./wild-roads";
 import { CLEAN_STOP, JAM_CLOCK, LINE_BACK, OFFICER, RED_FINE, SIGNAL_LINES, STOP, lightAt, nearSignal, paceToLine } from "./signals";
 import { buildSignals } from "./signal-scene";
 import { BIG_ROAD, LANE, STREET } from "./streets";
@@ -108,7 +109,7 @@ import { STEAM_FROM, fishSign, isFood, kosharySign, type FoodKind, buildBayPaint
 import { shiftStars, starText } from "./stars";
 import { DAILY_KEY, countDaily, dailyCash, dailyOf, dailyText, readDaily } from "./daily";
 import { mountSaveSheet } from "./save-sheet";
-import { TEMPO_KEY, clockAt, paceOf, readTempo, targetAt } from "./tempo";
+import { TEMPOS, TEMPO_KEY, clockAt, paceOf, readTempo, targetAt, type Tempo } from "./tempo";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import type { StreetBox } from "./street-kit";
 import { CAIRO_TRACKS, planStreet, type StreetPlan, type Track } from "./streets";
@@ -518,7 +519,7 @@ export function mountRace(host: HTMLElement) {
     "<div class='radar-wrap'><canvas data-k='radar' width='180' height='180'></canvas></div>" +
     "<div class='speedo'><div class='shift-clock' data-k='shift-clock'></div><div><strong data-k='speed'>0</strong><span>كم/س</span></div></div>" +
     "<div class='nitro-meter'><span>نيترو</span><i><b data-k='nitro'></b></i></div>" +
-    "<div class='taxi-bars is-hidden'><b data-k='shift'>٢:٠٠</b><b data-k='combo'>x1</b><div class='fuel-row'><span>بنزين</span><i><b data-k='fuel'></b></i></div><div><span data-k='body-label'>حالة التوك</span><i><b data-k='body'></b></i></div><div><span>الشبع</span><i><b data-k='food'></b></i></div><small data-k='bag'></small></div>";
+    "<div class='taxi-bars is-hidden'><b data-k='shift'>٢:٠٠</b><b data-k='combo'>كومبو x1</b><div class='fuel-row'><span>بنزين</span><i><b data-k='fuel'></b></i></div><div><span data-k='body-label'>حالة التوك</span><i><b data-k='body'></b></i></div><div><span>الشبع</span><i><b data-k='food'></b></i></div><small data-k='bag'></small></div>";
 
   const streak = document.createElement("div");
   streak.className = "streak";
@@ -710,6 +711,7 @@ export function mountRace(host: HTMLElement) {
     ROAD_HALF = track.half;
     WATER = track.water ?? null;
     COURSE = buildCourse(track.knots);
+    setStations(track.stations ?? null);
   };
   layRoad(RACE_TRACKS.find((track) => track.id === picks.track) ?? RACE_TRACKS[0]!);
   let timeOfDay: TimeChoice = picks.time;
@@ -826,7 +828,7 @@ export function mountRace(host: HTMLElement) {
     /* black by default */
   }
   /** A big comfortable car asks for more, and so does a crowded street. */
-  const fareScale = () => (job === "suv" ? 1.35 : 1) * (jam() ? 1.3 : 1) * (1 + gains().fare) * WEATHERS[weatherId].fareBonus;
+  const fareScale = () => (job === "suv" ? 1.35 : 1) * (trackId === "ezba" ? DIRT_FARE : 1) * (jam() ? 1.3 : 1) * (1 + gains().fare) * WEATHERS[weatherId].fareBonus;
   let gearbox: "auto" | "manual" = "auto";
   let gear = 1;
   let taxiClock = 0;
@@ -2184,6 +2186,39 @@ export function mountRace(host: HTMLElement) {
   }
   const asphaltMap = makeAsphaltMap();
   let freshMap: ReturnType<typeof makeAsphaltMap> = null;
+  let dirtMap: THREE.Texture | null = null;
+  /** Packed earth: two smooth wheel tracks, a rough middle, small stones and dried puddles. */
+  function makeDirtMap() {
+    const board = document.createElement("canvas");
+    board.width = board.height = 512;
+    const ctx = board.getContext("2d");
+    if (!ctx) return null;
+    const rnd = mulberry32(21);
+    ctx.fillStyle = "#b08a5c";
+    ctx.fillRect(0, 0, 512, 512);
+    const wear = ctx.createLinearGradient(0, 0, 512, 0);
+    for (const [at, ink] of [[0, "rgba(70,48,28,0.55)"], [0.2, "rgba(120,88,54,0.1)"], [0.33, "rgba(214,182,132,0.55)"], [0.43, "rgba(110,80,48,0.2)"], [0.57, "rgba(110,80,48,0.2)"], [0.67, "rgba(214,182,132,0.55)"], [0.82, "rgba(120,88,54,0.12)"], [1, "rgba(104,104,54,0.4)"]] as const) wear.addColorStop(at, ink);
+    ctx.fillStyle = wear;
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 9; i++) {
+      ctx.fillStyle = i % 3 ? "rgba(84,60,36,0.22)" : "rgba(226,198,150,0.2)";
+      ctx.beginPath();
+      ctx.ellipse(rnd() * 512, 60 + rnd() * 392, 18 + rnd() * 34, 24 + rnd() * 36, rnd() * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 11000; i++) {
+      const shade = rnd();
+      ctx.fillStyle = shade < 0.5 ? `rgba(78,54,32,${0.15 + rnd() * 0.3})` : `rgba(222,194,150,${0.12 + rnd() * 0.3})`;
+      const dot = 1 + rnd() * (i % 40 ? 1.6 : 5);
+      ctx.fillRect(rnd() * 512, rnd() * 512, dot, dot);
+    }
+    const map = new THREE.CanvasTexture(board);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    disposables.push(map);
+    return map;
+  }
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltMap ?? undefined,
     color: 0xa8a8aa,
@@ -2350,6 +2385,13 @@ export function mountRace(host: HTMLElement) {
       now.fog = pale(now.fog, 0.95);
       now.light.power *= 1 - mist * 0.4;
       now.fogDensity *= mistDensity(mist, xenon);
+    }
+    if (trackId === "ezba") {
+      // Warm damp air lies over the canal, and on a weak phone it also hides what is not drawn.
+      airTint.setHex(0xf0dcb4).multiplyScalar(1 - night * 0.86);
+      now.fog = airMix.setHex(now.fog).lerp(airTint, 0.55).getHex();
+      now.horizon = airMix.setHex(now.horizon).lerp(airTint, 0.5).getHex();
+      now.fogDensity *= quality === "low" ? 1.7 : 1.2;
     }
     now.fogDensity *= air.fogScale;
     now.light.power *= air.sun;
@@ -2567,11 +2609,14 @@ export function mountRace(host: HTMLElement) {
     return new THREE.Mesh(geo, curtainMat);
   }
 
-  const PLOTTED = new Set(["ring", "country", "ninety", "mehwar", "road9", "shubra"]);
+  const PLOTTED = new Set(["ring", "country", "ninety", "mehwar", "road9", "shubra", "ezba", "desert"]);
+  /** The long roads, where only what is near is drawn. */
+  const outside = () => trackId === "ring" || trackId === "country" || trackId === "ezba" || trackId === "desert";
+  /** Roads with one side to stop on. */
+  const oneSide = () => trackId === "ring" || trackId === "ezba" || trackId === "desert";
   /** On the roads with the most on them things are kept in plots, so what is out of view is not drawn. Elsewhere it is all one plot. */
-  function plots<T extends { x: number; z: number }>(list: T[]) {
+  function plots<T extends { x: number; z: number }>(list: T[], size = outside() ? 170 : 90) {
     if (!PLOTTED.has(trackId)) return [list];
-    const size = trackId === "ring" || trackId === "country" ? 170 : 90;
     const found = new Map<string, T[]>();
     for (const item of list) {
       const key = `${Math.round(item.x / size)},${Math.round(item.z / size)}`;
@@ -2615,6 +2660,111 @@ export function mountRace(host: HTMLElement) {
       const list = kit.ads.filter((ad) => ad.ad === index);
       if (list.length) city.add(quadMesh(list, material, true));
     });
+  }
+
+  let millBlades: { mesh: THREE.InstancedMesh; spots: NonNullable<StreetPlan["mills"]> } | null = null;
+  /** What only the roads outside the city have: reeds in the canal, dunes, and windmills. */
+  function dressWild(plan: StreetPlan) {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    millBlades = null;
+    if (plan.reeds?.length) {
+      // A tuft: thin leaves leaning out of one root, two of them with a brown head.
+      const parts: THREE.BufferGeometry[] = [];
+      const inkTo = (geo: THREE.BufferGeometry, low: number, high: number) => {
+        const plain = geo.toNonIndexed();
+        geo.dispose();
+        const at = plain.attributes.position!;
+        const [a, b] = [new THREE.Color(low), new THREE.Color(high)];
+        plain.setAttribute("color", new THREE.BufferAttribute(Float32Array.from(Array.from({ length: at.count }, (_, i) => color.copy(a).lerp(b, clamp(at.getY(i), 0, 1)).toArray() as number[]).flat()), 3));
+        parts.push(plain);
+      };
+      for (let k = 0; k < 7; k++) {
+        const high = 0.62 + ((k * 37) % 40) / 100;
+        const lean = (geo: THREE.BufferGeometry) => geo.rotateZ(0.06 + (k % 3) * 0.09).rotateY(k * 2.4).translate(Math.cos(k * 2.1) * 0.13, 0, Math.sin(k * 2.1) * 0.13);
+        inkTo(lean(new THREE.CylinderGeometry(0.003, 0.018, high, 3, 1, true).translate(0, high / 2, 0)), 0x4c6b2c, 0x9cb35c);
+        if (k % 3 === 0) inkTo(lean(new THREE.CylinderGeometry(0.014, 0.022, 0.13, 4).translate(0, high, 0)), 0x6b4526, 0x8a6038);
+      }
+      const count = parts.reduce((sum, part) => sum + part.attributes.position!.count, 0);
+      const shape = new THREE.BufferGeometry();
+      for (const name of ["position", "normal", "color"] as const) {
+        const all = new Float32Array(count * 3);
+        let from = 0;
+        for (const part of parts) {
+          all.set(part.attributes[name]!.array as Float32Array, from);
+          from += part.attributes[name]!.count * 3;
+        }
+        shape.setAttribute(name, new THREE.BufferAttribute(all, 3));
+      }
+      for (const part of parts) part.dispose();
+      const stalk = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+      disposables.push(stalk);
+      for (const plot of plots(plan.reeds.filter((_, i) => i % (quality === "low" ? 5 : quality === "medium" ? 3 : 2) === 0))) {
+        const mesh = new THREE.InstancedMesh(shape, stalk, plot.length);
+        plot.forEach((reed, i) => {
+          dummy.position.set(reed.x, reed.y, reed.z);
+          dummy.rotation.set(0, i * 1.3, 0);
+          dummy.scale.set(1.5, reed.size, 1.5);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+          mesh.setColorAt(i, color.setScalar(0.82 + ((i * 37) % 10) * 0.036));
+        });
+        city.add(mesh);
+      }
+    }
+    if (plan.mounds?.length) {
+      const shape = new THREE.SphereGeometry(0.5, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+      const sand = mat(0xffffff, 0.97);
+      for (const plot of plots(plan.mounds, 420)) {
+        const mesh = new THREE.InstancedMesh(shape, sand, plot.length);
+        plot.forEach((dune, i) => {
+          dummy.position.set(dune.x, -0.1, dune.z);
+          dummy.rotation.set(0, i * 1.9, 0);
+          dummy.scale.set(dune.wide * 1.5, dune.high * 2, dune.wide);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+          mesh.setColorAt(i, color.setHex(dune.tint));
+        });
+        mesh.receiveShadow = true;
+        city.add(mesh);
+      }
+    }
+    if (plan.mills?.length) {
+      const white = mat(0xf2f4f5, 0.5);
+      const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.8, 1, 8).translate(0, 0.5, 0), white, plan.mills.length);
+      const wing = new THREE.BoxGeometry(0.7, 13, 0.16).translate(0, 6.6, 0);
+      const blades = new THREE.BufferGeometry();
+      const parts = [0, 1, 2].map((k) => wing.clone().rotateZ((k * Math.PI * 2) / 3).toNonIndexed());
+      for (const name of ["position", "normal"] as const)
+        blades.setAttribute(name, new THREE.BufferAttribute(Float32Array.from(parts.flatMap((part) => [...part.attributes[name]!.array])), 3));
+      wing.dispose();
+      for (const part of parts) part.dispose();
+      const mesh = new THREE.InstancedMesh(blades, white, plan.mills.length);
+      plan.mills.forEach((mill, i) => {
+        dummy.position.set(mill.x, 0, mill.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, mill.high, 1);
+        dummy.updateMatrix();
+        poles.setMatrixAt(i, dummy.matrix);
+      });
+      mesh.frustumCulled = false;
+      city.add(poles, mesh);
+      streetMoving.push(mesh);
+      millBlades = { mesh, spots: plan.mills };
+      turnMills(0);
+    }
+  }
+  function turnMills(time: number) {
+    if (!millBlades) return;
+    const { mesh, spots } = millBlades;
+    spots.forEach((mill, i) => {
+      streetDummy.position.set(mill.x + Math.sin(mill.yaw) * 1.1, mill.high, mill.z + Math.cos(mill.yaw) * 1.1);
+      streetDummy.rotation.set(0, mill.yaw, time * (0.9 + (i % 3) * 0.12) + i);
+      streetDummy.scale.set(1, 1, 1);
+      streetDummy.updateMatrix();
+      mesh.setMatrixAt(i, streetDummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   let cityOwned: Array<{ dispose: () => void }> = [];
@@ -2789,6 +2939,7 @@ export function mountRace(host: HTMLElement) {
   const FLOW_VIEW = 430;
   let streetClock = 0;
   function moveStreet(dt: number) {
+    if (dt) turnMills(streetClock);
     streetClock += dt;
     waterMove?.(streetClock, dt);
     for (const train of trains) {
@@ -2905,6 +3056,14 @@ export function mountRace(host: HTMLElement) {
       groundMat.color.setHex(0x6b9a42);
       roadMat.color.setHex(0x8b8b8c);
       sidewalkMat.color.setHex(0xcfb588);
+    } else if (theme === "ezba") {
+      groundMat.color.setHex(0x6b9a42);
+      roadMat.color.setHex(0xf2e2c8);
+      sidewalkMat.color.setHex(0x8f8a50);
+    } else if (theme === "desert") {
+      groundMat.color.setHex(0xd6b985);
+      roadMat.color.setHex(0x8f8d8b);
+      sidewalkMat.color.setHex(0xcbb083);
     } else if (theme === "ring") {
       groundMat.color.setHex(0xc9ac78);
       roadMat.color.setHex(0x86878a);
@@ -2921,7 +3080,8 @@ export function mountRace(host: HTMLElement) {
     // The new cities have new asphalt, with no patches in it.
     const fresh = theme === "ninety" || theme === "mehwar";
     if (fresh) freshMap ??= makeAsphaltMap(true);
-    roadMat.map = (fresh ? freshMap : null) ?? asphaltMap ?? null;
+    if (theme === "ezba") dirtMap ??= makeDirtMap();
+    roadMat.map = (theme === "ezba" ? dirtMap : fresh ? freshMap : null) ?? asphaltMap ?? null;
     curtainMat.metalness = fresh ? 0.3 : 0.72;
     dryRoad = roadMat.color.getHex();
     soakRoad();
@@ -2945,7 +3105,8 @@ export function mountRace(host: HTMLElement) {
     for (const [from, to] of lands) {
       const ground = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX + (WATER ? 700 : 170), to - from), groundMat);
       ground.rotation.x = -Math.PI / 2;
-      ground.position.set((minX + maxX) / 2, -0.04, (from + to) / 2);
+      // By the canal the land is laid in strips, and this is only what lies under the water.
+      ground.position.set((minX + maxX) / 2, plan.wild ? -0.7 : -0.04, (from + to) / 2);
       ground.receiveShadow = true;
       city.add(ground);
     }
@@ -2986,7 +3147,7 @@ export function mountRace(host: HTMLElement) {
       mesh.receiveShadow = true;
       return mesh;
     }
-    function band(a: number, b: number, y: number, material: THREE.Material) {
+    function band(a: number, b: number, y: number, material: THREE.Material, yTo = y) {
       const samples = COURSE.samples;
       const count = samples.length;
       const positions = new Float32Array(count * 6);
@@ -2994,7 +3155,7 @@ export function mountRace(host: HTMLElement) {
       for (let i = 0; i < count; i++) {
         const point = samples[i]!;
         positions.set([point.x + point.rx * a, y, point.z + point.rz * a], i * 6);
-        positions.set([point.x + point.rx * b, y, point.z + point.rz * b], i * 6 + 3);
+        positions.set([point.x + point.rx * b, yTo, point.z + point.rz * b], i * 6 + 3);
       }
       for (let i = 0; i < count; i++) {
         const j = (i + 1) % count;
@@ -3022,11 +3183,24 @@ export function mountRace(host: HTMLElement) {
     (roadMesh as THREE.Mesh).material = roadMat;
     const walkIn = ROAD_HALF + 0.2;
     const walkOut = ROAD_HALF + 2.55;
-    city.add(shoulder, roadMesh, band(walkIn, walkOut, 0.12, sidewalkMat), band(-walkIn, -walkOut, 0.12, sidewalkMat));
+    if (plan.wild) city.add(roadMesh, band(walkIn, walkOut, 0.1, sidewalkMat), band(0, plan.wild.land, -0.04, groundMat), band(0, -ROAD_HALF - 0.9, 0, groundMat));
+    else city.add(shoulder, roadMesh, band(walkIn, walkOut, 0.12, sidewalkMat), band(-walkIn, -walkOut, 0.12, sidewalkMat));
     // Seen from the road, still water would only mirror the white sky, so it keeps some color of its own.
     const canalMat = new THREE.MeshStandardMaterial({ color: 0x2c6a72, roughness: 0.16, metalness: 0.1, envMapIntensity: 0.35, emissive: new THREE.Color(0x12414a), emissiveIntensity: 0.4 });
     disposables.push(canalMat);
-    for (const strip of plan.bands) city.add(band(strip.from, strip.to, strip.y, strip.wet ? canalMat : mat(strip.color, 0.9, 0.03)));
+    // On the long roads all the dry strips are one mesh with its colors inside, which is one drawing for each piece.
+    const inked = outside() ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.03 }) : null;
+    if (inked) disposables.push(inked);
+    for (const strip of plan.bands) {
+      const own = strip.wet || !inked || strip.rough ? null : inked;
+      const mesh = band(strip.from, strip.to, strip.y, strip.wet ? canalMat : (own ?? mat(strip.color, strip.rough ?? 0.9, 0.03)), strip.yTo);
+      if (own) {
+        const ink = new THREE.Color(strip.color);
+        const spots = mesh.geometry.attributes.position!.count;
+        mesh.geometry.setAttribute("color", new THREE.BufferAttribute(Float32Array.from({ length: spots * 3 }, (_, i) => [ink.r, ink.g, ink.b][i % 3]!), 3));
+      }
+      city.add(mesh);
+    }
 
     if (seaside) {
       const samples = COURSE.samples;
@@ -3116,8 +3290,10 @@ export function mountRace(host: HTMLElement) {
       mesh.receiveShadow = true;
       city.add(mesh);
     }
-    edgeLine(ROAD_HALF - 0.32, 0.28, 0.09);
-    edgeLine(-(ROAD_HALF - 0.32), 0.28, 0.09);
+    if (!plan.wild) {
+      edgeLine(ROAD_HALF - 0.32, 0.28, 0.09);
+      edgeLine(-(ROAD_HALF - 0.32), 0.28, 0.09);
+    }
 
     const dashes: Array<{ x: number; z: number; yaw: number }> = [];
     function paintDashes(offset: number, stride: number, phase: number, width: number, length: number) {
@@ -3148,7 +3324,7 @@ export function mountRace(host: HTMLElement) {
     }
     // One lane after another, from curb to curb.
     const lanes = Math.round((ROAD_HALF * 2) / LANE);
-    for (let lane = 1; lane < lanes; lane++) paintDashes(-ROAD_HALF + (lane * ROAD_HALF * 2) / lanes, 2, lane % 2, 0.16, 2.2);
+    if (!plan.wild) for (let lane = 1; lane < lanes; lane++) paintDashes(-ROAD_HALF + (lane * ROAD_HALF * 2) / lanes, 2, lane % 2, 0.16, 2.2);
     for (const offset of plan.dashes) paintDashes(offset, 2, 1, 0.16, 2.2);
     if (dashes.length) {
       // Flat, since nobody sees the sides of a line.
@@ -3168,7 +3344,7 @@ export function mountRace(host: HTMLElement) {
 
     const zebraAt = sampleAt(1.5);
     const stripes = Math.max(8, Math.floor((ROAD_HALF - 0.5) / 0.55));
-    for (let lane = -stripes; lane <= stripes; lane++) {
+    if (!plan.wild) for (let lane = -stripes; lane <= stripes; lane++) {
       const stripe = solidBox(0.42, 0.02, 1.15, lane % 2 === 0 ? 0xf7f7f8 : 0x2a2624, 0.45);
       stripe.position.set(zebraAt.x + zebraAt.rx * lane * 0.55, 0.06, zebraAt.z + zebraAt.rz * lane * 0.55);
       stripe.rotation.y = zebraAt.yaw;
@@ -3298,7 +3474,7 @@ export function mountRace(host: HTMLElement) {
       const plots = new Map<string, StreetPlan["trees"]>();
       for (const tree of trees) {
         if (tree.kind !== kind) continue;
-        const key = theme === "country" || theme === "ring" ? `${Math.round(tree.x / 150)},${Math.round(tree.z / 110)}` : "";
+        const key = outside() ? `${Math.round(tree.x / 150)},${Math.round(tree.z / 110)}` : "";
         const list = plots.get(key);
         if (list) list.push(tree);
         else plots.set(key, [tree]);
@@ -3330,6 +3506,7 @@ export function mountRace(host: HTMLElement) {
     });
     lampGlow = lampMat;
     disposables.push(lampMat);
+    dressWild(plan);
     const lampHigh = plan.lampTall ? 6.6 : 3.3;
     const lampReach = plan.lampTall ? 1.3 : 0.35;
     // Light on the ground: bright under the lamp, nothing at the edge.
@@ -3342,7 +3519,7 @@ export function mountRace(host: HTMLElement) {
     const bulbMesh = new THREE.InstancedMesh(plan.lampTall ? new THREE.BoxGeometry(0.34, 0.12, 0.7) : new THREE.SphereGeometry(0.12, 6, 5), lampMat, theme === "ring" ? 96 : 48);
     const lampMax = theme === "ring" ? 96 : 48;
     let lampCount = 0;
-    for (let i = 0; i < COURSE.samples.length && lampCount < lampMax; i += theme === "ring" ? (quality === "low" ? 20 : 14) : quality === "low" ? 16 : 10) {
+    for (let i = 0; i < COURSE.samples.length && lampCount < lampMax && !plan.wild; i += theme === "ring" ? (quality === "low" ? 20 : 14) : quality === "low" ? 16 : 10) {
       const point = COURSE.samples[i]!;
       if (isWet(WATER, point.z, 3)) continue;
       // The ring road has them on the outside only.
@@ -3410,8 +3587,8 @@ export function mountRace(host: HTMLElement) {
     let hazardNo = 0;
     for (let s = 42; s < COURSE.length - 28; s += 70) {
       // Nobody puts a bump on the ring road.
-      if (atLights(s) || theme === "ring") continue;
-      const kind = kinds[hazardNo % 2]!;
+      if (atLights(s) || theme === "ring" || theme === "desert" || (plan.wild && hazardNo++ % 2 === 0)) continue;
+      const kind = plan.wild ? "cat" : kinds[hazardNo % 2]!;
       hazardNo++;
       const point = sampleAt(s);
       if (isWet(WATER, point.z, 6)) continue;
@@ -3468,7 +3645,7 @@ export function mountRace(host: HTMLElement) {
     if (tentMap) disposables.push(tentMap);
     const placeFood = (kind: FoodKind, cartS: number, sideSign: number) => {
       // Food stands clear of the service bays, of the water, and of the food before it.
-      if (!lively(cartS)) return;
+      if (!lively(cartS) || plan.wild) return;
       const room = kind === "fish" || kind === "iftar" || kind === "cafe" ? 9 : 6;
       if (hazards.some((other) => isFood(other.kind) && Math.sign(other.side) === sideSign && Math.abs(loopGap(other.s, cartS, COURSE.length)) < room)) return;
       if (onServiceBay(cartS, COURSE.length) || onServiceBay(cartS - FOOD_BAY_BACK, COURSE.length) || wetAt(cartS, 8) || wetAt(cartS - FOOD_BAY_BACK, 8) || atLights(cartS)) return;
@@ -3561,7 +3738,7 @@ export function mountRace(host: HTMLElement) {
 
     mergeStatic(city, [...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
     // The long road is cut into pieces of a hundred meters, and only what is near and in view is drawn.
-    if (theme === "country" || theme === "ring") chunkMeshes(city, 100, [...streetMoving, ...hazards.map((hazard) => hazard.mesh)]);
+    if (outside()) chunkMeshes(city, trackId === "ezba" || trackId === "desert" ? 160 : 100, [...streetMoving, ...hazards.map((hazard) => hazard.mesh)]);
 
     lights = null;
     if (street.signals.length) {
@@ -3587,7 +3764,7 @@ export function mountRace(host: HTMLElement) {
     }
 
     // The pyramids are seen from the far end of their street.
-    viewFar = theme === "haram" ? 560 : WATER ? 420 : theme === "ring" ? 360 : 240;
+    viewFar = theme === "haram" ? 560 : WATER ? 420 : theme === "desert" ? 460 : theme === "ring" ? 360 : 240;
     setView();
     waterMove = null;
     if (WATER) {
@@ -3882,7 +4059,7 @@ export function mountRace(host: HTMLElement) {
       const x = me.x - fx * back - fz * side * wide * 0.78;
       const z = me.z - fz * back + fx * side * wide * 0.78;
       skids.mark(i, x, z, depth, me.kind === "bus" ? 0.24 : twoWheels ? 0.08 : 0.13);
-      if (smoke) puffs.add(x, 0.16, z, "tyre", depth, fx * me.speed * 0.12, fz * me.speed * 0.12);
+      if (smoke) puffs.add(x, 0.16, z, trackId === "ezba" ? "soil" : "tyre", depth, fx * me.speed * 0.12, fz * me.speed * 0.12);
     });
     skids.update(dt);
     if (dry && me.kind !== "bicycle") {
@@ -3895,11 +4072,11 @@ export function mountRace(host: HTMLElement) {
     }
     // A little dust behind the wheels, never on a wet road.
     if (dry && weatherId !== "rainy" && Math.abs(me.speed) > 6) {
-      dustDue += dt * 5;
+      dustDue += dt * (trackId === "ezba" ? 11 : 5);
       if (dustDue >= 1) {
         dustDue %= 1;
         const side = (Math.random() * 2 - 1) * wide;
-        puffs.add(me.x - fx * long - fz * side, 0.18, me.z - fz * long + fx * side, "dust", 1, fx * me.speed * 0.2, fz * me.speed * 0.2);
+        puffs.add(me.x - fx * long - fz * side, 0.18, me.z - fz * long + fx * side, trackId === "ezba" ? "soil" : "dust", 1, fx * me.speed * 0.2, fz * me.speed * 0.2);
       }
     }
     puffs.update(dt, renderer.domElement.height, 1 - night * 0.55);
@@ -4761,6 +4938,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function clearTraffic() {
+    clearComers();
     clearHappening();
     for (const car of traffic) releaseRoot(car.root);
     traffic.length = 0;
@@ -5762,7 +5940,7 @@ export function mountRace(host: HTMLElement) {
       stand.body.material.color.setHex(offer.color);
       tintGroup(stand.pad, offer.color);
       // Shops are on the right, at the curb.
-      const place = offer.haul && real ? curbOff() : (index % 2 === 0 || trackId === "ring" ? 1 : -1) * side;
+      const place = offer.haul && real ? curbOff() : (index % 2 === 0 || oneSide() ? 1 : -1) * side;
       parkFare(stand.pad, offer.pickS, place);
       parkFare(stand.group, offer.pickS, place);
       offer.side = place;
@@ -5825,7 +6003,7 @@ export function mountRace(host: HTMLElement) {
       dashboard.paint();
     }
     dropAt = dropS;
-    parkFare(dropPad, dropS, offer.via ? (square?.side === "left" ? -1 : 1) * (ROAD_HALF + 5) : trackId === "ring" && !haulNow ? Math.abs(offer.side) : haulNow ? curbOff() : offer.giza ? -Math.abs(offer.side) : offerSeed % 2 ? offer.side : -offer.side);
+    parkFare(dropPad, dropS, offer.via ? (square?.side === "left" ? -1 : 1) * (ROAD_HALF + 5) : oneSide() && !haulNow ? Math.abs(offer.side) : haulNow ? curbOff() : offer.giza ? -Math.abs(offer.side) : offerSeed % 2 ? offer.side : -offer.side);
     dropPad.visible = true;
     taxiArrow.visible = true;
     fareWho.textContent = offer.vip ? `⭐ VIP · ${offer.name}` : `${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`;
@@ -6182,7 +6360,7 @@ export function mountRace(host: HTMLElement) {
           lamp.position.set(ox, 2.15, oz + 0.4);
           group.add(bayBox, opening, liftL, liftR, beam, tire, tire2, cabinet, lamp);
         }
-        const sign = pitSign(bay.title, bay.ink);
+        const sign = pitSign(trackId === "ezba" ? { gas: "جركن بنزين", market: "كشك العزبة", fix: "تصليح" }[bay.kind] : trackId === "desert" && bay.kind === "market" ? "رست هاوس" : bay.title, bay.ink);
         sign.position.set(ox, 3.35, oz);
         group.add(sign);
         group.position.set(point.x + point.rx * padSide, 0, point.z + point.rz * padSide);
@@ -6335,10 +6513,55 @@ export function mountRace(host: HTMLElement) {
   /** Nothing moves while the truck is on its way. */
   let towing = false;
 
+  /** Seconds since the vehicle went into the canal. Zero on dry land. */
+  let sunk = 0;
+  let plankCd = 0;
+  /** Loose boards under the wheels. */
+  function rattle(dt: number) {
+    plankCd -= dt;
+    if (plankCd > 0) return;
+    plankCd = 0.11;
+    noiseBurst(0.05, 0.05, 260 + Math.random() * 240);
+    tone(120 + Math.random() * 50, 0.05, "triangle", 0.05);
+    haptics.bump();
+  }
+  function fallIn(me: Actor) {
+    sunk = 0.001;
+    speedEl.textContent = "٠";
+    dropKeys();
+    me.speed = me.lat = 0;
+    foam.splash(me.x, me.z, 1.7);
+    foam.splash(me.x + Math.sin(me.yaw), me.z + Math.cos(me.yaw), 1.3);
+    noiseBurst(0.7, 0.16, 800);
+    noiseBurst(0.9, 0.09, 380, 0.14);
+    scratch(CANAL_BODY);
+    shake = Math.max(shake, 0.4);
+    shout("وقعت في الترعة! اطلب ونش الحارة", 2.4);
+    if (passenger?.phase === "sit" && passenger.voice !== "crate" && !guest()) {
+      const voice: RiderVoice = passenger.voice === "woman" ? "woman" : "man";
+      speakPassenger(WATER_LINES.in[voice][1]!, voice, talkHold(WATER_LINES.in[voice][1]!), "mad");
+    }
+  }
+  /** Half under, leaning, until the truck comes. */
+  function lieInWater(me: Actor, dt: number) {
+    sunk += dt;
+    const deep = Math.min(1, sunk / 0.7);
+    const at = nearestCourse(me.x, me.z, me.along);
+    me.root.position.set(me.x - at.rx * deep * 1.5, -0.72 * deep + Math.sin(sunk * 1.6) * 0.03 * deep, me.z - at.rz * deep * 1.5);
+    me.root.rotation.set(0, me.yaw, 0.2 * deep + Math.sin(sunk * 1.3) * 0.02);
+    foam.step(dt);
+    if (engineGain) engineGain.gain.value = 0.0001;
+    if (skidGain) skidGain.gain.value = 0.0001;
+    updateSky(dt, me.x, me.z, me.yaw, false);
+    layoutPeople();
+    watchTow();
+  }
+
   /** What is wrong, and where the truck would take it. Null while the vehicle still goes, or its hands are full. */
   function towNeeds() {
     const me = player;
     if (!me || phase !== "race" || playMode !== "taxi" || learning() || openBay || handling || turning || entering || swimNow > 0.1) return null;
+    if (sunk) return { want: "canal" as const, bay: null, gap: 0, price: towPays(CANAL_TOW, wallet) };
     if (taxiStep === "alight" || passenger?.phase === "board") return null;
     const want = stranded(fuel, condition, pedals());
     if (!want) return null;
@@ -6354,7 +6577,7 @@ export function mountRace(host: HTMLElement) {
     const needs = towNeeds();
     towKey.classList.toggle("is-hidden", !needs);
     if (!needs) return;
-    const words = `🛻 اطلب ونش | ${needs.price ? `${arabic(needs.price)} ج` : "على حساب الجدعنة"}`;
+    const words = `🛻 ${needs.want === "canal" ? "ونش الحارة" : "اطلب ونش"} | ${needs.price ? `${arabic(needs.price)} ج` : "على حساب الجدعنة"}`;
     if (towKey.textContent !== words) towKey.textContent = words;
   }
 
@@ -6367,7 +6590,7 @@ export function mountRace(host: HTMLElement) {
     me.speed = 0;
     towKey.classList.add("is-hidden");
     const ride = job === "suv" ? "suv" : job;
-    towFilm.innerHTML = `<div><i class="tow-truck"><img src="${menuPicture(`ride-${ride}`)}" alt=""><b></b><u></u><s></s><s></s></i><p>${needs.bay ? "الونش واخدك لأقرب محطة" : "المساعدة وصلت ومعاها اللي ناقصك"}</p></div>`;
+    towFilm.innerHTML = `<div><i class="tow-truck"><img src="${menuPicture(`ride-${ride}`)}" alt=""><b></b><u></u><s></s><s></s></i><p>${needs.want === "canal" ? "الونش بيطلّعك على المدق" : needs.bay ? "الونش واخدك لأقرب محطة" : "المساعدة وصلت ومعاها اللي ناقصك"}</p></div>`;
     towFilm.classList.remove("is-hidden");
     speak(TOW_SAID, "man", "glad", "الونش");
     setTimeout(() => {
@@ -6376,7 +6599,18 @@ export function mountRace(host: HTMLElement) {
       towFilm.innerHTML = "";
       if (!running || player !== me || phase === "menu" || phase === "done") return;
       wallet -= needs.price;
-      ({ fuel, condition } = afterTow(fuel, condition));
+      if (needs.want === "canal") {
+        // Back on the track, facing down the road, away from the water.
+        const at = sampleAt(me.along);
+        sunk = 0;
+        me.x = at.x + at.rx;
+        me.z = at.z + at.rz;
+        me.yaw = at.yaw;
+        me.lat = 0;
+        me.root.position.set(me.x, 0, me.z);
+        me.root.rotation.set(0, me.yaw, 0);
+        camera.position.set(me.x - at.tx * 6, 3, me.z - at.tz * 6);
+      } else ({ fuel, condition } = afterTow(fuel, condition));
       if (Number.isFinite(shiftLeft)) shiftLeft = Math.max(1, shiftLeft - TOW_TIME);
       shiftElapsed += TOW_TIME;
       if (taxiStep === "drop") fareAge += TOW_TIME;
@@ -6401,6 +6635,31 @@ export function mountRace(host: HTMLElement) {
   towKey.addEventListener("click", callTow);
   disposables.push({ dispose: () => (towKey.remove(), towFilm.remove()) });
 
+  let gateFrom = NaN;
+  /** The gates and the cameras of the desert road. In the stories nobody asks for a card. */
+  function passGates(me: Actor) {
+    const from = gateFrom;
+    gateFrom = trackId === "desert" && !inTale() ? me.along : NaN;
+    if (Number.isNaN(from) || Number.isNaN(gateFrom)) return;
+    const pay = (price: number, words: string) => {
+      const paid = Math.min(price, Math.max(0, Math.floor(wallet)));
+      wallet -= paid;
+      shout(`${words} | ${arabic(paid)} ج`, 1.8);
+      saveRig();
+    };
+    if (passedMark(from, me.along, TOLLS, COURSE.length) >= 0) {
+      tone(988, 0.1, "triangle", 0.05);
+      tone(1319, 0.14, "triangle", 0.05, 0.1);
+      pay(TOLL_CARD, "🎫 كارت الطريق");
+    } else if (passedMark(from + 100, me.along + 100, RADARS, COURSE.length) >= 0 && caught(feltSpeed(me.speed))) {
+      shout(`📸 رادار قدامك | هدّي لـ ${arabic(RADAR_LIMIT)}`, 2.4);
+    } else if (passedMark(from, me.along, RADARS, COURSE.length) >= 0 && caught(feltSpeed(me.speed))) {
+      tone(1800, 0.05, "square", 0.05);
+      noiseBurst(0.06, 0.08, 3000);
+      pay(RADAR_FINE, "📸 الرادار صوّرك");
+    }
+  }
+
   const veil = document.createElement("div");
   veil.className = "road-veil";
   veil.setAttribute("aria-hidden", "true");
@@ -6416,6 +6675,7 @@ export function mountRace(host: HTMLElement) {
     if (playMode !== "taxi" || learning() || lineJob() || openBay || handling) return null;
     const way = side > 0 ? "right" : "left";
     const to = at[way] ?? null;
+    if (to && !fitsRoad(to, job)) return null;
     if (taxiStep === "drop") return active?.via?.way[0] === to ? to : null;
     return taxiStep === "alight" ? null : to;
   }
@@ -6451,7 +6711,7 @@ export function mountRace(host: HTMLElement) {
       // On the ring road the lane at the curb passes right by, so only a real turn is answered.
       if (at[side > 0 ? "right" : "left"] && inMouth(gap) && closedCd <= 0 && !learning()) {
         closedCd = 6;
-        shout(lineJob() ? "الخط ماشي على طول" : "وصّل الزبون الأول", 1);
+        shout(lineJob() ? "الخط ماشي على طول" : !fitsRoad(at[side > 0 ? "right" : "left"]!, job) ? "المدق ضيق على مركبتك" : "وصّل الزبون الأول", 1);
       }
       return false;
     }
@@ -6469,7 +6729,7 @@ export function mountRace(host: HTMLElement) {
   /** From here on, the first place to get off that is no pump and no side road. */
   function clearOf(from: number) {
     let s = from;
-    for (let guard = 0; guard < 12 && (onServiceBay(wrapS(s), COURSE.length) || atLights(s) || wetAt(s, 9)); guard++) s += 7;
+    for (let guard = 0; guard < 12 && (onServiceBay(wrapS(s), COURSE.length) || atLights(s) || wetAt(s, 9) || (trackId === "ezba" && onPlanks(s, COURSE.length, 4))); guard++) s += 7;
     return s;
   }
 
@@ -6503,7 +6763,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   /** How far into a road its customers go. */
-  const restOn = (road: LinkedRoad, turn: number) => (road === "haram" ? 430 : road === "country" ? 320 + (turn % 4) * 45 : road === "hara" ? 150 : 150 + (turn % 4) * 40);
+  const restOn = (road: LinkedRoad, turn: number) => (road === "haram" ? 430 : road === "country" || road === "desert" ? 320 + (turn % 4) * 45 : road === "ezba" ? 210 + (turn % 4) * 50 : road === "hara" ? 150 : 150 + (turn % 4) * 40);
   /** Nobody is offered a trip that the shift, at the pace of this vehicle, has no time for. */
   const inTimeFor = (meters: number) => meters / (taxiKit().stats.max * 0.8) < shiftLeft;
 
@@ -6688,28 +6948,30 @@ export function mountRace(host: HTMLElement) {
       // Nobody likes to wait in the rain, so they stand closer together.
       let pickS = base + (learning() ? 42 : 18) + index * (weatherId === "rainy" ? 9 : 14);
       let guard = 0;
-      while ((onServiceBay(((pickS % len) + len) % len, len) || atLights(pickS)) && guard < 8) {
+      while ((onServiceBay(((pickS % len) + len) % len, len) || atLights(pickS) || (trackId === "ezba" && onPlanks(pickS, len, 4))) && guard < 8) {
         pickS += 7;
         guard += 1;
       }
-      return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 ? 1 : -1, born: shiftElapsed, passed: false };
+      return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 || oneSide() ? 1 : -1, born: shiftElapsed, passed: false };
     });
     if (isLinked(trackId) && !onRing && !learning()) {
-      if (trackId === "country") lives = lives.map((offer, index) => ({ ...sendFar(offer, offerSeed + index), pickS: offer.pickS, side: offer.side, born: offer.born, passed: false }));
+      if (trackId === "country" || trackId === "desert") lives = lives.map((offer, index) => ({ ...sendFar(offer, offerSeed + index, trackId), pickS: offer.pickS, side: offer.side, born: offer.born, passed: false }));
       const openings = street?.openings ?? [];
       const here = trackId;
       // Two of the long trips leave this road and end on another: the next one, or one behind the ring road.
       const ways = openings.flatMap(({ left, right }) => [left, right]).flatMap((road): LinkedRoad[][] => {
         if (!road) return [];
         const far = road === "ring" ? beyond(here, offerSeed) : null;
-        return road === "ring" ? (far ? [["ring", far]] : []) : [[road]];
+        return road === "ring" ? (far ? [["ring", far]] : []) : wayFits([road], job) ? [[road]] : [];
       });
       if (ways.length && !haulJob()) {
         let sent = 0;
         lives = lives.map((offer, index) => {
           let way = ways[(offerSeed + sent) % ways.length]!;
           const ahead = wrapS(openingTo(openings, way[0]!)!.s - offer.pickS);
-          if (sent >= 2 || offer.meters < 290 || offer.giza || offer.vip || ahead < 45 || ahead > 520) return offer;
+          // On the two long quiet roads somebody always wants to go all the way to the other end.
+          const through = (trackId === "ezba" || trackId === "desert") && sent === 0;
+          if (sent >= 2 || (!through && offer.meters < 290) || offer.giza || offer.vip || ahead < 45 || ahead > (through ? 1000 : 520)) return offer;
           const whole = () => ahead + (way.length > 1 ? ringLeg(here, way[1]!, 4000) : 0) + restOn(way[way.length - 1]!, offerSeed + index);
           // A trip by the ring road that got too long ends one exit earlier.
           if (way.length > 1 && whole() > LONGEST) way = [way[0]!, beyond(here, 0)!];
@@ -6725,6 +6987,10 @@ export function mountRace(host: HTMLElement) {
     if (WATER) {
       let last = -Infinity;
       for (const offer of lives) {
+        if (offer.via) {
+          offer.pickS = last = dry(Math.max(offer.pickS, last + 11));
+          continue;
+        }
         let s = dry(Math.max(offer.pickS, last + 11));
         while (onServiceBay(wrapS(s), len)) s = dry(s + 5);
         offer.pickS = last = s;
@@ -7400,12 +7666,75 @@ export function mountRace(host: HTMLElement) {
     traffic.push({ root: built.root, wheels: built.wheels, along, lane, home: lane, speed: speed * tempoPace(), cruise: speed * tempoPace(), halfLong: isSuv(id) ? 1.9 : 1.55, halfWide: isSuv(id) ? 0.78 : 0.72, closeCd: 0, hitCd: 0, brushed: false, yieldFor: 0, ours: "", party: true });
   }
 
+  /** On the dirt track a tractor and a cart come the other way, by the water. */
+  type Comer = { root: THREE.Object3D; wheels: Actor["wheels"]; along: number; speed: number; long: number; wide: number; hitCd: number; lane: number };
+  let comers: Comer[] = [];
+  function clearComers() {
+    for (const comer of comers) releaseRoot(comer.root);
+    comers = [];
+  }
+  function updateComers(dt: number) {
+    const me = player;
+    if (trackId !== "ezba" || learning() || !me) {
+      if (comers.length) clearComers();
+      return;
+    }
+    if (!comers.length)
+      comers = (["cart", "tractor"] as const).map((id, i) => {
+        const built = buildCountryRide(id, mat);
+        for (const wheel of built.wheels) bakeColors(wheel.pivot, bakedMat);
+        const spinning = built.wheels.map((wheel) => wheel.pivot);
+        bakeColors(built.root, bakedMat, spinning);
+        mergeStatic(built.root, spinning, true);
+        scene.add(built.root);
+        const own = COUNTRY_PACE[id]!;
+        return { root: built.root, wheels: built.wheels, along: me.along + 95 + i * 130, speed: own.speed * 1.5 * tempoPace(), long: own.long, wide: own.wide, hitCd: 0, lane: -1.9 };
+      });
+    const [meWide, meLong] = job === "suv" ? [0.78, 1.9] : HULL[me.kind];
+    comers.forEach((comer, i) => {
+      comer.hitCd = Math.max(0, comer.hitCd - dt);
+      const gap = comer.along - me.along;
+      if (gap < -24 || gap > 420) comer.along = me.along + 150 + i * 90 + Math.random() * 60;
+      const point = sampleAt(comer.along);
+      const lane = comer.lane;
+      const x = point.x + point.rx * lane;
+      const z = point.z + point.rz * lane;
+      const long = (me.x - x) * point.tx + (me.z - z) * point.tz;
+      const side = (me.x - x) * point.rx + (me.z - z) * point.rz;
+      const push = boxPush(long, side, comer.long + meLong, comer.wide + meWide);
+      // He stops for whoever stands in front of him, and pulls over to the water to let him by.
+      const near = long < comer.long && long > -(comer.long + meLong + 1.6);
+      const blocked = near && long < 0 && Math.abs(side) < comer.wide + meWide;
+      // Whoever is at the water himself gets the other side.
+      const mine = side + lane;
+      const aside = mine < -2.3 ? Math.min(1.4, mine + comer.wide + meWide + 0.4) : -3.25;
+      comer.lane += clamp((blocked || (near && Math.abs(comer.lane + 1.9) > 0.1) ? aside : -1.9) - comer.lane, -1.3 * dt, 1.3 * dt);
+      if (!blocked) {
+        comer.along -= comer.speed * dt;
+        for (const wheel of comer.wheels) wheel.pivot.rotation.x += (comer.speed * dt) / Math.max(0.18, wheel.radius);
+      }
+      comer.root.position.set(x, 0, z);
+      comer.root.rotation.set(0, point.yaw + Math.PI, 0);
+      if (!push) return;
+      me.x += point.tx * push.along + point.rx * push.side;
+      me.z += point.tz * push.along + point.rz * push.side;
+      const hard = push.along < 0 && me.speed > 1.5;
+      me.speed = push.along < 0 ? Math.min(me.speed, 0.5) : me.speed * (1 - Math.min(0.5, 1.6 * dt));
+      if (comer.hitCd > 0) return;
+      comer.hitCd = 1.4;
+      scratch(hard ? 7 : 4);
+      shake = Math.max(shake, 0.32);
+      thud();
+      shout(i ? "خبطت الجرار!" : "خبطت الكارو!", 0.8);
+    });
+  }
+
   function ensureTraffic() {
     if (!player || playMode !== "taxi") return;
     const crowd = jam();
     // A crowded street is full, as far as the phone can carry it.
     const ring = trackId === "ring";
-    const want = learning() ? 0 : ring ? (quality === "low" || (!pickedQuality && detail.level < 2) ? RING_CARS.light : RING_CARS.full) : crowd ? Math.round(crowd * (quality === "low" || (!pickedQuality && detail.level < 2) ? 0.65 : 1)) : trafficForStage(stageFor(earned).level);
+    const want = learning() ? 0 : trackId === "ezba" ? 2 : ring ? (quality === "low" || (!pickedQuality && detail.level < 2) ? RING_CARS.light : RING_CARS.full) : crowd ? Math.round(crowd * (quality === "low" || (!pickedQuality && detail.level < 2) ? 0.65 : 1)) : trafficForStage(stageFor(earned).level);
     while (traffic.filter((car) => !car.party).length < want) {
       // Your own drivers work the same streets.
       const ours = traffic.length === 1 || traffic.length === 4 ? fleet.tuks[traffic.length === 1 ? 0 : 1] : undefined;
@@ -7424,8 +7753,8 @@ export function mountRace(host: HTMLElement) {
       const inner = Math.round((ROAD_HALF * 2) / LANE) - 2;
       const wide = inner * LANE;
       // The tractor keeps to the left, and the fast ones go down the middle.
-      const lane = -wide / 2 + LANE * ((id === "tractor" && !ours ? 0 : traffic.length % inner) + 0.5);
-      const along = player.along + 26 + traffic.length * (crowd ? 6.5 : ring ? 11 : 14);
+      const lane = trackId === "ezba" ? 1.5 : -wide / 2 + LANE * ((id === "tractor" && !ours ? 0 : id === "truck" && !ours ? inner - 1 : traffic.length % inner) + 0.5);
+      const along = player.along + 26 + traffic.length * (trackId === "ezba" ? 48 : crowd ? 6.5 : ring ? 11 : 14);
       const pace = tempoPace() * (ring ? ringPace(Math.round((lane + wide / 2) / LANE - 0.5), traffic.length) : (own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15)));
       const point = sampleAt(along);
       built.root.position.set(point.x + point.rx * lane, 0, point.z + point.rz * lane);
@@ -7470,6 +7799,7 @@ export function mountRace(host: HTMLElement) {
   function updateTraffic(dt: number) {
     if (!player || playMode !== "taxi") return;
     ensureTraffic();
+    updateComers(dt);
     const me = player;
     const meLong = me.kind === "bus" ? BUS_SIZE.long : job === "suv" ? 1.9 : me.kind === "car" ? 1.55 : me.kind === "tuktuk" ? 1.05 : 0.9;
     const meWide = me.kind === "bus" ? BUS_SIZE.wide : job === "suv" ? 0.78 : me.kind === "car" ? 0.72 : me.kind === "tuktuk" ? 0.58 : 0.4;
@@ -8973,8 +9303,8 @@ export function mountRace(host: HTMLElement) {
       updatePassenger(dt);
     }
     career.totalKm += (Math.abs(player.speed) * dt) / 1000;
-    if (!pedals()) fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * (trackId === "ring" ? RING_SAVING : 1) * fuelSaving(workshop.parts) * driverNow().fuelFactor * (1 - gains().fuel));
-    condition = Math.max(0, condition - wearUse(player.speed, dt) * (trackId === "ring" ? RING_SAVING : 1));
+    if (!pedals()) fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * (trackId === "ring" ? RING_SAVING : (WILD_SAVING[trackId] ?? 1)) * fuelSaving(workshop.parts) * driverNow().fuelFactor * (1 - gains().fuel));
+    condition = Math.max(0, condition - wearUse(player.speed, dt) * (trackId === "ring" ? RING_SAVING : (WILD_SAVING[trackId] ?? 1)));
     if (fuel <= 0 && !fuelWarned && !pedals()) {
       fuelWarned = true;
       shout("البنزين خلّص، ادخل البنزينة على اليمين", 0.9);
@@ -8991,6 +9321,7 @@ export function mountRace(host: HTMLElement) {
     } else if (condition > BODY_LOW + 15) careSaid.body = true;
     watchBays(dt);
     watchTow();
+    passGates(player);
     if (openBay) return;
     farePop = Math.max(0, farePop - dt);
     if (farePop <= 0) fareChip.classList.add("is-hidden");
@@ -9193,7 +9524,7 @@ export function mountRace(host: HTMLElement) {
       bodyFill.style.width = `${Math.round(condition)}%`;
       bodyLabel.textContent = { tuk: "حالة التوك", cargo: "حالة التروسيكل", bus: "حالة الأتوبيس", micro: "حالة الميكروباص", car: "حالة العربية", suv: "حالة الجيب", bicycle: "حالة العجلة", scooter: "حالة السكوتر" }[job];
       shiftEl.textContent = "٠ زبون";
-      comboEl.textContent = "x1";
+      comboEl.textContent = "كومبو x1";
     }
     if (playMode === "race") {
     let rivalSlot = 0;
@@ -9412,7 +9743,12 @@ export function mountRace(host: HTMLElement) {
     sayCd = Math.max(0, sayCd - dt);
     if (phraseTimer <= 0) phrase.classList.remove("show");
     if (phase !== "race") towKey.classList.add("is-hidden");
+    if (phase !== "race" && phase !== "paused") sunk = 0;
     if (entering || towing) return;
+    if (sunk && phase === "race" && player) {
+      lieInWater(player, dt);
+      return;
+    }
 
     if (phase === "menu" || !player) {
       if (garageOpen) {
@@ -9588,9 +9924,13 @@ export function mountRace(host: HTMLElement) {
       player.speed = clamp(player.speed, -4.2 * pace, nitroTop(stats.max, boosting) * pace);
     }
 
+    const ground = trackId === "ezba" ? nearestCourse(player.x, player.z, player.along) : null;
+    const planks = !!ground && onPlanks(ground.s, COURSE.length);
+    const dirtNow = ground ? dirtGrip(ground.side, ROAD_HALF, planks) : 1;
+    if (planks && Math.abs(player.speed) > 1) rattle(dt);
     const speedFactor = clamp(Math.abs(player.speed) / 3.2, 0, 1);
     const hold = driverNow().swerveGrip;
-    const grip = (weatherId === "rainy" && playMode === "taxi" ? rainGrip(workshop.parts.tyres) : WEATHERS[weatherId].grip) * hold * (1 - swimNow * (1 - SWIM.grip));
+    const grip = (weatherId === "rainy" && playMode === "taxi" ? rainGrip(workshop.parts.tyres) : WEATHERS[weatherId].grip) * hold * (1 - swimNow * (1 - SWIM.grip)) * dirtNow;
     const reverse = player.speed >= 0 ? 1 : -1;
     player.yaw += steer * stats.turn * (1 - swimNow * (1 - SWIM.turn)) * hold * (drifting ? 1.25 : 1) * speedFactor * reverse * dt;
     if (drifting) {
@@ -9615,6 +9955,11 @@ export function mountRace(host: HTMLElement) {
     const hit = nearestCourse(player.x, player.z, player.along);
     if (passSquare(player)) {
       // In the opening between two roads there is no curb.
+    } else if (ground && hit.side < 0 && !onPlanks(hit.s, COURSE.length)) {
+      if (inCanal(hit.side, ROAD_HALF, false)) {
+        fallIn(player);
+        return;
+      }
     } else if (Math.abs(hit.side) > ROAD_HALF - 0.55) {
       const excess = Math.abs(hit.side) - (ROAD_HALF - 0.55);
       const sign = Math.sign(hit.side) || 1;
@@ -9852,7 +10197,7 @@ export function mountRace(host: HTMLElement) {
       if (bagEl.textContent !== bag) bagEl.textContent = bag;
       shiftEl.textContent = `${arabic(taxiDrops)} ${lineJob() ? "وصلوا" : "زبون"}${hungry ? " · جعان" : ""}`;
       comboEl.textContent = lineJob() ? `كسبت ${arabic(taxiMoney)} ج` 
-        : `${ratings.length && !inTale() ? `⭐ ${average(ratings).toLocaleString("ar-EG")} | ` : ""}×${combo.toLocaleString("ar-EG")}`;
+        : `${ratings.length && !inTale() ? `⭐ ${average(ratings).toLocaleString("ar-EG")} | ` : ""}كومبو ×${combo.toLocaleString("ar-EG")}`;
       const clock = ramadan && isHurry(cityHour)
         ? `🌙 المدفع بعد ${arabic(secondsToIftar(cityHour))} ث`
         : `${rushNow ? `\u2066🔥×${arabic(RUSH_FARE)}\u2069 ` : ""}\u2066${shiftClock(Number.isFinite(shiftLeft) ? shiftLeft : shiftElapsed)}\u2069`;
@@ -10581,6 +10926,10 @@ export function mountRace(host: HTMLElement) {
       button.addEventListener("click", () => {
         const next = RACE_TRACKS.find((track) => track.id === button.dataset.track);
         if (!next) return;
+        if (!fitsRoad(next.id, job)) {
+          shout("المدق ضيق | خد توك توك أو تروسيكل أو جيب أو سكوتر أو عجلة", 2.6);
+          return;
+        }
         loadRoad(next.id, weatherId);
         keepLook({ track: next.id });
         paintChoices();
@@ -11156,7 +11505,14 @@ export function mountRace(host: HTMLElement) {
   paintPlayer();
   menu.querySelectorAll<HTMLButtonElement>("[data-job]").forEach((button) => {
     button.addEventListener("click", () => {
-      useRide(RIDES.find((ride) => ride === button.dataset.job) ?? "tuk");
+      const ride = RIDES.find((item) => item === button.dataset.job) ?? "tuk";
+      if (!fitsRoad(trackId, ride)) {
+        // Too wide for the dirt track, so it waits on the road the track comes out of.
+        loadRoad("country", weatherId);
+        keepLook({ track: "country" });
+        paintChoices();
+      }
+      useRide(ride);
       paintPlayer();
       paintGarage();
       menu.querySelectorAll("[data-job]").forEach((el) => el.classList.remove("selected"));
@@ -11350,7 +11706,10 @@ export function mountRace(host: HTMLElement) {
       applyAtmosphere();
     });
   });
+  const tempoKey = hud.querySelector<HTMLButtonElement>("[data-act='tempo']")!;
   const paintTempo = () => {
+    tempoKey.textContent = { fast: "🚀", mid: "🚗", calm: "🐢" }[tempo];
+    tempoKey.setAttribute("aria-label", `سرعة العربيات: ${TEMPOS.find((item) => item.id === tempo)!.name}`);
     menu.querySelectorAll<HTMLElement>("[data-tempo]").forEach((el) => {
       el.classList.toggle("selected", el.dataset.tempo === tempo);
       el.setAttribute("aria-pressed", String(el.dataset.tempo === tempo));
@@ -11358,12 +11717,37 @@ export function mountRace(host: HTMLElement) {
     menu.querySelector("[data-k='tempo-note']")!.textContent =
       tempo === "fast" ? "كل عربيات اللعبة بسرعتها الكاملة" : `كل العربيات أبطأ: ${arabic(Math.round(tempoPace() * 100))}٪ من السرعة الكاملة. وقت المشاوير أطول وهدف الوردية أقل`;
   };
+  /** Also in the middle of a shift: everything that is already on the road changes with it. */
+  function setTempo(next: Tempo) {
+    const by = paceOf(next) / tempoPace();
+    tempo = next;
+    writeLocal(TEMPO_KEY, tempo);
+    paintTempo();
+    if (by === 1 || !player || playMode !== "taxi" || phase === "menu" || phase === "done") return;
+    player.stats = { ...player.stats, max: player.stats.max * by, accel: player.stats.accel * by };
+    player.speed *= by;
+    for (const car of traffic) {
+      car.cruise *= by;
+      car.speed *= by;
+    }
+    for (const comer of comers) comer.speed *= by;
+    for (const offer of lives) offer.clock = Math.round(offer.clock / by);
+    if (by < 1) {
+      if (active) active.clock = Math.round(active.clock / by);
+      taxiClock /= by;
+    } else if (!inTale() && !bonusPaid) shiftTarget = Math.max(shiftTarget, targetAt(shiftTargetFor(profile.shiftMinutes, job, stageFor(earned).level), tempoPace()));
+  }
+  tempoKey.addEventListener("click", () => {
+    const at = TEMPOS.findIndex((item) => item.id === tempo);
+    const next = TEMPOS[(at + 1) % TEMPOS.length]!;
+    setTempo(next.id);
+    tempoKey.blur();
+    shout(`سرعة العربيات: ${next.name} | ${arabic(Math.round(next.pace * 100))}٪`, 1.3);
+  });
   paintTempo();
   menu.querySelectorAll<HTMLButtonElement>("[data-tempo]").forEach((button) =>
     button.addEventListener("click", () => {
-      tempo = readTempo(button.dataset.tempo ?? null);
-      writeLocal(TEMPO_KEY, tempo);
-      paintTempo();
+      setTempo(readTempo(button.dataset.tempo ?? null));
       paintPlayer();
     }),
   );
