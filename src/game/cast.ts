@@ -39,6 +39,37 @@ export function newPerson(file: CharacterFile) {
   return { actor, shirt: shirt as THREE.MeshStandardMaterial | null };
 }
 
+/** A scarf for a driver with a name: round the neck and down the front, moving with the chest. It is fitted to the body it is put on. */
+export function wrapScarf(mesh: THREE.Object3D, color: number) {
+  const neck = mesh.getObjectByName("Neck");
+  const head = mesh.getObjectByName("Head");
+  const chest = mesh.getObjectByName("Torso");
+  if (!neck || !head || !chest) return null;
+  mesh.updateWorldMatrix(true, true);
+  const at = neck.getWorldPosition(new THREE.Vector3());
+  const up = head.getWorldPosition(new THREE.Vector3()).sub(at);
+  const size = up.length();
+  if (size < 1e-4) return null;
+  const cloth = new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
+  const scarf = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(size * 1.3, size * 0.6, 7, 16), cloth);
+  ring.rotation.x = Math.PI / 2 - 0.2;
+  ring.position.y = size * 0.1;
+  // One end in front, and one thrown over the shoulder: from behind, the player sees his own rank.
+  const end = (x: number, z: number, long: number, lean: number) => {
+    const cloak = new THREE.Mesh(new THREE.BoxGeometry(size * 1.1, size * long, size * 0.3), cloth);
+    cloak.position.set(x * size, (-long / 2) * size, z * size);
+    cloak.rotation.x = lean;
+    return cloak;
+  };
+  scarf.add(ring, end(0.8, 1.95, 3.4, -0.12), end(-0.8, -1.75, 3.8, 0.06));
+  // The people of the files look along their own forward, whichever way the game has turned them.
+  scarf.position.copy(at);
+  scarf.quaternion.copy(mesh.getWorldQuaternion(new THREE.Quaternion()));
+  chest.attach(scarf);
+  return scarf;
+}
+
 /** Picks who is worth drawing as a full animated person. The closest win, and whoever has a place keeps it a little longer. */
 export function chooseCast<T extends { key: string; rank: number }>(wants: T[], had: ReadonlySet<string>, room: number): T[] {
   const score = (want: T) => want.rank - (had.has(want.key) ? 3 : 0);

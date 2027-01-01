@@ -190,12 +190,12 @@ export function playFilm(host: HTMLElement, film: { driver: DriverPreset; ride: 
 
 const waiting: Array<() => void> = [];
 /** A small burst on the road when a goal of the journey is reached. Two at once wait for each other. */
-export function popGoal(host: HTMLElement, text: string, reward: number) {
+export function popGoal(host: HTMLElement, text: string, reward: number, from = "هدف من رحلة كفاح اتحقق") {
   const show = () => {
     const box = document.createElement("div");
     box.className = "life-pop";
     box.setAttribute("role", "status");
-    box.innerHTML = `<div class="bits" aria-hidden="true">${confetti(18)}</div><span aria-hidden="true">🎯</span><div><small>هدف من رحلة كفاح اتحقق</small><b>${text}</b></div><em>+${arabic(reward)} ج</em>`;
+    box.innerHTML = `<div class="bits" aria-hidden="true">${confetti(18)}</div><span aria-hidden="true">🎯</span><div><small>${from}</small><b>${text}</b></div><em>+${arabic(reward)} ج</em>`;
     host.append(box);
     window.setTimeout(() => {
       box.remove();

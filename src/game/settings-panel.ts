@@ -51,6 +51,7 @@ export const settingsPage = () =>
   "</div>" +
   "<div data-set='phone'>" +
   key("perf", "عدّاد سرعة الرسم") +
+  key("move", "💾 نقل التقدم") +
   key("notes", "تقارير الأعطال") +
   "<a class='download privacy' href='privacy.html' target='_blank' rel='noopener'>سياسة الخصوصية</a>" +
   key("reset", "رجوع الأصل") +
