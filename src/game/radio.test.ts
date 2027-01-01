@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
-import { JOKES, RADIO_LINES, RADIO_MODES, SONGS, makeProgramme, nextMode, radioClip, shuffleQueue, spokenForm } from "./radio.ts";
+import { RIDDLES } from "./radio-laughs.ts";
+import { JOKES, NEW_FROM, RADIO_LINES, RADIO_MODES, SONGS, THINK, firstRound, makeProgramme, nextMode, radioClip, shuffleQueue, spokenForm } from "./radio.ts";
 
 const file = (name: string) => existsSync(new URL(`../../public/radio/${name}.mp3`, import.meta.url));
 
@@ -10,10 +11,12 @@ test("the button goes round the presenter, the songs, and off", () => {
   assert.equal(RADIO_MODES.length, 3);
 });
 
-test("no joke comes back before all the hundred were heard", () => {
-  assert.equal(new Set(JOKES).size, 100);
+test("no joke or riddle comes back before all of them were heard", () => {
+  assert.equal(JOKES.length, 191);
+  assert.equal(new Set(JOKES).size, JOKES.length);
+  assert.equal(RIDDLES.length, 98);
   const queue = shuffleQueue(JOKES.length);
-  for (let round = 0; round < 3; round++) assert.equal(new Set(Array.from({ length: 100 }, () => queue.draw())).size, 100);
+  for (let round = 0; round < 3; round++) assert.equal(new Set(JOKES.map(() => queue.draw())).size, JOKES.length);
 });
 
 test("the round goes on after the game is closed and opened", () => {
@@ -25,13 +28,26 @@ test("the round goes on after the game is closed and opened", () => {
   assert.equal(shuffleQueue(3, [9, -1, 1.5, 1, 1]).left().length, 1);
 });
 
-test("he says hello, then the traffic of this road, and each joke is introduced", () => {
+test("the first round starts with the new jokes, and holds everything", () => {
+  const { jokes, riddles } = firstRound();
+  assert.equal(new Set(jokes).size, JOKES.length);
+  assert.equal(new Set(riddles).size, RIDDLES.length);
+  assert.ok(jokes.slice(-91).every((n) => n >= NEW_FROM));
+});
+
+test("he says hello, then the traffic of this road, and jokes and riddles take turns", () => {
   const show = makeProgramme();
-  assert.match(show.next({ road: "hara", hour: 9 })[0]!, /صباح|يوم جديد/);
-  assert.match(show.next({ road: "hara", hour: 9 })[0]!, /نشرة المرور/);
-  assert.equal(show.next({ road: "hara", hour: 9 }).length, 2);
-  assert.match(show.next({ road: "haram", hour: 9 })[0]!, /شارع الهرم/);
-  assert.match(makeProgramme().next({ road: "country", hour: 22 })[0]!, /الطريق الزراعي/);
+  const day = { road: "hara", hour: 9 };
+  assert.match(show.next(day)[0]!.text, /صباح|يوم جديد/);
+  assert.match(show.next(day)[0]!.text, /نشرة المرور/);
+  assert.equal(show.next(day).length, 2);
+  const [, question, answer] = show.next(day);
+  assert.equal(question!.think, THINK);
+  assert.match(question!.text, /؟$/);
+  assert.equal(answer!.label, "الإجابة");
+  assert.match(show.next({ road: "haram", hour: 9 })[0]!.text, /شارع الهرم/);
+  assert.match(makeProgramme().next({ road: "country", hour: 22 })[0]!.text, /الطريق الزراعي/);
+  assert.ok(RADIO_LINES.some((line) => line.includes("إذاعة اليوم لايف")) && !RADIO_LINES.some((line) => line.includes("إذاعة الحارة")));
 });
 
 test("every line and song is recorded, and no number is left for the voice to guess", () => {

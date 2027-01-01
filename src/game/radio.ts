@@ -1,10 +1,11 @@
 import { ECONOMY_SAID } from "./economy.ts";
+import { QUICK_JOKES, RIDDLES } from "./radio-laughs.ts";
 import { clipName } from "./voice-clips.ts";
 
 /** What the radio plays: the presenter with his jokes, music alone, or nothing. */
 export const RADIO_MODES = ["host", "songs", "off"] as const;
 export type RadioMode = (typeof RADIO_MODES)[number];
-export const RADIO_NAMES: Record<RadioMode, string> = { host: "إذاعة الحارة", songs: "أغاني شعبية", off: "مقفول" };
+export const RADIO_NAMES: Record<RadioMode, string> = { host: "إذاعة اليوم لايف", songs: "أغاني شعبية", off: "مقفول" };
 export const nextMode = (mode: RadioMode): RadioMode => RADIO_MODES[(RADIO_MODES.indexOf(mode) + 1) % RADIO_MODES.length]!;
 
 /** A trip this long turns the radio on by itself. */
@@ -15,7 +16,7 @@ export const DUCK = 0.2;
 export const SONGS = ["song-1", "song-2", "song-3"] as const;
 
 const OPEN_DAY = [
-  "يا صباح الفل والياسمين على كل سواقين الحارة الجدعان! معاكم المذيع شلبي من إذاعة الحارة إف إم، ركّز في الطريق، فنجان الشاي في إيدك الشمال، لأ قصدي إيدك الاتنين على الدركسيون!",
+  "يا صباح الفل والياسمين على كل سواقين الحارة الجدعان! معاكم المذيع شلبي من إذاعة اليوم لايف، ركّز في الطريق، فنجان الشاي في إيدك الشمال، لأ قصدي إيدك الاتنين على الدركسيون!",
   "أهلاً بيكم في يوم جديد ورزق جديد! الشمس طالعة، والأسفلت بينادي، واللي مش هيشغّل النيترو النهاردة هيفوته نص عمره، بس خلي بالك من المطبات!",
 ];
 const OPEN_EVENING = "مساء الجمال على أحلى كباتن في مصر! سواء سايق توكتوك، تروسيكل، ولا أتوبيس شايل الحارة كلها، إحنا معاك خطوة بخطوة.";
@@ -36,11 +37,19 @@ const ADVERTS = [
 const INTROS = [
   "وعشان الطريق طويل والزبون ما يزهقش، اسمع النكتة دي يا أسطى:",
   "فرفش يا كابتن واضحك للدنيا، بيقولك مرة:",
-  "فاصل ضحك على السريع من إذاعة الحارة:",
+  "فاصل ضحك على السريع من إذاعة اليوم لايف:",
   "خلي الزبون اللي وراك يضحك عشان يزود البقشيش، اسمع دي:",
 ];
 
-export const JOKES: readonly string[] = [
+const RIDDLE_INTROS = [
+  "شغّل دماغك معايا يا أسطى، فزورة اليوم لايف بتقول:",
+  "جه وقت الفوازير! فكّر كويس قبل ما ترد:",
+  "اسأل الزبون اللي وراك الفزورة دي:"
+];
+/** Seconds to think before the answer. */
+export const THINK = 4;
+
+const LONG_JOKES: readonly string[] = [
   "مرة واحد بخيل اشترى تليفون جديد، حطه في جيبه اللي ورا، قعد عليه سمع صوت طقة، قال: يا رب يكون ضهري!",
   "مرة واحد مسطول دخل مطعم قال للجرسون: عندك مكرونة؟ قاله لأ. قاله طيب عندك رز؟ قاله لأ. قاله خلاص هاتلي ساندوتش «لأ» بس كتر الشطة!",
   "مرة واحد صاحبه بيسأله: إنت ليه بتحط كوباية مية جنب السرير وكوباية فاضية؟ قاله: يمكن أصحى عطشان أشرب، ويمكن ما أصحاش عطشان!",
@@ -143,10 +152,15 @@ export const JOKES: readonly string[] = [
   "مرة واحد سايق في الحارة، الراكب قاله: يا أسطى إنت أحسن سواق في مصر! قاله: تسلم يا باشا، بس انزل بقى عشان إحنا وصلنا من نص ساعة!",
 ];
 
-export const RADIO_LINES: readonly string[] = [...OPEN_DAY, OPEN_EVENING, ...OPEN_NIGHT, ...Object.values(TRAFFIC), ...ADVERTS, ...INTROS, ...JOKES, ...ECONOMY_SAID];
+export const JOKES: readonly string[] = [...LONG_JOKES, ...QUICK_JOKES];
+/** From here on the jokes are the new ones. */
+export const NEW_FROM = LONG_JOKES.length;
+
+export const RADIO_LINES: readonly string[] = [...OPEN_DAY, OPEN_EVENING, ...OPEN_NIGHT, ...Object.values(TRAFFIC), ...ADVERTS, ...INTROS, ...RIDDLE_INTROS, ...JOKES, ...RIDDLES.flat(), ...ECONOMY_SAID];
 export const radioClip = (text: string) => clipName("man", text);
 
 const WORDS: Array<[RegExp, string]> = [
+  [/٥ و ٥/g, "خمسة وخمسة"], [/تقول ١٠/g, "تقول عشرة"], [/أصل ٥ بتشاور على ٥/g, "أصل خمسة بتشاور على خمسة"], [/١٠ كيلو/g, "عشرة كيلو"], [/الـ ٤ سلندر/g, "الأربعة سلندر"], [/١٠٠ دور/g, "ميت دور"], [/١٠ متر/g, "عشرة متر"], [/١٠٠ نكتة/g, "ميت نكتة"], [/١٠٠ فزورة/g, "ميت فزورة"],
   [/بـ ٢٠٠/g, "بميتين"], [/٢٠٢٧/g, "ألفين سبعة وعشرين"], [/١٠٠٪/g, "مية في المية"], [/٥٠٠ متر/g, "خمسميت متر"], [/١٠٠ جنيه/g, "ميت جنيه"],
   [/٥ جنيه/g, "خمسة جنيه"], [/١٠ سنين/g, "عشر سنين"], [/٣ حيوانات/g, "تلات حيوانات"], [/٣ ساعات/g, "تلات ساعات"], [/٤٢/g, "اتنين وأربعين"], [/على ٣ /g, "على تلاتة "],
 ];
@@ -178,31 +192,51 @@ export function shuffleQueue(size: number, kept: readonly number[] = [], random:
 
 export type Place = { road: string; hour: number };
 
-/** The running order of the programme: hello, the traffic, then jokes with a word from the sponsors between them. */
-export function makeProgramme(kept: readonly number[] = [], random: () => number = Math.random) {
-  const jokes = shuffleQueue(JOKES.length, kept, random);
+/** One thing to say. After a riddle comes a moment to think, and its question stays on the strip. */
+export type Say = { text: string; think?: number; /** Shown over the words, for an answer. */ label?: string };
+export type Heard = { jokes: readonly number[]; riddles: readonly number[] };
+
+/** Everything in a mixed order, with the new jokes before the ones already known. */
+export function firstRound(random: () => number = Math.random): Heard {
+  const mixed = (from: number, to: number) => {
+    const queue = shuffleQueue(to - from, [], random);
+    return Array.from({ length: to - from }, () => from + queue.draw());
+  };
+  return { jokes: [...mixed(0, NEW_FROM), ...mixed(NEW_FROM, JOKES.length)], riddles: mixed(0, RIDDLES.length) };
+}
+
+/** The running order of the programme: hello, the traffic, then jokes and riddles in turn with a word from the sponsors between them. */
+export function makeProgramme(kept: Heard = firstRound(), random: () => number = Math.random) {
+  const jokes = shuffleQueue(JOKES.length, kept.jokes, random);
+  const riddles = shuffleQueue(RIDDLES.length, kept.riddles, random);
   const intros = shuffleQueue(INTROS.length, [], random);
+  const calls = shuffleQueue(RIDDLE_INTROS.length, [], random);
   const adverts = shuffleQueue(ADVERTS.length, [], random);
   let step = 0;
+  let laughs = 0;
   let road = "";
   return {
-    /** What he says next, in order. A joke comes with its introduction. */
-    next(place: Place): string[] {
+    /** What he says next, in order. A joke comes with its introduction, and a riddle with its answer. */
+    next(place: Place): Say[] {
       const bulletin = place.road === "haram" ? TRAFFIC.haram : place.road === "country" ? TRAFFIC.country : TRAFFIC.hara;
       const at = step++;
       if (at === 0) {
         road = place.road;
-        if (place.hour >= 18 || place.hour < 5) return [OPEN_NIGHT[place.road === "country" ? 1 : Math.floor(random() * 2)]!];
-        return [place.hour >= 12 ? OPEN_EVENING : OPEN_DAY[Math.floor(random() * 2)]!];
+        if (place.hour >= 18 || place.hour < 5) return [{ text: OPEN_NIGHT[place.road === "country" ? 1 : Math.floor(random() * 2)]! }];
+        return [{ text: place.hour >= 12 ? OPEN_EVENING : OPEN_DAY[Math.floor(random() * 2)]! }];
       }
       // A new road gets its own bulletin at once.
       if (at === 1 || road !== place.road) {
         road = place.road;
-        return [bulletin];
+        return [{ text: bulletin }];
       }
-      if (at % 4 === 0) return [ADVERTS[adverts.draw()]!];
-      return [INTROS[intros.draw()]!, JOKES[jokes.draw()]!];
+      if (at % 5 === 0) return [{ text: ADVERTS[adverts.draw()]! }];
+      if (laughs++ % 2) {
+        const [question, answer] = RIDDLES[riddles.draw()]!;
+        return [{ text: RIDDLE_INTROS[calls.draw()]! }, { text: question, think: THINK }, { text: answer, label: "الإجابة" }];
+      }
+      return [{ text: INTROS[intros.draw()]! }, { text: JOKES[jokes.draw()]! }];
     },
-    left: jokes.left,
+    left: (): Heard => ({ jokes: jokes.left(), riddles: riddles.left() }),
   };
 }
