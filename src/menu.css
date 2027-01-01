@@ -276,26 +276,29 @@
 }
 
 .menu .pages button {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
-  min-height: 2.15rem;
+  gap: 0;
+  min-height: 2.3rem;
   padding: 0 0.2rem;
   border: 0;
   border-radius: 0.65rem;
   background: none;
   color: var(--soft);
-  font-size: 0.76rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.3;
   white-space: nowrap;
 }
 
 .pages svg {
   flex: none;
-  width: 1.05rem;
+  width: 1rem;
+  height: 1rem;
 }
 
 .menu .pages button.selected {
@@ -323,6 +326,7 @@
 .menu:not([data-page="jobs"]) [data-body="jobs"],
 .menu:not([data-page="garage"]) [data-body="garage"],
 .menu:not([data-page="set"]) [data-body="set"],
+.menu:not([data-page="board"]) [data-body="board"],
 .menu[data-tab="rise"] [data-body] {
   display: none;
 }
@@ -590,9 +594,9 @@
 }
 
 /* They need the height, and nobody starts a shift from inside them. */
-.menu[data-page="set"][data-tab="shift"] .home .tabs,
+.menu:is([data-page="set"], [data-page="board"])[data-tab="shift"] .home .tabs,
 .menu[data-page="set"] .home .welcome,
-.menu[data-page="set"][data-tab="shift"]:not([data-stage="0"]) .home .go {
+.menu:is([data-page="set"], [data-page="board"])[data-tab="shift"]:not([data-stage="0"]) .home .go {
   display: none;
 }
 
@@ -616,6 +620,119 @@
   min-height: 2.5rem;
   padding: 0 0.2rem;
   text-align: center;
+}
+
+/* The riders' lines, one at a time */
+.line-place {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+  color: var(--soft);
+  font-size: 0.78rem;
+}
+
+.line-place select {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.7rem;
+  background: #232936;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+}
+
+.line-card {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+  align-items: center;
+  min-height: 4.4rem;
+  margin-bottom: 0.45rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.9rem;
+  background: var(--pane);
+  text-align: center;
+}
+
+.line-card p {
+  margin: 0;
+}
+
+.line-card b {
+  display: block;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.line-card small {
+  color: var(--gold);
+  font-size: 0.72rem;
+}
+
+.line-card button {
+  align-self: stretch;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 1.6rem;
+}
+
+.line-card button:disabled,
+.menu .home .line-keys .choice:disabled {
+  opacity: 0.35;
+}
+
+.line-keys {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1fr;
+  gap: 0.35rem;
+  margin-bottom: 0.4rem;
+}
+
+.menu .home .line-keys .choice {
+  position: relative;
+  overflow: hidden;
+  min-height: 2.8rem;
+  padding: 0 0.2rem;
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.menu .home .line-keys .line-rec {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.menu .home .line-keys .line-rec.is-on {
+  border-color: #ff6b5a;
+  color: #fff;
+}
+
+.line-rec span {
+  position: relative;
+}
+
+.line-rec i {
+  position: absolute;
+  inset: 0;
+  background: #b3321f;
+  transform: scaleX(0);
+  transform-origin: right;
+}
+
+.line-rec.is-live i {
+  animation: line-time 5s linear forwards;
+}
+
+@keyframes line-time {
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .shirts {
@@ -929,4 +1046,11 @@
 
 .quit-sheet.is-bye .stay {
   grid-column: 1 / -1;
+}
+
+/* The narrowest phones, held sideways: the name needs the room of the picture. */
+@media (orientation: landscape) and (max-width: 699px) {
+  .home .logo img {
+    display: none;
+  }
 }

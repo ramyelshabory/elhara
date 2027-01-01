@@ -1,10 +1,11 @@
 import { ICONS, menuPicture } from "./menu-icons.ts";
 import { NAME_MAX, type RideAccountKey } from "./profile.ts";
 import { settingsPage } from "./settings-panel.ts";
+import { voicePage } from "./voice-board.ts";
 
 const rideCard = (id: RideAccountKey, name: string) =>
   `<button type='button' class='choice${id === "tuk" ? " selected" : ""}' data-job='${id}'><img src='${menuPicture(`ride-${id}`)}' alt='' width='84' height='50'><b>${name}</b></button>`;
-const pageKey = (id: "ride" | "who" | "road" | "jobs" | "garage", name: string, from: number) =>
+const pageKey = (id: "ride" | "who" | "road" | "jobs" | "garage" | "board", name: string, from: number) =>
   `<button type='button' data-page='${id}' data-from='${from}' aria-pressed='false'>${ICONS[id]}<span>${name}</span></button>`;
 
 /** The start screen, before the engine fills it and listens to it. */
@@ -27,7 +28,7 @@ export function buildHome() {
     "<button type='button' class='is-hidden' data-mode='taxi'></button><button type='button' class='is-hidden' data-mode='race'></button>" +
     "</div>" +
     "<div class='pages' data-on='shift' data-from='1'>" +
-    pageKey("ride", "المركبة", 1) + pageKey("who", "السواق", 2) + pageKey("road", "الطريق", 2) + pageKey("jobs", "المهام", 1) + pageKey("garage", "الجراج", 1) +
+    pageKey("ride", "المركبة", 1) + pageKey("who", "السواق", 2) + pageKey("road", "الطريق", 2) + pageKey("jobs", "المهام", 1) + pageKey("garage", "الجراج", 1) + pageKey("board", "لوحتي", 1) +
     "</div>" +
     "<div class='home-body'>" +
     "<div class='crash-card is-hidden'><p>اللعبة وقفت فجأة المرة اللي فاتت. تحب تبعت تقرير يساعدنا نصلّحها؟</p><button type='button' data-act='notes'>شوف التقرير</button><button type='button' data-act='notes-no'>مش دلوقتي</button></div>" +
@@ -74,6 +75,7 @@ export function buildHome() {
     "<div id='tuk-shop'><p class='label'>التوكتوك بتاعك</p>" +
     "<div class='choices variants' id='garage-list'></div></div>" +
     "</div></div>" +
+    voicePage() +
     settingsPage() +
     "<div id='race-only' class='is-hidden'>" +
     "<p class='label'>شروط السباق</p>" +

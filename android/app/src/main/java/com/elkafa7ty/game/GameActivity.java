@@ -1,9 +1,11 @@
 package com.elkafa7ty.game;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,7 +15,9 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -30,7 +34,10 @@ public class GameActivity extends Activity {
     /** A fixed address of our own, so what the player saves stays in one place from one version to the next. */
     private static final String HOME = "https://game.elkafa7ty.invalid/";
     private static final String PRIVACY = "https://ramyelshabory.github.io/elhara/privacy.html";
+    private static final int ASK_MIC = 7;
     private WebView web;
+    /** The page waiting for the player to allow the microphone. */
+    private PermissionRequest micAsk;
     private long lastBack;
     /** Off while the player wants to see the clock and the battery. */
     private boolean full = true;
@@ -143,8 +150,39 @@ public class GameActivity extends Activity {
                 return true;
             }
         });
+        web.setWebChromeClient(new WebChromeClient() {
+            /** The microphone, for our own page only, and nothing else. */
+            @Override
+            public void onPermissionRequest(PermissionRequest ask) {
+                boolean ours = HOME.equals(ask.getOrigin().toString()) || HOME.equals(ask.getOrigin() + "/");
+                String[] wanted = ask.getResources();
+                if (!ours || wanted.length != 1 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(wanted[0])) {
+                    ask.deny();
+                } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    ask.grant(wanted);
+                } else {
+                    if (micAsk != null) micAsk.deny();
+                    micAsk = ask;
+                    requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, ASK_MIC);
+                }
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest ask) {
+                if (ask == micAsk) micAsk = null;
+            }
+        });
         setContentView(web);
         web.loadUrl(HOME);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        super.onRequestPermissionsResult(code, names, answers);
+        if (code != ASK_MIC || micAsk == null) return;
+        if (answers.length > 0 && answers[0] == PackageManager.PERMISSION_GRANTED) micAsk.grant(new String[] {PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        else micAsk.deny();
+        micAsk = null;
     }
 
     private static WebResourceResponse nothing() {
