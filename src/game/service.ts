@@ -3,12 +3,18 @@ export function fareClock(meters: number) {
   return Math.round(32 + Math.max(0, meters) * 0.18);
 }
 
+/** A full tank reaches its low mark after this many metres, and a sound vehicle its next repair: four or five trips. */
+export const CARE_METERS = 700;
+/** Below these it is time to stop at a station. */
+export const FUEL_LOW = 22;
+export const BODY_LOW = 42;
+
 export function fuelUse(speed: number, dt: number) {
-  return Math.abs(speed) * 0.09 * dt;
+  return ((Math.abs(speed) * (100 - FUEL_LOW)) / CARE_METERS) * dt;
 }
 
 export function wearUse(speed: number, dt: number) {
-  return Math.abs(speed) * 0.018 * dt;
+  return ((Math.abs(speed) * (100 - BODY_LOW)) / CARE_METERS) * dt;
 }
 
 export function repairCost(condition: number) {
@@ -26,7 +32,7 @@ export function stageReward(level: number) {
 /** How much of the tuk's pace is left. Empty tank or a wrecked body slows it down. */
 export function driveFactor(fuel: number, condition: number) {
   const gas = fuel <= 0 ? 0.42 : fuel < 18 ? 0.7 : 1;
-  const body = condition < 30 ? 0.62 : condition < 55 ? 0.84 : 1;
+  const body = condition < 25 ? 0.62 : condition < BODY_LOW ? 0.84 : 1;
   return gas * body;
 }
 

@@ -7,8 +7,8 @@ export type Bay = { id: string; kind: BayKind; x: number; z: number; rx: number;
 
 /** Half size of the painted rectangle, in meters. */
 export const BAY_HALF = { long: 1.8, wide: 1.2 } as const;
-/** A cart's bay is painted behind it, so parking never bumps the cart. */
-export const FOOD_BAY_BACK = 4.2;
+/** Food stands on the sidewalk, and its parking box is on the road right beside it. */
+export const FOOD_BAY_BACK = 0;
 export const STOP_KMH = 0.5;
 export const STOP_HOLD = 0.4;
 
@@ -29,7 +29,10 @@ export type Kit = {
   condition: number;
   /** 100 is full, 0 is starving. */
   food: number;
+  /** 1 is a full bottle. Fish can put more than that in it. */
   nitro: number;
+  /** Seconds left of a good meal that keeps hunger away. */
+  steady: number;
   /** Extra seconds the current or the next rider will wait. */
   patience: number;
   /** Trips left with a fresh-smelling tuk. */
@@ -49,7 +52,12 @@ const digits = new Intl.NumberFormat("ar-EG", { useGrouping: false });
 export const arabic = (value: number) => digits.format(value);
 
 export const FRESH_TRIPS = 3;
+/** The fish seller, when a driver stops. */
+export const FISH_WELCOME = "اتفضل يا أسطى، السمك لسه طالع من الميه!";
 export const ERRAND_PAYS = 40;
+
+/** A good meal slows hunger down to this share while it lasts. */
+export const STEADY_SHARE = 0.35;
 
 /** What this bay sells right now. An empty list means there is nothing to buy. */
 export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts, cart?: FoodKind): Deal[] {
@@ -88,6 +96,15 @@ export function dealsFor(kind: BayKind, kit: Kit, parts?: Parts, cart?: FoodKind
     return kit.condition < 60 ? [...deals, ...care] : [...care, ...deals];
   }
   if (kind === "food") {
+    if (cart === "fish") {
+      if (kit.food >= 95 && kit.nitro >= 1.5) return [];
+      const dish = (id: string, icon: string, name: string, price: number, fills: number, nitro: number, minutes: number): Deal => ({
+        id, icon, name, price,
+        note: `شبع +${arabic(fills)}٪ يطوّل ${minutes === 2 ? "دقيقتين" : `${arabic(minutes)} دقايق`} · نيترو ${arabic(nitro * 100)}٪`,
+        gain: { food: pct(kit.food + fills), nitro: Math.max(kit.nitro, nitro), steady: Math.max(kit.steady, minutes * 60) },
+      });
+      return [dish("shrimp", "🍤", "ساندوتش جمبري", 45, 70, 1, 2), dish("grill", "🐟", "سمك مشوي ورز", 80, 100, 1.5, 4), dish("tray", "🦞", "صينية سي فود", 130, 100, 2, 6)];
+    }
     if (kit.food >= 95) return [];
     const meal = (id: string, icon: string, name: string, price: number, fills: number): Deal => ({ id, icon, name, note: `شبع +${arabic(fills)}٪`, price, gain: { food: pct(kit.food + fills) } });
     if (cart === "koshary") {

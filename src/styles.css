@@ -3242,3 +3242,9 @@ a.download {
     left: calc(0.7rem + env(safe-area-inset-left));
   }
 }
+
+/* More nitro than the bottle holds: a fish meal */
+.nitro-meter b.is-extra {
+  background: linear-gradient(90deg, #35d6ff, #f2c14e);
+  box-shadow: 0 0 8px #35d6ff;
+}

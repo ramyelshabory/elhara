@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { bestStorageKey, nitroTop, personaAt, racePlace, chaseBoost, rivalCruise, type Persona } from "./race-rules";
 import { crossedStage, stageFor, TUK_LADDER } from "./garage";
-import { driveFactor, fuelCost, jobPace, fuelUse, repairCost, stageReward, wearUse } from "./service";
+import { BODY_LOW, FUEL_LOW, driveFactor, fuelCost, jobPace, fuelUse, repairCost, stageReward, wearUse } from "./service";
 import { bumpCombo, breakCombo } from "./combo";
 import { DRIVERS, NAME_MAX, PROFILE_KEY, RIDES, SHIFT_CHOICES, activeDriver, checkTargetBonus, cleanName, createDefaultProfile, readProfile, shiftTargetFor, type RideAccountKey, type ShiftMinutes } from "./profile";
 import { buyUpgrade, shownParts, upgradeGains, upgradeMultipliers } from "./vehicle-upgrades";
@@ -53,10 +53,10 @@ import { BED_MIDDLE, BED_TOP, buildCargoTrike } from "./cargo-trike";
 import { bakeColors, flatten, mergeStatic, thin } from "./merge-static";
 import { SEATS, STEP_TIME, STOP_HALF, busyStop, layStops, leavingAt, newLine, nextStop, passTime, throughDoor, type BusLine } from "./bus";
 import { BUS_SIZE, DOOR, buildBusModel, makePeople, seatSpot } from "./bus-model";
-import { BAY_HALF, ERRAND_PAYS, FOOD_BAY_BACK, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
+import { BAY_HALF, ERRAND_PAYS, FISH_WELCOME, FOOD_BAY_BACK, STEADY_SHARE, STOP_HOLD, STOP_KMH, arabic, buyDeal, dealsFor, holdStop, insideBay, type Bay, type BayKind, type Kit } from "./service-menu";
 import { COMMENT_GAP, COMMENT_HOLD, MOOD_START, moodFace, newSense, riderType, senseRide, shiftMood, tipFor, type RideEvent } from "./rider-mood";
 import { FIXED_HOUR, RUSH_FARE, START_HOUR, advanceHour, isRush, skyAt, type Sky, type TimeChoice } from "./day-night";
-import { STEAM_FROM, isFood, kosharySign, type FoodKind, buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeSteam, type SteamSource } from "./street-life";
+import { STEAM_FROM, fishSign, isFood, kosharySign, type FoodKind, buildBayPaint, buildFoodCart, iconTexture, makeSparks, makeStars, makeSteam, type SteamSource } from "./street-life";
 import { shiftStars, starText } from "./stars";
 import { autoGear, gearCap, gearFactor, shiftGear } from "./gearbox";
 import type { StreetBox } from "./street-kit";
@@ -2283,7 +2283,7 @@ export function mountRace(host: HTMLElement) {
       const turn = cart.mesh.rotation.y;
       const at = sampleAt(cart.s);
       const lean = -Math.sign(cart.side);
-      return { dx: at.rx * lean, dz: at.rz * lean, x: cart.x + Math.sin(turn) * 0.42, y: STEAM_FROM[cart.kind as FoodKind], z: cart.z + Math.cos(turn) * 0.42, smoky: cart.kind === "liver" };
+      return { dx: at.rx * lean, dz: at.rz * lean, x: cart.x + Math.sin(turn) * 0.42, y: STEAM_FROM[cart.kind as FoodKind], z: cart.z + Math.cos(turn) * 0.42, smoky: cart.kind === "liver" || cart.kind === "fish" };
     });
     // A cooked engine trails white smoke.
     if (playMode === "taxi" && player && phase !== "menu" && !pedals() && oilState(workshop.oil) === "hot") sources.unshift({ x: x - fx * 1.25, y: 0.3, z: z - fz * 1.25, dx: -fx, dz: -fz, smoky: false });
@@ -3217,33 +3217,39 @@ export function mountRace(host: HTMLElement) {
       });
     }
 
-    const cartIcons = { foul: spriteMat(iconTexture("foul")), liver: spriteMat(iconTexture("liver")), koshary: spriteMat(iconTexture("koshary")) };
+    const cartIcons = { foul: spriteMat(iconTexture("foul")), liver: spriteMat(iconTexture("liver")), koshary: spriteMat(iconTexture("koshary")), fish: spriteMat(iconTexture("fish")) };
     const nameBoard = kosharySign();
     const nameMat = new THREE.MeshStandardMaterial({ map: nameBoard, roughness: 0.5, emissive: new THREE.Color(0xffffff), emissiveMap: nameBoard, emissiveIntensity: 0.22 });
     disposables.push(nameMat);
     if (nameBoard) disposables.push(nameBoard);
+    const fishBoard = fishSign();
+    const fishMat = new THREE.MeshStandardMaterial({ map: fishBoard, roughness: 0.5, emissive: new THREE.Color(0xffffff), emissiveMap: fishBoard, emissiveIntensity: 0.25 });
+    disposables.push(fishMat);
     const placeFood = (kind: FoodKind, cartS: number, sideSign: number) => {
-      // The cart and the parking box behind it both stay clear of the service bays.
+      // Food stands clear of the service bays, of the water, and of the food before it.
+      const room = kind === "fish" ? 9 : 6;
+      if (hazards.some((other) => isFood(other.kind) && Math.sign(other.side) === sideSign && Math.abs(loopGap(other.s, cartS, COURSE.length)) < room)) return;
       if (onServiceBay(cartS, COURSE.length) || onServiceBay(cartS - FOOD_BAY_BACK, COURSE.length) || wetAt(cartS, 8) || wetAt(cartS - FOOD_BAY_BACK, 8)) return;
       const point = sampleAt(cartS);
-      const side = sideSign * (ROAD_HALF - 1.2);
-      const group = buildFoodCart(kind, mat, cartBulbMat, nameMat);
+      const side = sideSign * (ROAD_HALF + (kind === "fish" ? 1.78 : 1.72));
+      const group = buildFoodCart(kind, mat, cartBulbMat, kind === "fish" ? fishMat : nameMat);
       if (group.userData.shiny) bakeColors(group, bakedMat, group.userData.shiny as THREE.Object3D[]);
       const sign = new THREE.Sprite(cartIcons[kind]);
-      sign.position.set(0, kind === "koshary" ? 2.86 : 2.62, 0);
+      sign.position.set(0, kind === "fish" ? 3.5 : kind === "koshary" ? 2.86 : 2.62, 0);
       sign.scale.setScalar(0.62);
       group.add(sign);
       const x = point.x + point.rx * side;
       const z = point.z + point.rz * side;
-      group.position.set(x, 0, z);
-      group.rotation.y = point.yaw + sideSign * 0.15;
+      group.position.set(x, 0.12, z);
+      // The fish restaurant opens toward the road. A cart is the same from both sides.
+      group.rotation.y = point.yaw + (kind === "fish" && sideSign < 0 ? Math.PI : 0);
       city.add(group);
       hazards.push({
         kind,
         x,
         z,
         yaw: point.yaw,
-        radius: kind === "koshary" ? 1.05 : 0.95,
+        radius: 1,
         side,
         s: point.s,
         mesh: group,
@@ -3251,6 +3257,13 @@ export function mountRace(host: HTMLElement) {
         flee: 0,
       });
     };
+    // Fish is dear, so there are only a few of them: each takes the first free place along its stretch.
+    const fishCount = Math.max(1, Math.round(COURSE.length / 330));
+    for (let i = 0; i < fishCount; i++) {
+      const before = hazards.length;
+      const home = ((i + 0.28) * COURSE.length) / fishCount;
+      for (let step = 0; step < COURSE.length / fishCount / 4 && hazards.length === before; step++) placeFood("fish", wrapS(home + step * 4), i % 2 ? -1 : 1);
+    }
     for (let s = 30; s < COURSE.length - 18; s += plan.cartGap) {
       placeFood("foul", s, -1);
       placeFood("liver", s + (plan.cartGap > 60 ? 56 : 24), 1);
@@ -3258,6 +3271,16 @@ export function mountRace(host: HTMLElement) {
     // Koshary stands between them, on the left, in the longest free stretch after every second foul cart.
     const kosharyGap = plan.cartGap > 60 ? plan.cartGap : plan.cartGap * 2;
     for (let s = 30 + plan.cartGap * 0.62; s < COURSE.length - 18; s += kosharyGap) placeFood("koshary", s, -1);
+    // Whoever stood there steps aside, to the edge of the sidewalk or along it.
+    for (const person of persons) {
+      if (person.walk) continue;
+      const stall = hazards.find((item) => isFood(item.kind) && Math.hypot(item.x - person.x, item.z - person.z) < (item.kind === "fish" ? 2.6 : 1.5));
+      if (!stall) continue;
+      const at = sampleAt(stall.s + (stall.kind === "fish" ? 2.9 : 1.9));
+      const out = Math.sign(stall.side) * (ROAD_HALF + 0.8 + rand() * 0.9);
+      person.x = at.x + at.rx * out;
+      person.z = at.z + at.rz * out;
+    }
 
     mergeStatic(city, [...motes, ...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
 
@@ -3968,6 +3991,8 @@ export function mountRace(host: HTMLElement) {
   let radioAt = 0;
   let sayCd = 0;
   let nitro = 1;
+  /** Seconds left of a fish meal. */
+  let steady = 0;
   let boosting = false;
   let lastPlace = 8;
   let boostFlame: THREE.Mesh | null = null;
@@ -5274,6 +5299,9 @@ export function mountRace(host: HTMLElement) {
   let pitRoot: THREE.Group | null = null;
   const servicePoint = new THREE.Vector3();
   let serviceS = 0;
+  /** The workshop comes right after this fuel stop. */
+  let repairNext = false;
+  const careSaid = { fuel: true, body: true };
   let fuelWarned = false;
   const pitSignMats = new Map<string, THREE.SpriteMaterial>();
 
@@ -5430,7 +5458,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   function kitNow(): Kit {
-    return { wallet, fuel, condition, food, nitro, patience, fresh, errand, tyres: workshop.tyres, oil: workshop.oil };
+    return { wallet, fuel, condition, food, nitro, steady, patience, fresh, errand, tyres: workshop.tyres, oil: workshop.oil };
   }
 
   function bayHere() {
@@ -5442,7 +5470,7 @@ export function mountRace(host: HTMLElement) {
 
   function openService(bay: Bay) {
     const deals = dealsFor(bay.kind, kitNow(), workshop.parts, bay.cart);
-    const title = bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
+    const title = bay.cart === "fish" ? "مطعم السمك" : bay.cart === "koshary" ? "كشري الأسطى" : BAY_NAME[bay.kind];
     usedBay = bay.id;
     if (!deals.length) {
       shout(bay.kind === "gas" ? "التانك مليان" : bay.kind === "fix" ? "المكنة سليمة" : "الشبع كامل", 0.9);
@@ -5451,6 +5479,7 @@ export function mountRace(host: HTMLElement) {
     }
     openBay = bay;
     if (bay.cart === "koshary") speak("اتفضل يا أسطى، أحلى كشري في مصر", "man", "glad");
+    if (bay.cart === "fish") speak(FISH_WELCOME, "man", "glad", "السمّاك");
     if (player) player.speed = 0;
     dropKeys();
     stopHint.classList.add("is-hidden");
@@ -5486,7 +5515,7 @@ export function mountRace(host: HTMLElement) {
       const deal = deals.find((item) => item.id === chosen);
       const next = deal && buyDeal(kitNow(), deal);
       if (!deal || !next) return;
-      ({ wallet, fuel, condition, food, nitro, patience, fresh, errand } = next);
+      ({ wallet, fuel, condition, food, nitro, steady, patience, fresh, errand } = next);
       workshop.tyres = next.tyres;
       workshop.oil = next.oil;
       if (taxiStep === "drop" && patience > 0) {
@@ -5521,8 +5550,12 @@ export function mountRace(host: HTMLElement) {
   /** Paid or not, a workshop or fuel errand ends here and the shift goes on. */
   function leaveService() {
     const fixed = taxiStep === "shop" && usedBay.startsWith("fix@");
-    if (fixed && fuel < 18 && wallet > 0 && !pedals()) showService("gas");
-    else if (fixed || (taxiStep === "gas" && usedBay.startsWith("gas@"))) resumeShift();
+    const fuelled = taxiStep === "gas" && usedBay.startsWith("gas@");
+    if (fuelled && repairNext) {
+      repairNext = false;
+      showService("shop");
+    } else if (fixed && fuel < 18 && wallet > 0 && !pedals()) showService("gas");
+    else if (fixed || fuelled) resumeShift();
   }
 
   function watchBays(dt: number) {
@@ -5583,11 +5616,17 @@ export function mountRace(host: HTMLElement) {
 
   function openPit(force: boolean) {
     if (!pitPads.length) buildStations();
-    if (force || condition < 42) {
+    const repair = force || condition < BODY_LOW;
+    // Fuel first when both are due: an empty tank would crawl all the way from the workshop.
+    if (fuel < FUEL_LOW + 8 && !pedals() && wallet > 0) {
+      repairNext = repair;
+      showService("gas");
+      return;
+    }
+    if (repair) {
       showService("shop");
       return;
     }
-    if (fuel < 24 && !pedals()) shout("ادخل البنزينة وكمل الوردية", 0.9);
     rollOffers();
   }
 
@@ -6886,9 +6925,10 @@ export function mountRace(host: HTMLElement) {
     }
     if (busNext.textContent !== hint) busNext.textContent = hint;
     const pads = pitPads.filter((pad) => pad.kind === "gas");
-    const pump = fuel < 22 ? pads[nextBay(me.along, pads.map((pad) => pad.s), len)] : undefined;
+    const shops = pitPads.filter((pad) => pad.kind === "fix");
+    const pump = fuel < FUEL_LOW ? pads[nextBay(me.along, pads.map((pad) => pad.s), len)] : condition < BODY_LOW ? shops[nextBay(me.along, shops.map((pad) => pad.s), len)] : undefined;
     const cart = hungry ? nearestFood() : null;
-    if (pump) pointArrow(gasAim.set(pump.x, 0, pump.z), 0x2f6b3a);
+    if (pump) pointArrow(gasAim.set(pump.x, 0, pump.z), pump.kind === "fix" ? 0xc45512 : 0x2f6b3a);
     else if (cart && Math.hypot(me.x - cart.x, me.z - cart.z) < 30) pointArrow(gasAim.set(cart.x, 0, cart.z), 0x9c2f2a);
     else if (goal && microNear > 4) pointArrow(gasAim, goal.color);
     else taxiArrow.visible = false;
@@ -6961,9 +7001,10 @@ export function mountRace(host: HTMLElement) {
     }
     if (busNext.textContent !== hintText) busNext.textContent = hintText;
     const pads = pitPads.filter((pad) => pad.kind === "gas");
-    const pump = fuel < 22 ? pads[nextBay(me.along, pads.map((pad) => pad.s), COURSE.length)] : undefined;
+    const shops = pitPads.filter((pad) => pad.kind === "fix");
+    const pump = fuel < FUEL_LOW ? pads[nextBay(me.along, pads.map((pad) => pad.s), COURSE.length)] : condition < BODY_LOW ? shops[nextBay(me.along, shops.map((pad) => pad.s), COURSE.length)] : undefined;
     const cart = hungry ? nearestFood() : null;
-    if (pump) pointArrow(gasAim.set(pump.x, 0, pump.z), 0x2f6b3a);
+    if (pump) pointArrow(gasAim.set(pump.x, 0, pump.z), pump.kind === "fix" ? 0xc45512 : 0x2f6b3a);
     else if (cart && Math.hypot(me.x - cart.x, me.z - cart.z) < 30) pointArrow(gasAim.set(cart.x, 0, cart.z), 0x9c2f2a);
     else if (goal && at !== next) pointArrow(gasAim.set(goal.x, 0, goal.z), goal.color);
     else taxiArrow.visible = false;
@@ -7268,7 +7309,10 @@ export function mountRace(host: HTMLElement) {
       if (!lastCall && taxiStep === "drop") shout("الوردية خلصت · وصّل آخر زبون", 1.6);
       lastCall = true;
     }
-    if (!handling && !lesson) food = Math.max(0, food - FOOD_USE * dt);
+    if (!handling && !lesson) {
+      food = Math.max(0, food - FOOD_USE * (steady > 0 ? STEADY_SHARE : 1) * dt);
+      steady = Math.max(0, steady - dt);
+    }
     if (food >= FOOD_LOW) hungry = false;
     if (!hungry && food < FOOD_LOW) {
       hungry = true;
@@ -7339,6 +7383,15 @@ export function mountRace(host: HTMLElement) {
       shout("البنزين خلّص، ادخل البنزينة على اليمين", 0.9);
     }
     if (fuel > 12) fuelWarned = false;
+    // One word each time a mark is passed, early enough to reach the next station.
+    if (fuel < FUEL_LOW && careSaid.fuel && !pedals()) {
+      careSaid.fuel = false;
+      shout("البنزين قرّب يخلص · عدّي على بنزينة", 1.8);
+    } else if (fuel > FUEL_LOW + 15) careSaid.fuel = true;
+    if (condition < BODY_LOW && careSaid.body) {
+      careSaid.body = false;
+      shout("المركبة محتاجة صيانة · عدّي على الورشة", 1.8);
+    } else if (condition > BODY_LOW + 15) careSaid.body = true;
     watchBays(dt);
     if (openBay) return;
     farePop = Math.max(0, farePop - dt);
@@ -7392,7 +7445,7 @@ export function mountRace(host: HTMLElement) {
         rollOffers();
         return;
       }
-      if (fuel < 22 && !pedals()) {
+      if (fuel < FUEL_LOW && !pedals()) {
         const pads = pitPads.filter((pad) => pad.kind === "gas");
         const bay = pads[nextBay(me.along, pads.map((pad) => pad.s), COURSE.length)];
         if (bay) {
@@ -7488,6 +7541,8 @@ export function mountRace(host: HTMLElement) {
     player.root.add(flame);
     boostFlame = flame;
     nitro = 1;
+    steady = 0;
+    repairNext = false;
     boosting = false;
     lastPlace = 8;
     sayCd = 0;
@@ -7782,7 +7837,7 @@ export function mountRace(host: HTMLElement) {
         if (playMode === "taxi") {
           rollOffers();
           if (fuel < 24 && !pedals()) shout("البنزين ناقص، ادخل البنزينة وكمل", 1.1);
-          else if (condition < 42) shout("عدّي على الورشة والوردية مكملة", 1.1);
+          else if (condition < BODY_LOW) shout("عدّي على الورشة والوردية مكملة", 1.1);
           else shout(job === "bus" ? "حمّل من المحطات الملوّنة" : job === "micro" ? "حمّل من أي حتة في الشارع" : "اختار أول زبون", lineJob() ? 1.4 : 0.6);
         } else {
           shout("يلا بينا!");
@@ -7873,7 +7928,7 @@ export function mountRace(host: HTMLElement) {
     if (playMode === "taxi" && taxiStep === "drop" && drifting && !driftHeld) tripDrifts += 1;
     driftHeld = drifting;
     const mine = playMode === "taxi";
-    if (drifting) nitro = Math.min(1, nitro + dt * 0.22 * (mine ? nitroCharge(workshop.parts) : 1));
+    if (drifting && nitro < 1) nitro = Math.min(1, nitro + dt * 0.22 * (mine ? nitroCharge(workshop.parts) : 1));
     if (playMode === "taxi") {
       const before = workshop.tyres;
       workshop.tyres = Math.max(0, before - tyreWear(workshop.parts, player.speed, drifting, brake > 0, dt));
@@ -8035,7 +8090,8 @@ export function mountRace(host: HTMLElement) {
     }
     const strike = (actor: Actor) => {
       for (const hazard of hazards) {
-        if (hazard.hitCd > 0) continue;
+        // Food is up on the sidewalk, out of reach.
+        if (hazard.hitCd > 0 || isFood(hazard.kind)) continue;
         const gap = Math.hypot(actor.x - hazard.x, actor.z - hazard.z);
         if (gap > actor.radius + hazard.radius) continue;
         hazard.hitCd = 0.7;
@@ -8055,16 +8111,6 @@ export function mountRace(host: HTMLElement) {
             scratch(4, true);
             shake = Math.max(shake, 0.3);
             say("مطب!");
-          }
-        } else {
-          actor.speed *= 0.5;
-          const push = Math.hypot(actor.x - hazard.x, actor.z - hazard.z) || 1;
-          actor.x += ((actor.x - hazard.x) / push) * 0.55;
-          actor.z += ((actor.z - hazard.z) / push) * 0.55;
-          if (actor === player) {
-            scratch(7);
-            shake = Math.max(shake, 0.45);
-            say(hazard.kind === "koshary" ? "خد بالك من عربية الكشري!" : hazard.kind === "liver" ? "خد بالك من عربية الكبدة!" : "خد بالك من عربية الفول!");
           }
         }
       }
@@ -8137,7 +8183,8 @@ export function mountRace(host: HTMLElement) {
       boostFlame.visible = boosting;
       boostFlame.scale.set(1, 0.6 + nitro, 1 + (boosting ? 0.8 : 0));
     }
-    nitroFill.style.width = `${Math.round(nitro * 100)}%`;
+    nitroFill.style.width = `${Math.round(Math.min(1, nitro) * 100)}%`;
+    nitroFill.classList.toggle("is-extra", nitro > 1);
 
     const ahead = racePlace(me.along, rivals, 0.6) - 1;
     crowdFocus.active = true;
