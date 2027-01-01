@@ -3782,3 +3782,119 @@ a.download {
     max-width: 92%;
   }
 }
+
+/* Help on the road */
+.tow-key {
+  position: absolute;
+  left: 50%;
+  bottom: 12rem;
+  z-index: 6;
+  transform: translateX(-50%);
+  min-height: 2.9rem;
+  padding: 0 1.2rem;
+  border: 1px solid #ffe89a;
+  border-radius: 999px;
+  background: linear-gradient(#ffe07a, #f6a92c);
+  color: #331d03;
+  font: inherit;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.tow-key.is-hidden,
+.tow-film.is-hidden {
+  display: none;
+}
+
+.tow-film {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #171b24;
+  color: #fff;
+}
+
+.tow-film p {
+  margin: 1.2rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.tow-truck {
+  position: relative;
+  display: block;
+  width: 20rem;
+  height: 8.5rem;
+  margin: auto;
+  border-bottom: 3px solid #5a6070;
+  animation: tow-go 2.6s ease-in-out both;
+}
+
+.tow-truck img {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 2.25rem;
+  width: 9.5rem;
+}
+
+.tow-truck b {
+  position: absolute;
+  right: 0;
+  bottom: 2.1rem;
+  width: 13rem;
+  height: 0.8rem;
+  border-radius: 0.2rem;
+  background: #ffc94d;
+}
+
+.tow-truck u {
+  position: absolute;
+  left: 1.4rem;
+  bottom: 1.3rem;
+  width: 5.2rem;
+  height: 4.3rem;
+  border-radius: 1.4rem 0.4rem 0.3rem 0.5rem;
+  background: linear-gradient(100deg, #9fd0ea 0 42%, #c8281e 42%) 0 0.5rem / 100% 46% no-repeat, #c8281e;
+}
+
+.tow-truck s {
+  position: absolute;
+  left: 2.6rem;
+  bottom: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0.45rem solid #0c0e13;
+  border-radius: 50%;
+  background: #c9ced6;
+}
+
+.tow-truck s + s {
+  left: auto;
+  right: 2.6rem;
+}
+
+@keyframes tow-go {
+  0% {
+    transform: translateX(70vw);
+  }
+
+  30%,
+  62% {
+    transform: none;
+  }
+
+  100% {
+    transform: translateX(-80vw);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tow-truck {
+    animation: none;
+  }
+}
