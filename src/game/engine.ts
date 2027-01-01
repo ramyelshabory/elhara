@@ -478,7 +478,7 @@ export function mountRace(host: HTMLElement) {
   hud.innerHTML =
     "<div class='race-chip'><div><span data-k='place-label'>المركز</span><strong data-k='place'>—</strong></div><div><span data-k='dist-label'>المسافة</span><strong data-k='dist'>—</strong></div></div>" +
     "<button type='button' class='pause-btn' data-act='pause'>إيقاف</button>" +
-    "<div class='radio'><b>راديو الحارة</b><span data-k='track'>يا سلام على السرعة</span></div>" +
+    "<div class='radio'><b>اليوم لايف</b><span data-k='track'>يا سلام على السرعة</span></div>" +
     "<div class='bus-seats is-hidden' data-k='bus-seats'><b data-k='bus-count'></b><i aria-hidden='true'></i><span data-k='bus-next'></span></div>" +
     "<div class='fare-chip is-hidden'><b data-k='fare-who'>زبون</b><span data-k='fare-where'></span></div>" +
     "<div class='radar-wrap'><canvas data-k='radar' width='180' height='180'></canvas></div>" +

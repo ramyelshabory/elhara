@@ -1,6 +1,6 @@
-import { DUCK, RADIO_LINES, RADIO_NAMES, SONGS, makeProgramme, radioClip, type Place, type RadioMode } from "./radio.ts";
+import { DUCK, RADIO_LINES, RADIO_NAMES, SONGS, makeProgramme, radioClip, type Heard, type Place, type RadioMode, type Say } from "./radio.ts";
 
-const KEY = "hara-jokes";
+const KEY = "hara-laughs";
 const MUSIC = { host: 0.3, songs: 0.5 } as const;
 /** Music between two things he says, in seconds. */
 const REST = 4.5;
@@ -23,11 +23,12 @@ export function mountRadio(host: HTMLElement, from: Sources) {
   strip.innerHTML = `<b>📻 ${RADIO_NAMES.host}</b><span></span>`;
   host.append(strip);
   const words = strip.querySelector("span")!;
+  const title = strip.querySelector("b")!;
 
-  let kept: number[] = [];
+  let kept: Heard | undefined;
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    if (Array.isArray(saved)) kept = saved.filter((n): n is number => typeof n === "number");
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Heard> | null;
+    if (Array.isArray(saved?.jokes) && Array.isArray(saved.riddles)) kept = { jokes: saved.jokes, riddles: saved.riddles };
   } catch {
     /* a new round */
   }
@@ -55,7 +56,10 @@ export function mountRadio(host: HTMLElement, from: Sources) {
   let said: AudioBufferSourceNode | null = null;
   let songNo = Math.floor(Math.random() * SONGS.length);
   let asking = false;
-  let queue: string[] = [];
+  let queue: Say[] = [];
+  /** Seconds left to think about the riddle that was just asked. */
+  let thinking = 0;
+  let pause = 0;
   let rest = 1.2;
   let left = 0;
   let waiting = 0;
@@ -118,12 +122,15 @@ export function mountRadio(host: HTMLElement, from: Sources) {
     said = null;
     left = 0;
     waiting = 0;
+    thinking = pause = 0;
     queue = [];
     strip.classList.add("is-hidden");
   };
 
-  const say = (text: string) => {
+  const say = ({ text, think, label }: Say) => {
     words.textContent = text;
+    title.textContent = label ? `✅ ${label}` : think ? "🤔 فزورة" : `📻 ${RADIO_NAMES.host}`;
+    pause = think ?? 0;
     strip.classList.toggle("is-hidden", from.hidden());
     // Time to read it, if no sound comes.
     left = 1.8 + text.length * 0.072;
@@ -180,9 +187,18 @@ export function mountRadio(host: HTMLElement, from: Sources) {
         waiting -= dt;
         return;
       }
+      if (thinking > 0) {
+        thinking -= dt;
+        if (thinking > 0) return;
+      }
       if (speaking) {
         left -= dt;
         if (left > 0) return;
+        if (pause > 0) {
+          thinking = pause;
+          pause = 0;
+          return;
+        }
         if (!queue.length) {
           strip.classList.add("is-hidden");
           rest = REST;
@@ -194,7 +210,7 @@ export function mountRadio(host: HTMLElement, from: Sources) {
         return;
       }
       if (news.length && !from.talking()) {
-        say(news.shift()!);
+        say({ text: news.shift()! });
         return;
       }
       rest -= dt;
@@ -205,8 +221,7 @@ export function mountRadio(host: HTMLElement, from: Sources) {
       } catch {
         /* ignore quota */
       }
-      const next = queue[1];
-      if (next && ctx) void load(ctx, radioClip(next));
+      for (const next of queue.slice(1)) if (ctx) void load(ctx, radioClip(next.text));
       say(queue.shift()!);
     },
     state: () => ({ mode: on, text: words.textContent, shown: !strip.classList.contains("is-hidden"), left, music: music?.gain.value ?? 0, song: !!song }),
