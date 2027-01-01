@@ -1,7 +1,7 @@
 import { riderFrom, riderVoice } from "./rider-lines.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GUEST_FARE, SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, guestPays, perkMark, sendAcross, sendFar, sendToGiza, settleFare, shiftClock, trafficForStage } from "./fare-rules.ts";
+import { GUEST_FARE, SHIFT_SECONDS, baseFare, cargoFare, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, guestPays, perkMark, sendAcross, sendFar, sendOnRing, tripFare, sendToGiza, settleFare, shiftClock, trafficForStage } from "./fare-rules.ts";
 
 const quiet = { seconds: 10, hits: 0, drifts: 0, horned: false };
 
@@ -131,8 +131,22 @@ test("the country road has trips of five to eight hundred meters, and some cross
   const far = dealOffers(4).map((offer, i) => sendFar(offer, i)).filter((offer) => offer.meters > 400);
   assert.ok(far.length >= 3);
   for (const offer of far) assert.ok(offer.meters >= 500 && offer.meters <= 800 && offer.clock > 100);
-  const across = sendAcross(dealOffers(4)[0]!, "haram", 200, 430, 1);
+  const across = sendAcross(dealOffers(4)[0]!, ["haram"], 630, 430, 1);
   assert.equal(across.meters, 630);
   assert.equal(across.dest, "الأهرامات");
-  assert.deepEqual(across.via, { road: "haram", rest: 430 });
+  assert.deepEqual(across.via, { way: ["haram"], rest: 430 });
+});
+
+test("the ring road pays by the kilometer, to an exit or into the town behind it", () => {
+  const offer = dealOffers(4)[0]!;
+  const stop = sendOnRing(offer, { exit: 3, road: null }, 1300, 0, 1);
+  assert.equal(stop.dest, "نزلة التجمع الخامس");
+  assert.equal(stop.via, undefined);
+  assert.equal(tripFare({ ...stop, party: 1 }), 651);
+  const town = sendOnRing(offer, { exit: 2, road: "road9" }, 900, 200, 1);
+  assert.deepEqual(town.via, { way: ["road9"], rest: 200 });
+  assert.equal(town.dest, "المعادي");
+  // The slowest tuk-tuk makes it in time.
+  for (const trip of [stop, town]) assert.ok(trip.meters / 10.2 < trip.clock);
+  assert.match(sendAcross(offer, ["ring", "ninety"], 1200, 200, 1).ask, /الدائري/);
 });

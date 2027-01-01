@@ -2,7 +2,7 @@ import type { Lot, Theme } from "./facade-kit.ts";
 import type { StreetBox } from "./street-kit.ts";
 import { GATE_SHARE } from "./giza.ts";
 import { CROSS, nearSignal, placeSignals } from "./signals.ts";
-import { JUNCTIONS, MOUTH, ROAD_NAMES, isLinked, nearJunction, placeJunction } from "./junction.ts";
+import { EXITS, MOUTH, ROAD_NAMES, isLinked, layOpenings, nearOpening, type Opening } from "./junction.ts";
 import type { WaterZone } from "./water.ts";
 
 type Knot = { x: number; z: number };
@@ -12,6 +12,8 @@ export type Track = { id: string; name: string; detail: string; half: number; th
 export const LANE = 3;
 export const STREET = LANE * 2;
 export const BIG_ROAD = LANE * 2.5;
+/** Seven lanes one way. */
+const HIGHWAY = LANE * 3.5;
 
 const loop = (...points: Array<[number, number]>): Knot[] => [...points, points[0]!].map(([x, z]) => ({ x, z }));
 
@@ -141,6 +143,21 @@ CAIRO_TRACKS.push({
   knots: loop([0, 260], [0, 180], [0, 100], [2, 20], [-3, -60], [-2, -140], [3, -220], [2, -300], [16, -345], [75, -372], [134, -345], [148, -300], [147, -220], [152, -140], [150, -60], [147, 20], [150, 100], [149, 180], [150, 260], [134, 305], [75, 332], [16, 305]),
 });
 
+/** An oval of four kilometers, driven the other way round, so the towns and their exits are on the right, outside it. */
+CAIRO_TRACKS.push({
+  id: "ring",
+  theme: "ring",
+  name: "الطريق الدائري",
+  detail: "٧ حارات | ٤٠٠٠ متر | ٦ نزلات",
+  half: HIGHWAY,
+  stops: ["الشيخ زايد", "المريوطية", "الهرم", "المنيب", "المعادي", "التجمع", "السلام", "شبرا"],
+  traffic: ["car-city", "micro-line", "car-taxi", "suv-white", "pickup-fruit", "car-muscle", "micro-line", "suv-black", "car-city", "car-taxi"],
+  knots: loop(...Array.from({ length: 56 }, (_, i): [number, number] => {
+    const turn = (i / 56) * Math.PI * 2;
+    return [Math.round(Math.cos(turn) * 7010) / 10, Math.round(-Math.sin(turn) * 5680) / 10];
+  })),
+});
+
 export type StreetPlan = {
   /** How far the buildings stand back on the left and on the right, past the usual sidewalk. */
   setback: [number, number];
@@ -164,12 +181,19 @@ export type StreetPlan = {
   /** Traffic lights, in meters along the street. */
   signals: number[];
   /** Where this road meets the others. */
-  junction: number | null;
+  openings: Opening[];
+  /** A stretch over water, where nobody can stop. */
+  bridge?: { from: number; to: number };
+  /** When set, people, carts and stands keep to these places. */
+  busy?: ReadonlyArray<{ from: number; to: number }>;
   cartGap: number;
 };
 
 /** Where the brick villages stand on the country road, as shares of the lap. */
 export const VILLAGES = [{ from: 0.215, to: 0.285 }, { from: 0.69, to: 0.77 }] as const;
+
+/** Where the brick blocks come close to the ring road. */
+const RING_TOWNS = [{ from: 0.055, to: 0.15 }, { from: 0.345, to: 0.43 }, { from: 0.49, to: 0.58 }, { from: 0.65, to: 0.74 }, { from: 0.8, to: 0.85 }] as const;
 
 const CONCRETE = 0xc9c5bc;
 const GRASS = 0x5f9a4a;
@@ -186,7 +210,7 @@ function wobble(index: number) {
 export function planStreet(theme: Theme, half: number, length: number, at: (s: number) => Spot, taken: (s: number) => boolean = () => false): StreetPlan {
   const plan: StreetPlan = {
     setback: [0, 0], avoid: [], bands: [], dashes: [], boxes: [], rounds: [], trees: [], boards: [], billboards: [], movers: [], parked: [], wires: [],
-    crowd: { left: true, cap: 180 }, lampTall: false, cartGap: 56, signals: [], junction: null,
+    crowd: { left: true, cap: 180 }, lampTall: false, cartGap: 56, signals: [], openings: [],
   };
   const point = (s: number, off: number, along = 0) => {
     const p = at(s);
@@ -244,30 +268,32 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
   };
 
   if (isLinked(theme)) {
-    // The square where three roads meet: a side road on both hands, and signs that say where each one goes.
-    const s = placeJunction(theme, length, (m) => at(m).yaw, taken);
-    plan.junction = s;
-    const ends = JUNCTIONS[theme];
-    const long = 42;
-    for (const side of [-1, 1]) {
-      const to = side > 0 ? ends.right : ends.left;
-      plan.avoid.push(lotAt(point(s, side * (half + long / 2)), long, MOUTH * 2 + 1.6));
-      box(s, side * (half + long / 2), 0.09, long, 0.17, MOUTH * 2, ASPHALT);
-      for (const edge of [-1, 1]) {
-        box(s, side * (half + long / 2 + 1), 0.16, long - 2, 0.26, 0.3, 0xe8e4da, 0, edge * (MOUTH + 0.15));
-        for (let k = 0; k < 4; k++) post(s, side * (half + 2.6 + k * 4.5), 0.5, 0.14, 1, k % 2 ? 0xf4f4f0 : 0xd23c2a, edge * (MOUTH + 0.5));
+    // A side road on one hand or on both, and signs that say where each one goes.
+    plan.openings = layOpenings(theme, length, (m) => at(m).yaw, taken);
+    for (const { s, left, right } of plan.openings) {
+      for (const [side, to] of [[-1, left], [1, right]] as const) {
+        if (!to) continue;
+        // There is little room between the two sides of the narrow streets.
+        const long = left && right ? 42 : theme === "road9" ? 24 : 36;
+        plan.avoid.push(lotAt(point(s, side * (half + long / 2)), long, MOUTH * 2 + 1.6));
+        box(s, side * (half + long / 2), 0.09, long, 0.17, MOUTH * 2, ASPHALT);
+        for (const edge of [-1, 1]) {
+          box(s, side * (half + long / 2 + 1), 0.16, long - 2, 0.26, 0.3, 0xe8e4da, 0, edge * (MOUTH + 0.15));
+          for (let k = 0; k < 4; k++) post(s, side * (half + 2.6 + k * 4.5), 0.5, 0.14, 1, k % 2 ? 0xf4f4f0 : 0xd23c2a, edge * (MOUTH + 0.5));
+        }
+        for (let k = 0; k < Math.floor((long - 2) / 4.6); k++) box(s, side * (half + 2.5 + k * 4.6), 0.18, 2.2, 0.02, 0.16, 0xf4f4f0);
+        // The name of the next road stands over its mouth.
+        for (const edge of [-1, 1]) box(s, side * (half + 14), 3.2, 0.3, 6.4, 0.3, 0x8f959b, 0, edge * (MOUTH + 0.6));
+        box(s, side * (half + 14), 6.3, 0.2, 0.2, MOUTH * 2 + 1.4, 0x9aa0a6);
+        const p = point(s, side * (half + 13.8));
+        plan.boards.push({ lines: [ROAD_NAMES[to]], x: p.x, y: 5.5, z: p.z, yaw: p.yaw - (side * Math.PI) / 2, w: 8.4, h: 1.5, bg: "#123f7a", ink: "#ffffff" });
+        if (!taken(s - 13) && theme !== "ring") for (const k of [-1, 1]) tree(s + k * 11, side * (half + 1.8), "palm", 1);
       }
-      for (let k = 0; k < 8; k++) box(s, side * (half + 2.5 + k * 4.6), 0.18, 2.2, 0.02, 0.16, 0xf4f4f0);
-      // The name of the next road stands over its mouth.
-      for (const edge of [-1, 1]) box(s, side * (half + 14), 3.2, 0.3, 6.4, 0.3, 0x8f959b, 0, edge * (MOUTH + 0.6));
-      box(s, side * (half + 14), 6.3, 0.2, 0.2, MOUTH * 2 + 1.4, 0x9aa0a6);
-      const p = point(s, side * (half + 13.8));
-      plan.boards.push({ lines: [ROAD_NAMES[to]], x: p.x, y: 5.5, z: p.z, yaw: p.yaw - (side * Math.PI) / 2, w: 8.4, h: 1.5, bg: "#123f7a", ink: "#ffffff" });
-      if (!taken(s - 13)) for (const k of [-1, 1]) tree(s + k * 11, side * (half + 1.8), "palm", 1);
+      if (left && right) gantry(s - 34, [[`${ROAD_NAMES[left]} ←`], [`↑ ${ROAD_NAMES[theme]}`], [`→ ${ROAD_NAMES[right]}`]]);
+      else if (right) gantry(s - 34, [[`↑ ${ROAD_NAMES[theme]}`], [`→ ${ROAD_NAMES[right]}`]]);
     }
-    gantry(s - 34, [[`${ROAD_NAMES[ends.left]} ←`], [`↑ ${ROAD_NAMES[theme]}`], [`→ ${ROAD_NAMES[ends.right]}`]]);
   }
-  const cross = (s: number) => plan.junction !== null && nearJunction(s, plan.junction, length);
+  const cross = (s: number) => nearOpening(s, plan.openings, length);
 
   if (theme === "country") {
     plan.crowd = { left: false, cap: 46 };
@@ -313,7 +339,7 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
       for (const [near, deep] of [[half + 8.5, 24], [half + 34.5, 20]] as const) {
         const kind = Math.floor(wobble(i * 5 + near) * 4);
         const mid = near + deep / 2;
-        if (plan.junction !== null && Math.abs(s - plan.junction) < plot / 2 + 9) continue;
+        if (plan.openings.some((item) => Math.abs(s - item.s) < plot / 2 + 9)) continue;
         box(s, mid, 0.05, deep, 0.16, plot - 2.4, [0x5faa3c, 0x6b5a34, 0xd2b04a, 0x6e5238][kind]!);
         box(s, mid, 0.03, deep, 0.12, 1.1, 0x4f7f86, 0, plot / 2 - 0.4);
         if (kind === 0) for (let k = 0; k < 5; k++) box(s, near + 2 + k * (deep / 5), 0.16, 0.35, 0.1, plot - 3, 0x74bf4a);
@@ -357,6 +383,104 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     sign(length * 0.53, ["القاهرة ٣٠ كم"], "#0b6b45");
     sign(length * 0.84, ["مزلقان", "انتبه"], "#123f7a");
     nameplate(20, ["الطريق الزراعي", "القاهرة - الإسكندرية"], half + 1.4);
+  }
+
+  if (theme === "ring") {
+    const leg = length / EXITS.length;
+    const exitS = (i: number) => plan.openings[i]!.s;
+    plan.lampTall = true;
+    plan.crowd = { left: false, cap: 60 };
+    plan.setback = [18.4, 12];
+    plan.only = RING_TOWNS;
+    // People stand where somebody may stop: by the station and past the exit.
+    plan.busy = plan.openings.map((item) => ({ from: item.s - 62, to: item.s + 66 }));
+    plan.bridge = { from: leg * 1.72, to: leg * 1.94 };
+    const river = (s: number) => s > leg * 1.72 && s < leg * 1.94;
+    const SAND = 0xc2a878;
+    plan.bands.push(
+      { from: half + 2.5, to: half + 14.6, y: 0.04, color: SAND },
+      { from: -half, to: -half - 2.4, y: 0.16, color: CONCRETE },
+      { from: -half - 2.4, to: -half - 2.7, y: 0.17, color: 0xf0c014 },
+      { from: -half - 2.7, to: -half - 18, y: 0.05, color: ASPHALT },
+      { from: -half - 18, to: -half - 21, y: 0.1, color: SAND },
+    );
+    plan.dashes.push(-half - 5.8, -half - 8.9, -half - 12, -half - 15);
+    plan.movers.push({ kind: "cars", offset: -half - 7.3, y: 0, speed: -16, count: 9 }, { kind: "cars", offset: -half - 13.4, y: 0, speed: -12, count: 9 });
+    for (let s = 3; s < length; s += 6) {
+      // Concrete between the two ways, and steel on the outside, open at the exits.
+      box(s, -half - 1.2, 0.62, 0.34, 0.95, 6.12, 0xd6d2c9);
+      box(s, -half - 1.2, 0.28, 0.7, 0.4, 6.12, 0xc4c0b6);
+      if (cross(s)) continue;
+      if (river(s)) {
+        for (const off of [half + 2.75, -half - 18.3]) {
+          box(s, off, 0.5, 0.3, 0.9, 6.1, 0xf0ece0);
+          box(s, off, 1.25, 0.1, 0.1, 6.1, 0x3f7fa8);
+        }
+      } else {
+        box(s, half + 2.75, 0.74, 0.07, 0.32, 6.1, 0xb4babf);
+        post(s, half + 2.85, 0.4, 0.12, 0.8, 0x8d9499);
+      }
+    }
+    // The river under the road.
+    for (const [off, wide] of [[half + 64, 122], [-half - 80, 122]] as const) {
+      const from = leg * 1.74;
+      const long = leg * 0.18;
+      box(from + long / 2, off, -0.01, wide, 0.12, long, 0x2c6a72);
+      for (const edge of [-1, 1]) box(from + long / 2, off, 0.03, wide, 0.12, 5, 0x5f8f3a, 0, edge * (long / 2 + 2));
+      plan.avoid.push(lotAt(point(from + long / 2, off), wide, long + 8));
+    }
+    board(leg * 1.71, half + 3.6, 3, 3, 1.1, ["نهر النيل"], "#123f7a", "#ffffff", 0, true);
+    for (const a of [-1.2, 1.2]) post(leg * 1.71, half + 3.6 + a, 1.5, 0.1, 3, 0x8f959b);
+    // Far outside by the Haram exit, over empty sand.
+    for (const [s, off, base, high] of [[exitS(1) + 118, half + 78, 62, 42], [exitS(1) + 205, half + 98, 58, 39], [exitS(1) + 262, half + 74, 28, 18]] as const)
+      for (let k = 0; k < 14; k++) box(s, off, (high / 14) * (k + 0.5), base * (1 - k / 14), high / 14 + 0.05, base * (1 - k / 14), [0xd9b77c, 0xcfab70, 0xe0c088][k % 3]!, 0.5);
+    EXITS.forEach((to, i) => {
+      const s = exitS(i);
+      const name = ROAD_NAMES[to];
+      gantry(s - 250, [["↑ الطريق الدائري"], [`↑ ${ROAD_NAMES[EXITS[(i + 1) % EXITS.length]!]}`, "النزلة بعد الجاية"], [`→ ${name}`, "٢٥٠ متر"]]);
+      for (const a of [-1.5, 1.5]) post(s - 480, half + 4.2 + a, 1.9, 0.12, 3.8, 0x8f959b);
+      board(s - 480, half + 4.2, 3.6, 4.2, 1.8, [name, "٥٠٠ متر"], "#0b6b45", "#ffffff", 0, true);
+      // Arrows on the lane that slows down, and its thick broken line.
+      for (let k = 0; k < 9; k++) box(s - 12 - k * 10, half - LANE, 0.115, 0.3, 0.02, 5, 0xf4f4f0);
+      for (const back of [30, 58]) {
+        box(s - back, half - LANE / 2, 0.115, 0.22, 0.02, 2.6, 0xf4f4f0);
+        box(s - back + 1.5, half - LANE / 2 + 0.45, 0.115, 1, 0.02, 0.24, 0xf4f4f0);
+      }
+      // A road of the town goes over this one, half way to the next exit.
+      const b = s + leg * 0.43;
+      if (!river(b % length)) {
+        box(b, -6, 7.4, 92, 0.8, 9, 0xc4bfb4);
+        for (const edge of [-4.4, 4.4]) box(b, -6, 8.2, 92, 0.9, 0.24, 0xdad5ca, 0, edge);
+        for (const off of [half + 4.6, -half - 1.2, -half - 20]) {
+          box(b, off, 3.6, 1, 7.2, 5.4, 0xbab5aa);
+          if (off < 0) continue;
+          for (const y of [0.4, 0.9, 1.4]) box(b, off, y, 1.04, 0.25, 5.44, y === 0.9 ? 0x1a1a1a : 0xf0c014);
+        }
+        board(b - 4.7, 0, 7.5, 8, 1.1, [i % 2 ? "التزم الحارة بتاعتك" : "السرعة القصوى ٩٠"], "#123f7a", "#ffffff");
+        plan.avoid.push(lotAt(point(b, -6), 96, 11));
+      }
+      // Advertising on one leg, where the drivers look.
+      for (const more of [150, 420]) {
+        const a = (s + more) % length;
+        if (river(a)) continue;
+        post(a, half + 8, 4, 0.6, 8, 0x6b7177);
+        const p = point(a, half + 8);
+        box(a, half + 8, 10.2, 8.4, 4.4, 0.4, 0x2b2f33, -0.2);
+        plan.billboards.push({ x: p.x + Math.sin(p.yaw - 0.2) * 0.24, y: 10.2, z: p.z + Math.cos(p.yaw - 0.2) * 0.24, yaw: p.yaw - 0.2, w: 8, h: 4 });
+        plan.avoid.push(lotAt(p, 9, 5));
+      }
+    });
+    // Green plots outside before the farm road, and palms along the sand.
+    every(40, 14, (s, i) => {
+      if (cross(s) || river(s)) return;
+      const town = plan.only!.some((v) => s > length * v.from - 24 && s < length * v.to + 24);
+      if (s > leg * 4.3 && !town) {
+        box(s, half + 32, 0.05, 32, 0.16, 36, [0x5faa3c, 0xd2b04a, 0x4f8f2f][i % 3]!);
+        plan.avoid.push(lotAt(point(s, half + 32), 32, 36));
+      }
+      if (!taken(s)) tree(s, half + 5.4, i % 3 ? "palm" : "ficus", 0.95 + wobble(i) * 0.3);
+      if (i % 2) tree(s + 9, -half - 20, "palm", 0.95 + wobble(i + 50) * 0.3);
+    });
   }
 
   if (theme === "downtown") {
@@ -597,7 +721,7 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
       const [d, e, f] = [point(s, far), point(s + 15, far), point(s + 30, far)];
       for (const [m, n] of [[a, b], [b, c], [d, e], [e, f]] as const) plan.wires.push({ a: [m.x, 5.5, m.z], b: [n.x, 5.5, n.z] });
     });
-    plan.movers.push({ kind: "metro", offset: near, y: 0.3, speed: 13, count: 5 }, { kind: "metro", offset: far, y: 0.3, speed: -12, count: 5 });
+    plan.movers.push({ kind: "metro", offset: near, y: 0.3, speed: 13, count: 5 }, { kind: "metro", offset: far, y: 0.3, speed: -12, count: 9 });
     const byHall = (s: number) => [0.2, 0.68].some((share) => Math.abs(s - length * share) < 8);
     // Old ficus trees meet over the road.
     every(11, 3, (s, i) => {

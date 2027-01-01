@@ -36,7 +36,8 @@ import { MICRO_SEATS, callerSays, microDoor, microFare, microGoal, microSays, ne
 import { EYES, buildCabin, type CabinKind } from "./cabin";
 import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel, swimShare, type WaterZone } from "./water";
 import { COUNTRY_PACE, buildCountryRide, isCountryRide } from "./country-rides";
-import { MOUTH, ROAD_NAMES, inMouth, isLinked, nearJunction, sideTo, wayOut, type LinkedRoad } from "./junction";
+import { EXITS, MOUTH, ROAD_NAMES, inMouth, isLinked, nearOpening, openingTo, wayOut, type LinkedRoad, type Opening } from "./junction";
+import { RING_CARS, RING_SAVING, LONGEST, SET_DOWN, beyond, ringLeg, ringPace, ringTrip, waiting } from "./ring";
 import { chunkMeshes } from "./merge-static";
 import { addRating, average, opensVip, readRatings, tripStars } from "./rating";
 import { SPECIAL_FARE, afterRide, greeting, readBonds, regularOf, sendRegular } from "./regulars";
@@ -54,7 +55,7 @@ import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVi
 import { CAMERAS, CAMERA_NAMES, mountDashboard, type DashState } from "./dashboard";
 import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, pickFront, type Spot } from "./delivery";
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
-import { guestPays, sendToGiza, sendAcross, sendFar, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
+import { guestPays, sendToGiza, sendAcross, sendFar, sendOnRing, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { mountBackKey, mountQuit } from "./quit";
 import { menuPicture } from "./menu-icons";
@@ -404,8 +405,13 @@ function sampleAt(distance: number): CourseSample {
   let u = distance % length;
   if (u < 0) u += length;
   const samples = COURSE.samples;
+  // The last one before this place, found by halving: the ring road has more than a thousand.
   let i = 0;
-  while (i < samples.length - 1 && samples[i + 1]!.s < u) i++;
+  for (let high = samples.length - 1; i < high; ) {
+    const mid = (i + high + 1) >> 1;
+    if (samples[mid]!.s < u) i = mid;
+    else high = mid - 1;
+  }
   const a = samples[i]!;
   const b = samples[(i + 1) % samples.length]!;
   const span = b.s > a.s ? b.s - a.s : length - a.s + b.s;
@@ -2520,10 +2526,26 @@ export function mountRace(host: HTMLElement) {
     return new THREE.Mesh(geo, curtainMat);
   }
 
+  /** On the long roads things are kept in plots, so the ones far away are not drawn. Elsewhere it is all one plot. */
+  function plots<T extends { x: number; z: number }>(list: T[]) {
+    if (trackId !== "ring" && trackId !== "country") return [list];
+    const found = new Map<string, T[]>();
+    for (const item of list) {
+      const key = `${Math.round(item.x / 170)},${Math.round(item.z / 170)}`;
+      const plot = found.get(key);
+      if (plot) plot.push(item);
+      else found.set(key, [item]);
+    }
+    return [...found.values()];
+  }
+
   function placeFacades(kit: FacadeKit, adMaterials: THREE.Material[]) {
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
-    const fill = (geo: THREE.BufferGeometry, list: StreetBox[], material: THREE.Material) => {
+    const fill = (geo: THREE.BufferGeometry, all: StreetBox[], material: THREE.Material) => {
+      for (const list of plots(all)) fillPlot(geo, list, material);
+    };
+    const fillPlot = (geo: THREE.BufferGeometry, list: StreetBox[], material: THREE.Material) => {
       if (!list.length) return;
       const mesh = new THREE.InstancedMesh(geo, material, list.length);
       list.forEach((item, index) => {
@@ -2715,11 +2737,13 @@ export function mountRace(host: HTMLElement) {
       const mesh = place(["car-city", "car-taxi", "car-muscle"][i % 3]!, Array.from({ length: count }, () => ({ x: 0, y: -50, z: 0, yaw: 0 })), 0.13);
       if (!mesh) return;
       mesh.frustumCulled = false;
-      const span = mover.kind === "bridge" ? 74 : COURSE.length;
+      const span = mover.kind === "bridge" ? 74 : trackId === "ring" ? FLOW_VIEW : COURSE.length;
       flows.push({ mesh, offset: mover.offset, y: mover.y, speed: mover.speed, starts: Array.from({ length: count }, (_, k) => (span * (k + ((k * 7 + i * 3) % 5) * 0.12)) / count), bridge: mover.kind === "bridge" ? mover.s : undefined });
     });
   }
 
+  /** The stretch of the ring road that has cars going the other way. */
+  const FLOW_VIEW = 430;
   let streetClock = 0;
   function moveStreet(dt: number) {
     streetClock += dt;
@@ -2745,7 +2769,10 @@ export function mountRace(host: HTMLElement) {
           streetDummy.position.set(at.x + at.rx * x + at.tx * lane, flow.y, at.z + at.rz * x + at.tz * lane);
           streetDummy.rotation.set(0, at.yaw - (Math.PI / 2) * way, 0);
         } else {
-          const at = sampleAt(start + streetClock * flow.speed * (1 + (i % 3) * 0.04));
+          const gone = start + streetClock * flow.speed * (1 + (i % 3) * 0.04);
+          // Four kilometers would need a hundred cars, so the few there are stay around the player.
+          const back = (player?.along ?? 0) - 90;
+          const at = sampleAt(trackId === "ring" ? back + ((((gone - back) % FLOW_VIEW) + FLOW_VIEW) % FLOW_VIEW) : gone);
           streetDummy.position.set(at.x + at.rx * flow.offset, flow.y, at.z + at.rz * flow.offset);
           streetDummy.rotation.set(0, at.yaw + (flow.speed < 0 ? Math.PI : 0), 0);
         }
@@ -2764,7 +2791,7 @@ export function mountRace(host: HTMLElement) {
   let waterMove: ((time: number, dt: number) => void) | null = null;
 
   /** On a crossing with lights, or right before it. */
-  const atLights = (s: number) => nearSignal(s, street?.signals ?? [], COURSE.length) || (street?.junction != null && nearJunction(wrapS(s), street.junction, COURSE.length));
+  const atLights = (s: number) => nearSignal(s, street?.signals ?? [], COURSE.length) || nearOpening(wrapS(s), street?.openings ?? [], COURSE.length);
   const jam = () => RACE_TRACKS.find((track) => track.id === trackId)?.jam ?? 0;
   let lights: ReturnType<typeof buildSignals> | null = null;
 
@@ -2835,6 +2862,10 @@ export function mountRace(host: HTMLElement) {
       groundMat.color.setHex(0x6b9a42);
       roadMat.color.setHex(0x8b8b8c);
       sidewalkMat.color.setHex(0xcfb588);
+    } else if (theme === "ring") {
+      groundMat.color.setHex(0xc9ac78);
+      roadMat.color.setHex(0x86878a);
+      sidewalkMat.color.setHex(0xcfc7b6);
     } else if (theme === "shubra") {
       groundMat.color.setHex(0x9c8462);
       roadMat.color.setHex(0x77736e);
@@ -3040,8 +3071,17 @@ export function mountRace(host: HTMLElement) {
     edgeLine(ROAD_HALF - 0.32, 0.28, 0.09);
     edgeLine(-(ROAD_HALF - 0.32), 0.28, 0.09);
 
+    const dashes: Array<{ x: number; z: number; yaw: number }> = [];
     function paintDashes(offset: number, stride: number, phase: number, width: number, length: number) {
       const lineSamples = COURSE.samples;
+      if (trackId === "ring" || trackId === "country") {
+        // One mesh for all the lines of a plot, made when the last line is known.
+        for (let i = phase; i < lineSamples.length; i += stride) {
+          const point = lineSamples[i]!;
+          dashes.push({ x: point.x + point.rx * offset, z: point.z + point.rz * offset, yaw: point.yaw });
+        }
+        return;
+      }
       const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(width, 0.02, length), lineMat, Math.ceil(lineSamples.length / stride) + 1);
       let n = 0;
       for (let i = phase; i < lineSamples.length; i += stride) {
@@ -3062,6 +3102,21 @@ export function mountRace(host: HTMLElement) {
     const lanes = Math.round((ROAD_HALF * 2) / LANE);
     for (let lane = 1; lane < lanes; lane++) paintDashes(-ROAD_HALF + (lane * ROAD_HALF * 2) / lanes, 2, lane % 2, 0.16, 2.2);
     for (const offset of plan.dashes) paintDashes(offset, 2, 1, 0.16, 2.2);
+    if (dashes.length) {
+      // Flat, since nobody sees the sides of a line.
+      const shape = new THREE.PlaneGeometry(0.16, 2.2).rotateX(-Math.PI / 2);
+      for (const plot of plots(dashes)) {
+        const mesh = new THREE.InstancedMesh(shape, lineMat, plot.length);
+        plot.forEach((dash, i) => {
+          dummy.position.set(dash.x, 0.11, dash.z);
+          dummy.rotation.set(0, dash.yaw, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        });
+        city.add(mesh);
+      }
+    }
 
     const zebraAt = sampleAt(1.5);
     const stripes = Math.max(8, Math.floor((ROAD_HALF - 0.5) / 0.55));
@@ -3106,11 +3161,12 @@ export function mountRace(host: HTMLElement) {
       persons.push(person);
     }
 
+    const lively = (s: number) => !plan.busy || plan.busy.some((part) => s > part.from && s < part.to);
     const crowdCap = Math.min(plan.crowd.cap, quality === "low" ? 72 : quality === "high" ? 180 : 120);
     const crowdStep = quality === "low" ? 6 : 3;
     for (let i = 0; i < samples.length && persons.length < crowdCap; i += crowdStep) {
       const point = samples[i]!;
-      if (isWet(WATER, point.z, 5)) continue;
+      if (isWet(WATER, point.z, 5) || !lively(point.s)) continue;
       for (const side of plan.crowd.left ? ([-1, 1] as const) : ([1] as const)) {
       if (persons.length >= crowdCap) break;
         const along = (rand() - 0.5) * 1.4;
@@ -3194,7 +3250,7 @@ export function mountRace(host: HTMLElement) {
       const plots = new Map<string, StreetPlan["trees"]>();
       for (const tree of trees) {
         if (tree.kind !== kind) continue;
-        const key = theme === "country" ? `${Math.round(tree.x / 150)},${Math.round(tree.z / 110)}` : "";
+        const key = theme === "country" || theme === "ring" ? `${Math.round(tree.x / 150)},${Math.round(tree.z / 110)}` : "";
         const list = plots.get(key);
         if (list) list.push(tree);
         else plots.set(key, [tree]);
@@ -3234,13 +3290,16 @@ export function mountRace(host: HTMLElement) {
     fade.fill(1, 0, 3);
     poolShape.setAttribute("color", new THREE.BufferAttribute(fade, 3));
     const pools = new THREE.InstancedMesh(poolShape, poolMat, 24);
-    const poleMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(plan.lampTall ? 0.07 : 0.05, plan.lampTall ? 0.12 : 0.07, lampHigh, 6), mat(plan.lampTall ? 0x9aa1a7 : 0x2a2420, 0.6, 0.3), 48);
-    const bulbMesh = new THREE.InstancedMesh(plan.lampTall ? new THREE.BoxGeometry(0.34, 0.12, 0.7) : new THREE.SphereGeometry(0.12, 6, 5), lampMat, 48);
+    const poleMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(plan.lampTall ? 0.07 : 0.05, plan.lampTall ? 0.12 : 0.07, lampHigh, 6), mat(plan.lampTall ? 0x9aa1a7 : 0x2a2420, 0.6, 0.3), theme === "ring" ? 96 : 48);
+    const bulbMesh = new THREE.InstancedMesh(plan.lampTall ? new THREE.BoxGeometry(0.34, 0.12, 0.7) : new THREE.SphereGeometry(0.12, 6, 5), lampMat, theme === "ring" ? 96 : 48);
+    const lampMax = theme === "ring" ? 96 : 48;
     let lampCount = 0;
-    for (let i = 0; i < COURSE.samples.length && lampCount < 48; i += quality === "low" ? 16 : 10) {
+    for (let i = 0; i < COURSE.samples.length && lampCount < lampMax; i += theme === "ring" ? (quality === "low" ? 20 : 14) : quality === "low" ? 16 : 10) {
       const point = COURSE.samples[i]!;
       if (isWet(WATER, point.z, 3)) continue;
-      const side = i % 20 === 0 ? -1 : 1;
+      // The ring road has them on the outside only.
+      const side = theme === "ring" ? 1 : i % 20 === 0 ? -1 : 1;
+      if (theme === "ring" && atLights(point.s)) continue;
       const out = ROAD_HALF + 0.15;
       dummy.position.set(point.x + point.rx * side * out, lampHigh / 2, point.z + point.rz * side * out);
       dummy.rotation.set(0, 0, 0);
@@ -3302,7 +3361,8 @@ export function mountRace(host: HTMLElement) {
     const kinds = ["bump", "cat"] as const;
     let hazardNo = 0;
     for (let s = 42; s < COURSE.length - 28; s += 70) {
-      if (atLights(s)) continue;
+      // Nobody puts a bump on the ring road.
+      if (atLights(s) || theme === "ring") continue;
       const kind = kinds[hazardNo % 2]!;
       hazardNo++;
       const point = sampleAt(s);
@@ -3360,6 +3420,7 @@ export function mountRace(host: HTMLElement) {
     if (tentMap) disposables.push(tentMap);
     const placeFood = (kind: FoodKind, cartS: number, sideSign: number) => {
       // Food stands clear of the service bays, of the water, and of the food before it.
+      if (!lively(cartS)) return;
       const room = kind === "fish" || kind === "iftar" || kind === "cafe" ? 9 : 6;
       if (hazards.some((other) => isFood(other.kind) && Math.sign(other.side) === sideSign && Math.abs(loopGap(other.s, cartS, COURSE.length)) < room)) return;
       if (onServiceBay(cartS, COURSE.length) || onServiceBay(cartS - FOOD_BAY_BACK, COURSE.length) || wetAt(cartS, 8) || wetAt(cartS - FOOD_BAY_BACK, 8) || atLights(cartS)) return;
@@ -3410,13 +3471,18 @@ export function mountRace(host: HTMLElement) {
       const before = hazards.length;
       for (let step = 0; step < 14 && hazards.length === before; step++) placeFood("cafe", wrapS(home + step * 3), 1);
     }
-    for (let s = 30; s < COURSE.length - 18; s += plan.cartGap) {
+    // On the ring road there is one before each station, and one past each exit.
+    if (theme === "ring") stationMarks(COURSE.length).forEach((mark, i) => {
+      placeFood((["koshary", "foul", "liver"] as const)[i % 3]!, mark + 32, -1);
+      placeFood((["foul", "liver", "koshary"] as const)[i % 3]!, mark + 104, 1);
+    });
+    else for (let s = 30; s < COURSE.length - 18; s += plan.cartGap) {
       placeFood("foul", s, -1);
       placeFood("liver", s + (plan.cartGap > 60 ? 56 : 24), 1);
     }
     // Koshary stands between them, on the left, in the longest free stretch after every second foul cart.
     const kosharyGap = plan.cartGap > 60 ? plan.cartGap : plan.cartGap * 2;
-    for (let s = 30 + plan.cartGap * 0.62; s < COURSE.length - 18; s += kosharyGap) placeFood("koshary", s, -1);
+    if (theme !== "ring") for (let s = 30 + plan.cartGap * 0.62; s < COURSE.length - 18; s += kosharyGap) placeFood("koshary", s, -1);
     // Whoever stood there steps aside, to the edge of the sidewalk or along it.
     const seated = new Set<Person>();
     for (const table of hazards) {
@@ -3447,7 +3513,7 @@ export function mountRace(host: HTMLElement) {
 
     mergeStatic(city, [...streetMoving, ...hazards.filter((hazard) => !isFood(hazard.kind)).map((hazard) => hazard.mesh)]);
     // The long road is cut into pieces of a hundred meters, and only what is near and in view is drawn.
-    if (theme === "country") chunkMeshes(city, 100, [...streetMoving, ...hazards.map((hazard) => hazard.mesh)]);
+    if (theme === "country" || theme === "ring") chunkMeshes(city, 100, [...streetMoving, ...hazards.map((hazard) => hazard.mesh)]);
 
     lights = null;
     if (street.signals.length) {
@@ -3467,13 +3533,13 @@ export function mountRace(host: HTMLElement) {
       city.add(made.group);
       disposables.push(...made.owned);
       ramadanGlow = made.glow;
-      pickups = makePickups(Math.max(6, Math.round(COURSE.length / 90)));
+      pickups = makePickups(clamp(Math.round(COURSE.length / 90), 6, 24));
       pickups.group.visible = false;
       scene.add(pickups.group);
     }
 
     // The pyramids are seen from the far end of their street.
-    viewFar = theme === "haram" ? 560 : WATER ? 420 : 240;
+    viewFar = theme === "haram" ? 560 : WATER ? 420 : theme === "ring" ? 360 : 240;
     setView();
     waterMove = null;
     if (WATER) {
@@ -3666,6 +3732,8 @@ export function mountRace(host: HTMLElement) {
     /** One of a wedding. It is not replaced, and does not come back. */
     party?: boolean;
     /** Seconds left of making room after a horn. */
+    /** Seconds before it may change its lane again. */
+    swap?: number;
     yieldFor: number;
     /** The name of your driver, when this tuk is yours. */
     ours: string;
@@ -4860,6 +4928,8 @@ export function mountRace(host: HTMLElement) {
 
   const pickPad = makeBeacon();
   const dropPad = makeBeacon();
+  /** Where the passenger gets off, in meters along this road. */
+  let dropAt = 0;
   const shopPad = makeBeacon();
   const gasPad = makeBeacon();
   // The goal shows from far away: a tall column of light, and arrows on the asphalt that run to it.
@@ -4889,7 +4959,7 @@ export function mountRace(host: HTMLElement) {
     if (taxiStep === "gas") return { x: servicePoint.x, z: servicePoint.z, icon: "⛽", text: "البنزينة", color: 0x2f7d3f };
     if (taxiStep === "drop" && active && !handling) {
       const at = dropPad.position;
-      if (active.via) return { x: at.x, z: at.z, icon: "↪", text: `لف على ${ROAD_NAMES[active.via.road]}`, color: 0x1c5fb8 };
+      if (active.via) return { x: at.x, z: at.z, icon: "↪", text: `لف على ${ROAD_NAMES[active.via.way[0]!]}`, color: 0x1c5fb8 };
       return { x: at.x, z: at.z, icon: "🏁", text: active.haul ? "سلّم هنا" : "نزّل هنا", color: 0xd8321c };
     }
     if (micro && player) {
@@ -5136,6 +5206,8 @@ export function mountRace(host: HTMLElement) {
   function freeCurb(from: number) {
     const len = Math.max(1, COURSE.length);
     let s = from;
+    const over = street?.bridge;
+    if (over && wrapS(s) > over.from - 8 && wrapS(s) < over.to + 8) s += over.to + 8 - wrapS(s);
     for (let guard = 0; guard < (WATER ? 160 : 14); guard++) {
       const here = ((s % len) + len) % len;
       const busy = wetAt(here, 9) || bays.some((bay) => nearestCourse(bay.x, bay.z, bay.s).side > 0 && Math.abs(loopGap(here, bay.s, len)) < 6.5);
@@ -5560,7 +5632,7 @@ export function mountRace(host: HTMLElement) {
       stand.body.material.color.setHex(offer.color);
       tintGroup(stand.pad, offer.color);
       // Shops are on the right, at the curb.
-      const place = offer.haul && real ? curbOff() : (index % 2 === 0 ? 1 : -1) * side;
+      const place = offer.haul && real ? curbOff() : (index % 2 === 0 || trackId === "ring" ? 1 : -1) * side;
       parkFare(stand.pad, offer.pickS, place);
       parkFare(stand.group, offer.pickS, place);
       offer.side = place;
@@ -5611,8 +5683,8 @@ export function mountRace(host: HTMLElement) {
     (taxiArrow.material as THREE.MeshBasicMaterial).color.setHex(offer.color);
     // The gate is on the left, so that is where they get off.
     const haulNow = !!offer.haul && realDelivery();
-    const square = offer.via ? (street?.junction ?? 0) : 0;
-    const dropS = offer.via ? offer.pickS + wrapS(square - offer.pickS) : haulNow ? freeCurb(offer.pickS + offer.meters) : offer.pickS + offer.meters;
+    const square = offer.via ? openingTo(street?.openings ?? [], offer.via.way[0]!) : null;
+    const dropS = offer.via ? offer.pickS + wrapS((square?.s ?? 0) - offer.pickS) : haulNow ? freeCurb(offer.pickS + offer.meters) : offer.pickS + offer.meters;
     if (haulNow) {
       placeFront(goal, offer, dropS, true);
     }
@@ -5621,7 +5693,8 @@ export function mountRace(host: HTMLElement) {
       dash.radio = "host";
       dashboard.paint();
     }
-    parkFare(dropPad, dropS, offer.via ? (sideTo(trackId, offer.via.road) === "left" ? -1 : 1) * (ROAD_HALF + 5) : haulNow ? curbOff() : offer.giza ? -Math.abs(offer.side) : offerSeed % 2 ? offer.side : -offer.side);
+    dropAt = dropS;
+    parkFare(dropPad, dropS, offer.via ? (square?.side === "left" ? -1 : 1) * (ROAD_HALF + 5) : trackId === "ring" && !haulNow ? Math.abs(offer.side) : haulNow ? curbOff() : offer.giza ? -Math.abs(offer.side) : offerSeed % 2 ? offer.side : -offer.side);
     dropPad.visible = true;
     taxiArrow.visible = true;
     fareWho.textContent = offer.vip ? `⭐ VIP · ${offer.name}` : `${riderFrom(offer.name) === "egypt" ? "" : "🧳 "}${offer.name}`;
@@ -6105,7 +6178,7 @@ export function mountRace(host: HTMLElement) {
     if (ready && stopHeld >= STOP_HOLD) openService(ready);
   }
 
-  // --- The square: three roads that lead to each other.
+  // --- The roads that lead to each other, through the square and by the ring road.
   // --- Help on the road.
   const towKey = document.createElement("button");
   towKey.type = "button";
@@ -6194,21 +6267,21 @@ export function mountRace(host: HTMLElement) {
   let closedCd = 0;
 
   /** Where this side leads, or null when the driver has to stay on this road for now. */
-  function roadBeyond(side: number): LinkedRoad | null {
+  function roadBeyond(at: Opening, side: number): LinkedRoad | null {
     if (playMode !== "taxi" || learning() || lineJob() || openBay || handling) return null;
     const way = side > 0 ? "right" : "left";
-    const ends: LinkedRoad[] = ["hara", "haram", "country"];
-    const to = ends.find((road) => sideTo(trackId, road) === way) ?? null;
-    if (taxiStep === "drop") return active?.via?.road === to ? to : null;
+    const to = at[way] ?? null;
+    if (taxiStep === "drop") return active?.via?.way[0] === to ? to : null;
     return taxiStep === "alight" ? null : to;
   }
 
   /** True while the vehicle is out in a side road of the square, where the curb does not count. */
   function passSquare(me: Actor) {
-    const at = street?.junction;
     closedCd = Math.max(0, closedCd - STEP);
-    if (at == null || phase !== "race") return false;
-    const spot = sampleAt(at);
+    const openings = street?.openings ?? [];
+    if (!openings.length || phase !== "race") return false;
+    const at = openings.reduce((near, item) => (Math.abs(loopGap(me.along, item.s, COURSE.length)) < Math.abs(loopGap(me.along, near.s, COURSE.length)) ? item : near));
+    const spot = sampleAt(at.s);
     const dx = me.x - spot.x;
     const dz = me.z - spot.z;
     const gap = dx * spot.tx + dz * spot.tz;
@@ -6219,17 +6292,19 @@ export function mountRace(host: HTMLElement) {
     }
     if (!squareSaid && gap > -48 && gap < -20) {
       squareSaid = true;
-      const [left, right] = [roadBeyond(-1), roadBeyond(1)];
+      const [left, right] = [roadBeyond(at, -1), roadBeyond(at, 1)];
       if (taxiStep === "drop" && (left || right)) shout(`لف ${right ? "يمين" : "شمال"} على ${ROAD_NAMES[(right ?? left)!]}`, 2.2);
       else if (left && right) shout(`شمال: ${ROAD_NAMES[left]} · يمين: ${ROAD_NAMES[right]}`, 2);
+      else if (right) shout(`يمين: ${ROAD_NAMES[right]}`, 1.6);
     }
     if (Math.abs(side) <= ROAD_HALF - 0.55) {
       turning = false;
       return false;
     }
-    const to = roadBeyond(side);
+    const to = roadBeyond(at, side);
     if (!to) {
-      if (inMouth(gap) && closedCd <= 0 && !learning()) {
+      // On the ring road the lane at the curb passes right by, so only a real turn is answered.
+      if (at[side > 0 ? "right" : "left"] && inMouth(gap) && closedCd <= 0 && !learning()) {
         closedCd = 6;
         shout(lineJob() ? "الخط ماشي على طول" : "وصّل الزبون الأول", 1);
       }
@@ -6245,6 +6320,47 @@ export function mountRace(host: HTMLElement) {
     if (wayOut(gap - over, side, ROAD_HALF)) enterRoad(to);
     return true;
   }
+
+  /** From here on, the first place to get off that is no pump and no side road. */
+  function clearOf(from: number) {
+    let s = from;
+    for (let guard = 0; guard < 12 && (onServiceBay(wrapS(s), COURSE.length) || atLights(s) || wetAt(s, 9)); guard++) s += 7;
+    return s;
+  }
+
+  /** The ring road runs one way, so whoever passes an exit takes the next one instead of a whole lap. */
+  function missedExit(me: Actor) {
+    if (trackId !== "ring" || !active || handling || turning || entering) return;
+    const past = -loopGap(me.along, dropAt, COURSE.length);
+    if (past < 26 || past > 500) return;
+    if (active.haul) {
+      // Goods have an address of their own, so the next free place will do.
+      const real = realDelivery();
+      dropAt = real ? freeCurb(me.along + 130) : clearOf(me.along + 130);
+      if (real) placeFront(goal, active, dropAt, true);
+      parkFare(dropPad, dropAt, real ? curbOff() : Math.max(2.2, ROAD_HALF - 3.3));
+      shout("عدّيت العنوان، في مكان تاني قدام", 2);
+      return;
+    }
+    const via = !!active.via;
+    const places = via ? (street?.openings ?? []).map((item) => item.s) : stationMarks(COURSE.length).map((mark) => mark + SET_DOWN);
+    const gaps = places.map((s) => wrapS(s - me.along)).map((gap) => (gap < 60 ? gap + COURSE.length : gap));
+    const exit = gaps.indexOf(Math.min(...gaps));
+    const name = ROAD_NAMES[EXITS[exit]!];
+    dropAt = me.along + gaps[exit]!;
+    if (via) active.via = { way: [EXITS[exit]!], rest: restOn(EXITS[exit]!, offerSeed) };
+    parkFare(dropPad, dropAt, via ? ROAD_HALF + 5 : Math.max(2.2, ROAD_HALF - 3.3));
+    active.dest = name;
+    fareWhere.textContent = active.ask = `فاتتك النزلة، خليها نزلة ${name}`;
+    fareChip.classList.remove("is-hidden");
+    farePop = 3;
+    shout(`فاتتك النزلة! اللي بعدها: ${name}`, 2.4);
+  }
+
+  /** How far into a road its customers go. */
+  const restOn = (road: LinkedRoad, turn: number) => (road === "haram" ? 430 : road === "country" ? 320 + (turn % 4) * 45 : road === "hara" ? 150 : 150 + (turn % 4) * 40);
+  /** Nobody is offered a trip that the shift, at the pace of this vehicle, has no time for. */
+  const inTimeFor = (meters: number) => meters / (taxiKit().stats.max * 0.8) < shiftLeft;
 
   /** Builds the next road behind a short blink, and the same shift goes on there. */
   function enterRoad(to: LinkedRoad) {
@@ -6270,10 +6386,11 @@ export function mountRace(host: HTMLElement) {
       paintChoices();
       if (pickups) pickups.group.visible = true;
       refillLanterns();
-      const s = (street?.junction ?? 0) + 9;
+      const back = openingTo(street?.openings ?? [], from);
+      const s = (back?.s ?? 0) + 9;
       const spot = sampleAt(s);
       // Out of the side road and into the lanes on that hand.
-      const side = (sideTo(to, from) === "left" ? -1 : 1) * LANE;
+      const side = (back?.side === "left" ? -1 : 1) * Math.min(ROAD_HALF - LANE, to === "ring" ? LANE * 2 : LANE);
       me.x = spot.x + spot.rx * side;
       me.z = spot.z + spot.rz * side;
       me.yaw = spot.yaw;
@@ -6289,10 +6406,20 @@ export function mountRace(host: HTMLElement) {
       buildStations();
       const offer = active;
       if (taxiStep === "drop" && offer?.via) {
+        offer.via.way.shift();
+        const next = offer.via.way[0];
         const rest = to === "haram" ? (gateTrip(s, COURSE.length) ?? offer.via.rest) : offer.via.rest;
-        offer.via = undefined;
-        offer.giza = to === "haram";
-        parkFare(dropPad, s + rest, offer.giza ? -Math.max(2.2, ROAD_HALF - 3.3) : Math.max(2.2, ROAD_HALF - 3.3));
+        offer.giza = !next && to === "haram";
+        if (next) {
+          // Still on the way: the mark goes to the exit he leaves by.
+          const exit = openingTo(street?.openings ?? [], next);
+          dropAt = s + wrapS((exit?.s ?? 0) - s);
+          parkFare(dropPad, dropAt, (exit?.side === "left" ? -1 : 1) * (ROAD_HALF + 5));
+        } else {
+          offer.via = undefined;
+          dropAt = offer.giza ? s + rest : clearOf(s + rest);
+        }
+        if (!next) parkFare(dropPad, dropAt, offer.giza ? -Math.max(2.2, ROAD_HALF - 3.3) : Math.max(2.2, ROAD_HALF - 3.3));
         dropPad.visible = taxiArrow.visible = true;
       } else {
         active = null;
@@ -6386,7 +6513,27 @@ export function mountRace(host: HTMLElement) {
     const base = player?.along ?? 10;
     const len = Math.max(1, COURSE.length);
     let lastS = -Infinity;
+    const onRing = trackId === "ring";
+    // On the ring road they wait where a car may stop: past the station, and past the exit. Shops need twice the room.
+    const apart = haulJob() ? 2 : 1;
+    const spots = onRing ? waiting(base, len, dealt.length * apart).filter((_, i) => i % apart === 0) : [];
     lives = dealt.map((offer, index) => {
+      if (onRing) {
+        const spot = spots[index]!;
+        const real = !!offer.haul && realDelivery();
+        const at = { pickS: real ? freeCurb(spot.s) : spot.s, side: 1, born: shiftElapsed, passed: false };
+        if (learning()) return { ...offer, ...at };
+        if (offer.haul) {
+          // Delivered where the next orders are picked up.
+          const end = waiting(at.pickS + 90, len, 1)[0]!.s;
+          const meters = Math.round((real ? freeCurb(end) : end) - at.pickS);
+          return { ...offer, ...at, meters, clock: Math.round((offer.clock * Math.max(meters, offer.meters)) / offer.meters) };
+        }
+        let trip = ringTrip(spot.exit, offerSeed + index);
+        const metersTo = () => (trip.road ? wrapS(openingTo(street?.openings ?? [], trip.road)!.s - spot.s) + restOn(trip.road, offerSeed + index) : wrapS(stationMarks(len)[trip.exit]! + SET_DOWN - spot.s));
+        if (!inTimeFor(metersTo())) trip = { exit: spot.exit, road: EXITS[spot.exit]! };
+        return { ...sendOnRing(offer, trip, metersTo(), trip.road ? restOn(trip.road, offerSeed + index) : 0, offerSeed + index), ...at };
+      }
       if (offer.haul && realDelivery()) {
         // Shops need room between them.
         const pickS = freeCurb(Math.max(base + 18 + index * 14, lastS + 9));
@@ -6402,20 +6549,30 @@ export function mountRace(host: HTMLElement) {
       }
       return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 ? 1 : -1, born: shiftElapsed, passed: false };
     });
-    if (isLinked(trackId) && !learning()) {
+    if (isLinked(trackId) && !onRing && !learning()) {
       if (trackId === "country") lives = lives.map((offer, index) => ({ ...sendFar(offer, offerSeed + index), pickS: offer.pickS, side: offer.side, born: offer.born, passed: false }));
-      const square = street?.junction;
-      // Two of the long trips leave this road and end on another.
-      if (square != null && !haulJob()) {
-        const others = (["haram", "country", "hara"] as const).filter((road) => road !== trackId);
+      const openings = street?.openings ?? [];
+      const here = trackId;
+      // Two of the long trips leave this road and end on another: the next one, or one behind the ring road.
+      const ways = openings.flatMap(({ left, right }) => [left, right]).flatMap((road): LinkedRoad[][] => {
+        if (!road) return [];
+        const far = road === "ring" ? beyond(here, offerSeed) : null;
+        return road === "ring" ? (far ? [["ring", far]] : []) : [[road]];
+      });
+      if (ways.length && !haulJob()) {
         let sent = 0;
         lives = lives.map((offer, index) => {
-          const ahead = wrapS(square - offer.pickS);
+          let way = ways[(offerSeed + sent) % ways.length]!;
+          const ahead = wrapS(openingTo(openings, way[0]!)!.s - offer.pickS);
           if (sent >= 2 || offer.meters < 290 || offer.giza || offer.vip || ahead < 45 || ahead > 520) return offer;
-          const road = others[(offerSeed + sent) % 2]!;
+          const whole = () => ahead + (way.length > 1 ? ringLeg(here, way[1]!, 4000) : 0) + restOn(way[way.length - 1]!, offerSeed + index);
+          // A trip by the ring road that got too long ends one exit earlier.
+          if (way.length > 1 && whole() > LONGEST) way = [way[0]!, beyond(here, 0)!];
+          const meters = whole();
+          const rest = restOn(way[way.length - 1]!, offerSeed + index);
+          if (meters > LONGEST || !inTimeFor(meters)) return offer;
           sent++;
-          const rest = road === "haram" ? 430 : road === "country" ? 320 + ((offerSeed + index) % 4) * 45 : 150;
-          return { ...offer, ...sendAcross(offer, road, ahead, rest, offerSeed + index) };
+          return { ...offer, ...sendAcross(offer, [...way], meters, rest, offerSeed + index) };
         });
       }
     }
@@ -7040,14 +7197,15 @@ export function mountRace(host: HTMLElement) {
     if (!player || playMode !== "taxi") return;
     const crowd = jam();
     // A crowded street is full, as far as the phone can carry it.
-    const want = learning() ? 0 : crowd ? Math.round(crowd * (quality === "low" || (!pickedQuality && detail.level < 2) ? 0.65 : 1)) : trafficForStage(stageFor(earned).level);
+    const ring = trackId === "ring";
+    const want = learning() ? 0 : ring ? (quality === "low" || (!pickedQuality && detail.level < 2) ? RING_CARS.light : RING_CARS.full) : crowd ? Math.round(crowd * (quality === "low" || (!pickedQuality && detail.level < 2) ? 0.65 : 1)) : trafficForStage(stageFor(earned).level);
     while (traffic.filter((car) => !car.party).length < want) {
       // Your own drivers work the same streets.
       const ours = traffic.length === 1 || traffic.length === 4 ? fleet.tuks[traffic.length === 1 ? 0 : 1] : undefined;
       const id = trafficIds()[traffic.length % trafficIds().length]!;
       const kit = ours ? taxiKitFor("tuk") : variantById(isCountryRide(id) ? "car-city" : id);
       const built = isCountryRide(id) ? buildCountryRide(id, mat) : buildVehicle(kit.family, "boy", kit, false, true);
-      const own = ours ? undefined : trackId === "country" ? COUNTRY_PACE[id] : undefined;
+      const own = ours ? undefined : isCountryRide(id) ? COUNTRY_PACE[id] : undefined;
       built.root.userData.family = kit.family;
       if (ours) built.visual.add(garagePlate(built.root, built.visual));
       for (const wheel of built.wheels) bakeColors(wheel.pivot, bakedMat);
@@ -7060,7 +7218,8 @@ export function mountRace(host: HTMLElement) {
       const wide = inner * LANE;
       // The tractor keeps to the left, and the fast ones go down the middle.
       const lane = -wide / 2 + LANE * ((id === "tractor" && !ours ? 0 : traffic.length % inner) + 0.5);
-      const along = player.along + 26 + traffic.length * (crowd ? 6.5 : 14);
+      const along = player.along + 26 + traffic.length * (crowd ? 6.5 : ring ? 11 : 14);
+      const pace = ring ? ringPace(Math.round((lane + wide / 2) / LANE - 0.5), traffic.length) : (own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15));
       const point = sampleAt(along);
       built.root.position.set(point.x + point.rx * lane, 0, point.z + point.rz * lane);
       built.root.rotation.y = point.yaw;
@@ -7070,8 +7229,8 @@ export function mountRace(host: HTMLElement) {
         along,
         lane,
         home: lane,
-        speed: own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15),
-        cruise: own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15),
+        speed: pace,
+        cruise: pace,
         halfLong: own ? own.long : isSuv(kit.id) ? 1.9 : kit.family === "car" ? 1.55 : 0.9,
         halfWide: own ? own.wide : isSuv(kit.id) ? 0.78 : kit.family === "car" ? 0.72 : 0.36,
         closeCd: 0,
@@ -7108,6 +7267,7 @@ export function mountRace(host: HTMLElement) {
     const meLong = me.kind === "bus" ? BUS_SIZE.long : job === "suv" ? 1.9 : me.kind === "car" ? 1.55 : me.kind === "tuktuk" ? 1.05 : 0.9;
     const meWide = me.kind === "bus" ? BUS_SIZE.wide : job === "suv" ? 0.78 : me.kind === "car" ? 0.72 : me.kind === "tuktuk" ? 0.58 : 0.4;
     const quiet = ramadan && isQuiet(cityHour);
+    const ring = trackId === "ring";
     for (const car of traffic) {
       // Everyone is at the table. Cars out of sight stay out until the street wakes up.
       const gapTo = car.along - me.along;
@@ -7130,10 +7290,23 @@ export function mountRace(host: HTMLElement) {
       for (const other of traffic) {
         if (other === car) continue;
         const ahead = other.along - car.along;
-        if (ahead > 0 && ahead < 6 && Math.abs(other.lane - car.lane) < 1.2) pace = Math.min(pace, other.speed * 0.9);
+        if (ahead > 0 && ahead < (ring ? 13 : 6) && Math.abs(other.lane - car.lane) < 1.2) pace = Math.min(pace, other.speed * 0.9);
       }
       const toMe = me.along - car.along;
-      if (toMe > 0 && toMe < reachLong + 5 && Math.abs(mySide - car.lane) < reachWide + 0.2) {
+      // On the ring road whoever is held up takes the lane beside him, when it is free.
+      if (ring) {
+        car.swap = Math.max(0, (car.swap ?? 0) - dt);
+        const held = pace < car.cruise * 0.85 || (toMe > 0 && toMe < 24 && Math.abs(mySide - car.lane) < reachWide + 0.4 && me.speed < car.cruise);
+        if (held && car.swap <= 0) {
+          const most = ROAD_HALF - LANE * 1.5;
+          const free = [car.home - LANE, car.home + LANE].find((next) => Math.abs(next) <= most + 0.1 && (Math.abs(mySide - next) > reachWide + 0.4 || toMe < -8 || toMe > 26) && !traffic.some((other) => other !== car && Math.abs(other.home - next) < 1.5 && other.along - car.along > -8 && other.along - car.along < 12));
+          if (free !== undefined) {
+            car.home = lane = free;
+            car.swap = 3;
+          }
+        }
+      }
+      if (toMe > 0 && toMe < reachLong + (ring ? 12 : 5) && Math.abs(mySide - car.lane) < reachWide + 0.2) {
         pace = Math.min(pace, Math.max(0, me.speed));
         lane = mySide > 0 ? mySide - reachWide - 0.6 : mySide + reachWide + 0.6;
       }
@@ -7157,7 +7330,7 @@ export function mountRace(host: HTMLElement) {
         }
       }
       const edge = ROAD_HALF - 1;
-      const slide = (car.yieldFor > 0 ? 2.6 : 1.4) * dt;
+      const slide = (car.yieldFor > 0 ? 2.6 : ring ? 2 : 1.4) * dt;
       car.lane += clamp(clamp(lane, -edge, edge) - car.lane, -slide, slide);
       car.speed = THREE.MathUtils.damp(car.speed, pace, 4, dt);
       car.along += car.speed * dt;
@@ -7172,17 +7345,17 @@ export function mountRace(host: HTMLElement) {
         }
       }
       // Whoever is faster and gone comes up from behind again.
-      if (car.cruise > 10 && car.along - me.along > 110) {
-        car.along = me.along - 26;
+      if (car.cruise > (ring ? 0 : 10) && car.along - me.along > (ring ? 170 : 110)) {
+        car.along = ring ? traffic.reduce((back, other) => (other !== car && other.home === car.home ? Math.min(back, other.along - 14) : back), me.along - 46) : me.along - 26;
         car.lane = car.home;
         car.brushed = false;
       }
-      if (!car.party && me.along - car.along > 28) {
+      if (!car.party && me.along - car.along > (ring ? 110 : 28)) {
         const front = traffic.reduce((far, other) => Math.max(far, other.along), me.along + 14);
         // In a crowd each car joins the back of its own lane, so the street stays full and nobody lands on anybody.
         car.along = jam()
           ? traffic.reduce((far, other) => (other !== car && other.home === car.home ? Math.max(far, other.along + 7) : far), me.along + 58 + Math.random() * 34)
-          : Math.min(front, me.along + 90) + 9 + Math.random() * 14;
+          : Math.min(front, me.along + (ring ? 150 : 90)) + 9 + Math.random() * 14;
         car.lane = car.home;
         car.speed = car.cruise;
         car.brushed = false;
@@ -8580,8 +8753,8 @@ export function mountRace(host: HTMLElement) {
       updatePassenger(dt);
     }
     career.totalKm += (Math.abs(player.speed) * dt) / 1000;
-    if (!pedals()) fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * fuelSaving(workshop.parts) * driverNow().fuelFactor * (1 - gains().fuel));
-    condition = Math.max(0, condition - wearUse(player.speed, dt));
+    if (!pedals()) fuel = Math.max(0, fuel - fuelUse(player.speed, dt) * (trackId === "ring" ? RING_SAVING : 1) * fuelSaving(workshop.parts) * driverNow().fuelFactor * (1 - gains().fuel));
+    condition = Math.max(0, condition - wearUse(player.speed, dt) * (trackId === "ring" ? RING_SAVING : 1));
     if (fuel <= 0 && !fuelWarned && !pedals()) {
       fuelWarned = true;
       shout("البنزين خلّص، ادخل البنزينة على اليمين", 0.9);
@@ -8671,6 +8844,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     if ((taxiStep === "shop" || taxiStep === "gas") && loopGap(player.along, serviceS, COURSE.length) < -14) showService(taxiStep);
+    if (taxiStep === "drop") missedExit(player);
     const target = taxiStep === "shop" || taxiStep === "gas" ? servicePoint : dropPad.position;
     arrowDir.set(target.x - player.x, 0, target.z - player.z);
     if (arrowDir.lengthSq() > 0.04) {

@@ -26,7 +26,7 @@ for (const track of CAIRO_TRACKS) {
 
   test(`${track.name}: closed loop that never meets itself`, () => {
     assert.deepEqual(track.knots[0], track.knots.at(-1));
-    assert.ok(length > 450 && length < 1600, `${length}`);
+    assert.ok(track.id === "ring" ? Math.abs(length - 4000) < 40 : length > 450 && length < 1600, `${length}`);
     for (let i = 0; i < samples.length; i++) for (let j = i + 1; j < samples.length; j++) {
       const along = Math.min((j - i) * 3, length - (j - i) * 3);
       if (along > 90) assert.ok(Math.hypot(samples[i]!.x - samples[j]!.x, samples[i]!.z - samples[j]!.z) > track.half * 2 + FACE * 2 + 4, `${i} ${j}`);
@@ -35,7 +35,8 @@ for (const track of CAIRO_TRACKS) {
 
   test(`${track.name}: nothing low stands on the road`, () => {
     for (const box of [...plan.boxes, ...plan.rounds]) {
-      if (box.y - box.sy / 2 > 4.6) continue;
+      // High above the road, or paint on it.
+      if (box.y - box.sy / 2 > 4.6 || box.y + box.sy / 2 < 0.13) continue;
       assert.ok(clear(box.x, box.z) > track.half - 0.1, `box at ${box.x.toFixed(1)} ${box.z.toFixed(1)}`);
     }
     for (const tree of plan.trees) assert.ok(clear(tree.x, tree.z) > track.half, "tree");

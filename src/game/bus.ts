@@ -45,7 +45,8 @@ export function busFare(from: number, to: number, length: number) {
 
 function newPerson(line: BusLine, at: number, dice: Dice): BusPerson {
   // Never their own stop, and never the one just behind, which would be a full lap.
-  const hop = 1 + Math.floor(dice() * (line.stops.length - 2));
+  // On the ring road the stops are half a kilometer apart, so it is one or two of them.
+  const hop = 1 + Math.floor(dice() * (line.length > 3000 ? 2 : line.stops.length - 2));
   const to = (at + hop) % line.stops.length;
   return { id: line.nextId++, to, fare: busFare(line.stops[at]!.s, line.stops[to]!.s, line.length), woman: dice() < 0.5 };
 }

@@ -4,6 +4,8 @@ import type { RiderVoice } from "./rider-lines.ts";
 export const MICRO_SEATS = 12;
 const PEOPLE_APART = 16;
 /** Places with a hand in the air: more of them on a long street. */
+/** On a very long road people call out along the next stretch, not half an hour away. */
+const STRETCH = 1300;
 const placesOn = (length: number) => Math.max(8, Math.min(18, Math.round(length / 45)));
 /** Metres before their place when a rider calls out, and the stretch where stopping suits them. */
 export const CALL_AT = 38;
@@ -28,7 +30,7 @@ export function ahead(s: number, along: number, length: number) {
 
 function addHail(line: Micro, along: number, near: number, free: Free, dice: Dice) {
   for (let attempt = 0; attempt < 12; attempt++) {
-    const s = wrap(along + near + dice() * Math.max(20, line.length - near - 24), line.length);
+    const s = wrap(along + near + dice() * Math.max(20, Math.min(line.length, STRETCH) - near - 24), line.length);
     if (!free(s) || line.hails.some((hail) => Math.abs(ahead(hail.s, s, line.length)) < PEOPLE_APART)) continue;
     // Friends, a family, or one alone, side by side.
     const party = dice() < 0.45 ? 1 : dice() < 0.65 ? 2 : 3;
