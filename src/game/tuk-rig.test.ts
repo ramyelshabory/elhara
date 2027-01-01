@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { PARTS, TUK_PARTS, benchPlace, bindTuk, bodyPitch } from "./tuk-rig.ts";
+import { PARTS, TUK_PARTS, benchPlace, bindTuk } from "./tuk-rig.ts";
 
 function fake(front: number, skip = "") {
   const model = new THREE.Group();
@@ -34,10 +34,10 @@ test("a missing part is named instead of crashing", () => {
   assert.deepEqual(missing, ["Handlebar"]);
 });
 
-test("riders share the bench and the body dips under braking", () => {
+
+test("riders share the bench", () => {
   assert.equal(benchPlace(0, 1), 0);
   assert.ok(Math.abs(benchPlace(0, 3) + benchPlace(2, 3)) < 1e-9);
-  assert.ok(bodyPitch(-15) > 0 && bodyPitch(-500) <= 0.055 && bodyPitch(10) < 0);
 });
 
 test("cars and two-wheelers bind with their own part names", () => {

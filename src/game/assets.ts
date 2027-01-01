@@ -5,7 +5,7 @@ import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import type { CharacterFile } from "./character-animator.ts";
 
 /** Raise this number whenever a file under public/assets is replaced, so nobody keeps the old copy. */
-export const ASSET_VERSION = 3;
+export const ASSET_VERSION = 4;
 
 /** `far` is the lighter twin that rivals and traffic use. */
 export const VEHICLE_FILES = {
