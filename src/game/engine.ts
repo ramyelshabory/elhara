@@ -6024,6 +6024,7 @@ export function mountRace(host: HTMLElement) {
       glow.position.y = 0.13;
       extras.add(glow);
     }
+    extras.userData.bolted = true;
     built.visual.add(extras);
   }
 
@@ -6053,7 +6054,7 @@ export function mountRace(host: HTMLElement) {
     const person = built.root.userData.rig as TukRig | undefined;
     built.root.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || !node.castShadow) return;
-      for (let up: THREE.Object3D | null = node; up; up = up.parent) if (up === person?.driverSeat) return;
+      for (let up: THREE.Object3D | null = node; up; up = up.parent) if (up === person?.driverSeat || up.userData.bolted) return;
       size.expandByObject(node);
     });
     const spot = new THREE.Vector3();
