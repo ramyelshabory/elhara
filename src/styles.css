@@ -2509,51 +2509,10 @@ button:not(:disabled),
   color: #fff4d6;
 }
 
-/* A row of the menu that shows the pick and opens to change it */
-.menu .fold {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  min-height: 3rem;
-  margin: 0 0 0.45rem;
-  padding: 0.5rem 0.8rem;
-  border: 1px solid var(--color-sand);
-  border-radius: 0.9rem;
-  background: color-mix(in srgb, white 45%, transparent);
-  color: var(--color-ink);
-  text-align: start;
-}
-
-.menu .fold small {
-  flex: 1;
-  color: #75604d;
-  font-size: 0.8rem;
-  text-align: end;
-}
-
-.menu .fold::after {
-  content: "";
-  width: 0.5rem;
-  height: 0.5rem;
-  border: solid var(--color-clay);
-  border-width: 0 2px 2px 0;
-  transform: translateY(-2px) rotate(45deg);
-}
-
-.menu .fold[aria-expanded="true"]::after {
-  transform: translateY(2px) rotate(225deg);
-}
-
-.menu[data-tab="shift"] [data-fold-body]:not(.is-open) {
-  display: none;
-}
-
 /* What a new player has not opened yet */
 .menu[data-stage="0"] [data-from],
 .menu[data-stage="1"] [data-from="2"],
 .menu:not([data-stage="0"]) [data-only="0"],
-.menu[data-stage="0"] #drivers,
 .menu[data-stage="2"] .open-all,
 .menu .locked:empty {
   display: none;
@@ -3099,9 +3058,6 @@ a.download {
   font-size: 1.05rem;
 }
 
-.menu [data-fold-body="set"] .rules {
-  grid-template-columns: repeat(2, 1fr);
-}
 
 @media (max-width: 560px) and (orientation: portrait) {
   .gift-sheet ol {
@@ -3248,153 +3204,6 @@ a.download {
 .nitro-meter b.is-extra {
   background: linear-gradient(90deg, #35d6ff, #f2c14e);
   box-shadow: 0 0 8px #35d6ff;
-}
-
-/* The start card on a phone held sideways: small, so the street and the vehicle are seen beside it. */
-@media (max-height: 480px) and (orientation: landscape) {
-  .menu .card {
-    width: min(20rem, 43%);
-    padding: 0.5rem 0.6rem 0.55rem;
-    border-radius: 1.1rem;
-  }
-
-  .menu .logo {
-    margin-bottom: 0.35rem;
-  }
-
-  .menu .logo h1 {
-    font-size: 1.35rem;
-  }
-
-  .menu .logo p {
-    margin-top: 0.25rem;
-    font-size: 0.6rem;
-  }
-
-  .menu .sound-key {
-    top: 0.4rem;
-    inset-inline-end: 0.45rem;
-    width: 2.1rem;
-    height: 2.1rem;
-    border-radius: 0.6rem;
-    font-size: 0.85rem;
-  }
-
-  .menu .tabs,
-  .menu .choices {
-    gap: 0.3rem;
-    margin-bottom: 0.35rem;
-  }
-
-  .menu .choice {
-    padding: 0.25rem 0.4rem;
-    border-radius: 0.6rem;
-  }
-
-  .menu .choice b {
-    font-size: 0.78rem;
-    line-height: 1.3;
-  }
-
-  .menu .choice small {
-    margin-top: 0.05rem;
-    font-size: 0.62rem;
-    line-height: 1.25;
-  }
-
-  /* Four across, so all seven are on the screen together. */
-  .menu .choices.rides {
-    grid-template-columns: repeat(4, 1fr);
-  }
-
-  .menu .choices.rides .choice {
-    min-height: 2.9rem;
-    padding: 0.2rem 0.1rem 0.25rem;
-  }
-
-  .menu .choices.rides i {
-    font-size: 1.15rem;
-    line-height: 1.15;
-  }
-
-  .menu .choices.rides b {
-    font-size: 0.72rem;
-  }
-
-  /* The line under the cards says it for the picked one. */
-  .menu .choices.rides small {
-    display: none;
-  }
-
-  .menu .label {
-    margin-bottom: 0.15rem;
-    font-size: 0.66rem;
-  }
-
-  .menu .hint {
-    margin-block: 0 0.35rem;
-    font-size: 0.66rem;
-    line-height: 1.4;
-  }
-
-  .menu .fold {
-    min-height: 2.3rem;
-    margin-bottom: 0.3rem;
-    padding: 0.25rem 0.6rem;
-    border-radius: 0.6rem;
-    font-size: 0.78rem;
-  }
-
-  .menu .fold small {
-    font-size: 0.66rem;
-  }
-
-  .menu .download {
-    min-height: 2.3rem;
-    border-radius: 0.6rem;
-    font-size: 0.78rem;
-    line-height: 2.3rem;
-  }
-
-  .menu .go {
-    min-height: 2.5rem;
-    border-radius: 0.7rem;
-    font-size: 1rem;
-  }
-
-  .menu .gift-row,
-  .menu .ramadan-row {
-    min-height: 2.2rem;
-    margin-bottom: 0.35rem;
-    padding: 0.2rem 0.6rem;
-    border-radius: 0.6rem;
-    font-size: 0.74rem;
-  }
-
-  .menu .crash-card {
-    margin-bottom: 0.35rem;
-    padding: 0.35rem 0.6rem 0;
-    border-radius: 0.6rem;
-  }
-
-  .menu .crash-card p {
-    margin: 0;
-    font-size: 0.7rem;
-    line-height: 1.4;
-  }
-
-  .menu .crash-card button {
-    min-height: 2.2rem;
-    padding: 0 0.5rem;
-    font-size: 0.72rem;
-  }
-
-  .full-key:not(.is-driving *) {
-    left: 50%;
-    width: 2.2rem;
-    height: 2.2rem;
-    border-radius: 0.6rem;
-  }
 }
 
 /* The colours of the SUV, under the vehicles */

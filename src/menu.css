@@ -1,0 +1,757 @@
+/* The start screen: a dark panel of gold beside the street. */
+@font-face {
+  font-family: "Kafa7ty Title";
+  src: url("./fonts/lalezar.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Kafa7ty Text";
+  src: url("./fonts/cairo.woff2") format("woff2");
+  font-weight: 200 1000;
+  font-display: swap;
+}
+
+.menu {
+  --ink: #171b24;
+  --pane: rgb(255 255 255 / 7%);
+  --edge: rgb(255 255 255 / 16%);
+  --soft: #c3c8d2;
+  --gold: #ffc94d;
+  grid-template-columns: minmax(0, 1fr);
+  font-family: "Kafa7ty Text", var(--font-sans);
+}
+
+.menu .card.home {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  box-sizing: border-box;
+  width: min(24.5rem, 50.5%);
+  height: min(31rem, calc(100dvh - 1rem));
+  max-height: none;
+  overflow: visible;
+  padding: 0.4rem 0.6rem 0.5rem;
+  border: 1px solid var(--edge);
+  border-radius: 1.2rem;
+  background: linear-gradient(160deg, rgb(43 50 66 / 95%), rgb(20 23 32 / 96%) 55%);
+  color: #fff;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
+}
+
+.home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex: none;
+}
+
+/* The name, in gold with a dark rim */
+.menu .home .logo {
+  position: relative;
+  margin: 0;
+  padding-inline-end: 2.5rem;
+  text-align: center;
+}
+
+.menu .home .logo h1 {
+  margin: 0;
+  font: 400 2.15rem / 1 "Kafa7ty Title", var(--font-sans);
+  transform: rotate(-3deg);
+}
+
+.menu .home .logo em {
+  display: block;
+  margin-bottom: -0.3rem;
+  padding: 0.1rem 0.15rem 0.45rem;
+  border-radius: 0;
+  background: linear-gradient(#fff2b0, #ffc53a 48%, #e88a17 78%) text;
+  color: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 1.5px 0 #4a2208) drop-shadow(1.5px 0 0 #4a2208) drop-shadow(-1.5px 0 0 #4a2208) drop-shadow(0 2px 0 #2a1204);
+}
+
+.menu .home .logo p {
+  margin: 0;
+  color: var(--gold);
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.14em;
+}
+
+.menu .home .logo img {
+  position: absolute;
+  inset-inline-end: -0.15rem;
+  bottom: 0;
+  width: 2.75rem;
+}
+
+.home-keys {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.15rem 0.35rem;
+  justify-content: center;
+}
+
+.menu .home .home-keys button {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.3rem;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 0.7rem;
+  background: var(--pane);
+  color: #fff;
+  font-size: 1rem;
+}
+
+.menu[data-tab="shift"] .home .home-keys button.selected {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.home-keys svg {
+  width: 1.2rem;
+}
+
+.menu .purse {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  margin: 0;
+  color: var(--gold);
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.purse i {
+  width: 0.85rem;
+  height: 0.85rem;
+  box-sizing: border-box;
+  border: 2px solid #b9770b;
+  border-radius: 50%;
+  background: #ffd45e;
+}
+
+.menu .me {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  text-align: start;
+}
+
+.portrait {
+  flex: none;
+  display: block;
+  border-radius: 0.75rem;
+}
+
+.me .portrait {
+  width: 2.9rem;
+  height: 2.9rem;
+  box-sizing: border-box;
+  border: 2px solid var(--gold);
+}
+
+.me span {
+  min-width: 0;
+}
+
+.me b {
+  display: block;
+  overflow: hidden;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.me small {
+  display: block;
+  color: var(--soft);
+  font-size: 0.68rem;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.me i {
+  display: table;
+  padding: 0.05rem 0.4rem;
+  border-radius: 1rem;
+  background: var(--gold);
+  color: #2b1a05;
+  font-style: normal;
+  font-weight: 800;
+}
+
+/* A shift, or the journey */
+.menu .home .tabs {
+  flex: none;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.menu .home .choice {
+  border: 1px solid var(--edge);
+  border-radius: 0.75rem;
+  background: var(--pane);
+  color: #fff;
+}
+
+.menu .home .choice small {
+  color: var(--soft);
+}
+
+.menu .home .choice.selected {
+  border-color: var(--gold);
+  background: rgb(255 201 77 / 15%);
+  box-shadow: inset 0 0 0 1px var(--gold), 0 0 12px rgb(255 190 60 / 28%);
+}
+
+.menu .home .tabs .choice:not(.is-hidden) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.4rem;
+  padding: 0.1rem 0.65rem;
+  text-align: start;
+}
+
+.home .tabs svg {
+  flex: none;
+  width: 1.45rem;
+  color: var(--gold);
+}
+
+.home .tabs span {
+  min-width: 0;
+}
+
+.menu .home .tabs b {
+  font: 400 1.1rem / 1.05 "Kafa7ty Title", var(--font-sans);
+}
+
+.menu .home .tabs small {
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.68rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu .home .tabs .choice.selected {
+  border-color: #ffe08a;
+  background: linear-gradient(#ffe391, #f6b53a);
+  color: #2b1a05;
+}
+
+.menu .home .tabs .choice.selected small,
+.menu .home .tabs .choice.selected svg {
+  color: #573508;
+}
+
+/* The pages of a shift */
+.menu .pages {
+  display: flex;
+  flex: none;
+  gap: 0.15rem;
+  padding: 0.15rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.8rem;
+  background: rgb(0 0 0 / 28%);
+}
+
+.menu .pages button {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 2.15rem;
+  padding: 0 0.2rem;
+  border: 0;
+  border-radius: 0.65rem;
+  background: none;
+  color: var(--soft);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.pages svg {
+  flex: none;
+  width: 1.05rem;
+}
+
+.menu .pages button.selected {
+  background: rgb(255 255 255 / 15%);
+  color: #fff;
+}
+
+.menu .pages button.selected svg {
+  color: var(--gold);
+}
+
+.home-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding-bottom: 0.5rem;
+  mask: linear-gradient(#000 calc(100% - 0.7rem), transparent);
+}
+
+.menu:not([data-page="ride"]) [data-body="ride"],
+.menu:not([data-page="who"]) [data-body="who"],
+.menu:not([data-page="road"]) [data-body="road"],
+.menu:not([data-page="jobs"]) [data-body="jobs"],
+.menu:not([data-page="garage"]) [data-body="garage"],
+.menu:not([data-page="set"]) [data-body="set"],
+.menu[data-tab="rise"] [data-body] {
+  display: none;
+}
+
+.menu[data-tab="rise"] .home .go,
+.menu[data-stage="0"] .home .go small,
+.menu .home .career .label {
+  display: none;
+}
+
+.menu[data-tab="rise"] [data-rise] {
+  display: block;
+}
+
+.menu .home .choices {
+  gap: 0.35rem;
+  margin: 0 0 0.4rem;
+}
+
+.menu .home .choice b {
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.menu .home .label {
+  margin: 0 0 0.3rem;
+  color: var(--soft);
+  font-size: 0.78rem;
+}
+
+.menu .home .label small {
+  color: var(--gold);
+}
+
+.menu .home .hint {
+  margin: 0 0 0.4rem;
+  color: var(--soft);
+  font-size: 0.74rem;
+}
+
+.menu .home .choices.rides {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.menu .home .rides .choice {
+  display: grid;
+  justify-items: center;
+  min-height: 3.35rem;
+  padding: 0.15rem 0.1rem 0.1rem;
+}
+
+.home .rides img {
+  width: 100%;
+  height: 2.15rem;
+  object-fit: contain;
+}
+
+.menu .home .rides b {
+  font-size: 0.76rem;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.menu .home .choices.drivers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: visible;
+  padding: 0;
+}
+
+.menu .home .drivers .choice {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 3.3rem;
+  padding: 0.15rem 0.25rem;
+  text-align: start;
+}
+
+.home .drivers .portrait {
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 50%;
+}
+
+.home .drivers span {
+  min-width: 0;
+}
+
+.menu .home .drivers b {
+  overflow: hidden;
+  font-size: 0.7rem;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu .home .drivers small {
+  margin: 0;
+  font-size: 0.62rem;
+  line-height: 1.3;
+}
+
+.menu .home .name-row {
+  margin: 0;
+  color: var(--soft);
+}
+
+.menu .home .name-row input {
+  border-color: var(--edge);
+  background: rgb(0 0 0 / 30%);
+  color: #fff;
+}
+
+.menu .home .choices.tracks {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+
+.menu .home .tracks .choice {
+  flex: 0 0 7.3rem;
+  overflow: hidden;
+  padding: 0;
+  text-align: center;
+  scroll-snap-align: start;
+}
+
+.home .tracks img {
+  display: block;
+  width: 100%;
+  height: 2.55rem;
+  object-fit: cover;
+}
+
+.menu .home .tracks b {
+  overflow: hidden;
+  padding: 0 0.2rem;
+  font-size: 0.76rem;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu .home .tracks small {
+  display: none;
+}
+
+.menu .home .weathers .choice,
+.menu .home .minutes .choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 2.1rem;
+  padding: 0.1rem;
+  text-align: center;
+}
+
+.menu .home .weathers i {
+  display: inline;
+  font-size: 0.85rem;
+}
+
+.menu .home .weathers b {
+  display: inline;
+  margin-inline-start: 0.2rem;
+  font-size: 0.74rem;
+}
+
+.menu .home .weathers small,
+.menu .home .minutes small {
+  margin: 0;
+  font-size: 0.68rem;
+  line-height: 1.3;
+}
+
+.menu .home .weathers small {
+  display: none;
+}
+
+.menu .home .minutes b {
+  font-size: 0.95rem;
+}
+
+.menu .home .career ul {
+  gap: 0.15rem;
+  margin: 0 0 0.3rem;
+}
+
+.menu .home .career li {
+  padding: 0 0.6rem;
+  background: var(--pane);
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.menu .home .career li em {
+  color: #6fe08a;
+}
+
+.menu .home .career li i {
+  background: var(--gold);
+}
+
+.menu .home .career li.is-done {
+  background: rgb(79 170 90 / 24%);
+}
+
+.menu .home #shift-time .label {
+  margin: 0 0 0.1rem;
+  line-height: 1.3;
+}
+
+.menu .home .choices.variants {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.menu .home .download {
+  min-height: 2.5rem;
+  margin: 0 0 0.35rem;
+  border-color: var(--edge);
+  background: var(--pane);
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 2.4rem;
+}
+
+.menu .home .download[data-act="garage"] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.menu[data-page="set"]:not([data-tab="rise"]) [data-body="set"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 0.35rem;
+  align-items: start;
+}
+
+.menu .home [data-body="set"] > .choices,
+.menu .home [data-body="set"] > .hint,
+.menu .home [data-body="set"] > [data-act="bloom"] {
+  grid-column: 1 / -1;
+}
+
+.menu .home [data-body="set"] .choices {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.menu .home .welcome {
+  margin: 0.6rem 0;
+}
+
+.menu .home .locked {
+  margin: 0.3rem 0 0;
+  color: var(--soft);
+}
+
+.menu .home .open-all {
+  color: var(--gold);
+}
+
+/* The way in */
+.menu .home .go {
+  position: relative;
+  flex: none;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  overflow: hidden;
+  min-height: 2.9rem;
+  padding: 0 0.5rem 0.15rem;
+  border: 2px solid #ffe89a;
+  border-radius: 0.95rem;
+  background: linear-gradient(#ffe07a, #ffb92e 55%, #f0931f);
+  color: #331d03;
+  box-shadow: 0 0 0 2px #7a4408, 0 0 18px rgb(255 180 40 / 50%);
+}
+
+.menu .home .go::before {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -30%;
+  width: 22%;
+  background: rgb(255 255 255 / 45%);
+  transform: skewX(-20deg);
+  animation: go-shine 4.5s ease-in-out infinite;
+}
+
+.menu .home .go b {
+  position: relative;
+  font: 400 1.5rem / 1.1 "Kafa7ty Title", var(--font-sans);
+}
+
+.menu .home .go small {
+  position: relative;
+  color: #4a2b05;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.menu .home .go:active {
+  background: #f0931f;
+}
+
+@keyframes go-shine {
+  0%,
+  55% {
+    left: -30%;
+  }
+
+  100% {
+    left: 120%;
+  }
+}
+
+.radio-chip {
+  position: absolute;
+  left: calc(max(0.6rem, env(safe-area-inset-left)) + min(24.5rem, 50.5%) + 0.5rem);
+  bottom: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.2rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.8rem;
+  background: rgb(20 23 32 / 88%);
+  color: #fff;
+  text-align: start;
+  pointer-events: auto;
+}
+
+.radio-chip svg {
+  width: 1.35rem;
+  color: var(--soft);
+}
+
+.radio-chip[aria-pressed="true"] svg,
+.radio-chip[aria-pressed="true"] small {
+  color: var(--gold);
+}
+
+.radio-chip b,
+.radio-chip small {
+  display: block;
+  line-height: 1.3;
+}
+
+.radio-chip b {
+  font-size: 0.82rem;
+}
+
+.radio-chip small {
+  color: var(--soft);
+  font-size: 0.68rem;
+}
+
+@media (orientation: portrait) and (max-width: 799px) {
+  .menu .card.home {
+    width: 100%;
+    height: min(27rem, 62dvh);
+  }
+
+  .radio-chip {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu .home .go::before {
+    display: none;
+  }
+}
+
+/* The journey, and what the game has to say */
+.menu .home .life-card,
+.menu .home .story-card {
+  min-height: 2.9rem;
+  margin: 0 0 0.35rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.75rem;
+  background: var(--pane);
+  color: #fff;
+}
+
+.menu .home .life-card {
+  border-color: var(--gold);
+}
+
+.menu .home .life-card.is-ready {
+  border-color: #6fe08a;
+  background: rgb(79 170 90 / 30%);
+}
+
+.home .life-card small,
+.home .story-card small {
+  color: var(--soft);
+  font-size: 0.7rem;
+}
+
+.menu .home .crash-card {
+  margin: 0 0 0.35rem;
+  padding: 0.35rem 0.6rem 0;
+  border: 1px solid var(--edge);
+  background: var(--pane);
+}
+
+.home .crash-card p {
+  margin: 0;
+  font-size: 0.76rem;
+}
+
+.menu .home .crash-card button {
+  min-height: 2.3rem;
+  color: var(--gold);
+  font-size: 0.78rem;
+}
+
+.menu .home .gift-row,
+.menu .home .ramadan-row {
+  min-height: 2.4rem;
+  margin: 0 0 0.35rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 0.75rem;
+  font-size: 0.8rem;
+}
