@@ -37,6 +37,8 @@ import { EYES, buildCabin, type CabinKind } from "./cabin";
 import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel, swimShare, type WaterZone } from "./water";
 import { COUNTRY_PACE, buildCountryRide, isCountryRide } from "./country-rides";
 import { EXITS, MOUTH, ROAD_NAMES, inMouth, isLinked, nearOpening, openingTo, wayOut, type LinkedRoad, type Opening } from "./junction";
+import { RANKS, RANK_KEY, RANK_SAID, climbed, rankName, rankOf, readSeen } from "./rank";
+import { drawRanks, rankStrip } from "./rank-panel";
 import { RING_CARS, RING_SAVING, LONGEST, SET_DOWN, beyond, ringLeg, ringPace, ringTrip, waiting } from "./ring";
 import { chunkMeshes } from "./merge-static";
 import { addRating, average, opensVip, readRatings, tripStars } from "./rating";
@@ -787,11 +789,15 @@ export function mountRace(host: HTMLElement) {
   const pillion = () => playMode === "taxi" && job === "scooter";
   /** A bicycle has no engine, so it needs no petrol and no oil. */
   const pedals = () => playMode === "taxi" && job === "bicycle";
+  /** Where this driver stands. His steps are his own, and fame and the garage belong to everyone who drives. */
+  const standing = () => ({ lifeStep: life[profile.driverId]?.step ?? 0, reputation: career.reputation, garage: fleet.garage });
+  const rankNow = () => rankOf(standing());
+  const rankTitle = () => rankName(rankNow().rank, driverNow().gender === "girl");
   /** What the bought parts and the driver's own life add together. */
   const gains = () => {
     const parts = upgradeGains(job, profile.accounts[job].upgrades);
     const own = ownGains();
-    return { speed: parts.speed + own.speed, fare: parts.fare + own.fare, tip: parts.tip + own.tip, fuel: Math.min(0.6, parts.fuel + own.fuel), nitro: parts.nitro + own.nitro, armor: Math.min(0.75, parts.armor + own.armor) };
+    return { speed: parts.speed + own.speed, fare: parts.fare + own.fare + (inTale() ? 0 : rankNow().rank.fare), tip: parts.tip + own.tip, fuel: Math.min(0.6, parts.fuel + own.fuel), nitro: parts.nitro + own.nitro, armor: Math.min(0.75, parts.armor + own.armor) };
   };
   /** What the weather and the bought upgrades add to every fare. */
   let suvId = "suv-black";
@@ -5741,6 +5747,11 @@ export function mountRace(host: HTMLElement) {
       banter(offer.name, late ? "late" : "board", voice, late ? "mad" : "glad");
     } else if (!late && !loud && ramadan && voice !== "crate" && (offer.iftar || offerSeed % 3 === 0)) {
       speakPassenger(ramadanSays(offer.iftar ? "hurry" : "greet", voice, offerSeed), voice, 2.1, offer.iftar ? "rush" : "glad");
+    } else if (!inTale() && !learning() && rankNow().level > 1 && !late && !loud && voice !== "crate" && offerSeed % 4 === 1) {
+      // The street knows who he is by now.
+      const said = RANK_SAID[rankNow().rank.id as keyof typeof RANK_SAID][voice];
+      speakPassenger(said, voice, talkHold(said), "glad");
+      answer("welcome", voice, 2);
     } else if (job === "suv" && !late && !loud && voice !== "crate" && offerSeed % 3 === 0) {
       const lines = SIGNAL_LINES.suv[voice];
       const words = lines[Math.floor(Math.random() * lines.length)]!;
@@ -6515,7 +6526,7 @@ export function mountRace(host: HTMLElement) {
       if (!haulJob() && !inTale()) dealt = sendRegular(dealt, bonds, offerSeed, pillion() ? rider === "girl" : undefined, sightOn(trackId, offerSeed));
       // In the free game the important customers come to drivers with a good name only.
       const at = [0, 1, 2, 3].map((i) => (offerSeed + i) % 4).find((i) => dealt[i] && !regularOf(dealt[i]!.name)) ?? 0;
-      if (inTale() ? rollVipChance(career.reputation) : opensVip(ratings) && rollVipChance(career.reputation + 250))
+      if (inTale() ? rollVipChance(career.reputation) : (opensVip(ratings) || rankNow().level > 2) && rollVipChance(career.reputation + 250 + rankNow().rank.vip * 1000))
         dealt[at] = { ...dealt[at]!, vip: true, color: VIP_COLOR, ...(haulJob() || inTale() ? {} : vipTrip(trackId, offerSeed)) };
     }
     const base = player?.along ?? 10;
@@ -6711,9 +6722,44 @@ export function mountRace(host: HTMLElement) {
     return material;
   }
 
+  /** From the second rank on, a little flag of its color at the back corner. */
+  function flyRank(built: { root: THREE.Group; visual: THREE.Group }) {
+    const { level, rank } = rankNow();
+    if (level < 2) return;
+    const { position, rotation } = built.root;
+    const [x, y, z, yaw] = [position.x, position.y, position.z, rotation.y];
+    position.set(0, 0, 0);
+    rotation.y = 0;
+    built.root.updateWorldMatrix(true, true);
+    const size = new THREE.Box3();
+    const person = built.root.userData.rig as TukRig | undefined;
+    built.root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || !node.castShadow) return;
+      for (let up: THREE.Object3D | null = node; up; up = up.parent) if (up === person?.driverSeat || up.userData.bolted) return;
+      size.expandByObject(node);
+    });
+    const low = size.min.y + (size.max.y - size.min.y) * 0.42;
+    const top = size.max.y + 0.34;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, top - low, 6), mat(0xd9dde0, 0.4, 0.5));
+    pole.position.set(size.min.x + 0.07, (top + low) / 2, size.max.z - 0.03);
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, -0.24, 0, 0.42, -0.12, 0.05, 0, 0, 0, 0.42, -0.12, 0.05, 0, -0.24, 0], 3));
+    shape.computeVertexNormals();
+    const cloth = new THREE.Mesh(shape, mat(rank.color, 0.7));
+    cloth.position.set(size.min.x + 0.08, top - 0.02, size.max.z - 0.03);
+    const flag = new THREE.Group();
+    flag.add(pole, cloth);
+    flag.userData.bolted = true;
+    flag.scale.set(1 / built.visual.scale.x, 1 / built.visual.scale.y, 1 / built.visual.scale.z);
+    built.visual.add(flag);
+    position.set(x, y, z);
+    rotation.y = yaw;
+  }
+
   /** Everything bought for this vehicle, on the vehicle. */
   function dressRide(built: { root: THREE.Group; visual: THREE.Group; wheels: Wheel[] }) {
     if (job === "tuk") dressTuk(built);
+    if (!inTale()) flyRank(built);
     const owned = profile.accounts[job].upgrades;
     if (!shownParts(job, owned).length) return;
     // Measured where it was built, away from the street.
@@ -6920,7 +6966,7 @@ export function mountRace(host: HTMLElement) {
       renderer.setPixelRatio(1);
       renderer.setSize(SHOT.w * scale, SHOT.h * scale, false);
       renderer.render(scene, camera);
-      paintCard(g, renderer.domElement, photoMood, { who: profile.customName || driverNow().name, rank: fameOf(career.reputation).name, words: job === "tuk" ? backWords(workshop) : "" });
+      paintCard(g, renderer.domElement, photoMood, { who: profile.customName || driverNow().name, rank: rankTitle(), words: job === "tuk" ? backWords(workshop) : "" });
     } finally {
       renderer.setPixelRatio(drawRatio());
       resize();
@@ -10495,13 +10541,15 @@ export function mountRace(host: HTMLElement) {
     paintMe();
     paintStage();
     paintCareer();
+    // After the page itself is there.
+    window.setTimeout(greetRank, 700);
   }
 
   /** Who is playing, and what is in the pocket. */
   function paintMe() {
     const driver = driverNow();
-    const stars = ratings.length ? `⭐ ${average(ratings).toLocaleString("ar-EG")}` : fameOf(career.reputation).name;
-    menu.querySelector("[data-k='me']")!.innerHTML = `${portrait(driver)}<span><b>${profile.customName || driver.name}</b><small><i>مستوى ${arabic(stageFor(earned).level)}</i> ${stars}</small></span>`;
+    const stars = `${ratings.length ? `⭐ ${average(ratings).toLocaleString("ar-EG")} | ` : ""}مستوى ${arabic(stageFor(earned).level)}`;
+    menu.querySelector("[data-k='me']")!.innerHTML = `${portrait(driver)}<span><b>${profile.customName || driver.name}</b><small><i style="background:#${rankNow().rank.color.toString(16).padStart(6, "0")}">${rankTitle()}</i> ${stars}</small></span>`;
     menu.querySelector("[data-k='purse']")!.innerHTML = `<i aria-hidden="true"></i>${arabic(wallet)} ج`;
   }
 
@@ -10530,8 +10578,62 @@ export function mountRace(host: HTMLElement) {
     const box = menu.querySelector<HTMLElement>("#life-card")!;
     box.innerHTML = lifeCard(life, driverNow(), wallet);
     box.querySelector("button")!.addEventListener("click", openLife);
+    const place = menu.querySelector<HTMLElement>("#rank-card")!;
+    place.innerHTML = rankStrip(standing(), driverNow());
+    place.querySelector("button")!.addEventListener("click", openRanks);
     const ready = !!nextLife(life, profile.driverId, wallet)?.ready;
     menu.querySelector("[data-k='rise-note']")!.textContent = ready ? `${driverNow().name} ${driverNow().gender === "girl" ? "جاهزة تطلع" : "جاهز يطلع"} خطوة!` : "ابدأ من الصفر واكبر";
+  }
+
+  let seenRanks = readSeen(null);
+  try {
+    seenRanks = readSeen(localStorage.getItem(RANK_KEY));
+  } catch {
+    /* every rank is new */
+  }
+  /** Something else is open over the menu: the good news waits for it. */
+  const menuBusy = () => !!host.querySelector(".life-film") || !lifeSheet.classList.contains("is-hidden") || [...host.querySelectorAll(".garage-sheet")].some((sheet) => !sheet.classList.contains("is-hidden"));
+  /** A new rank gets its film once, back at the menu and never in the middle of the work. */
+  function greetRank() {
+    if (!running || phase !== "menu" || inTale() || menuBusy()) return;
+    const { level } = rankNow();
+    if (!climbed(seenRanks, profile.driverId, level)) return;
+    seenRanks = { ...seenRanks, [profile.driverId]: level };
+    try {
+      localStorage.setItem(RANK_KEY, JSON.stringify(seenRanks));
+    } catch {
+      /* it is shown again next time */
+    }
+    showRankFilm(level - 1);
+  }
+
+  function showRankFilm(at: number) {
+    ensureAudio();
+    const driver = driverNow();
+    const girl = driver.gender === "girl";
+    const steps = RANKS.map((rank) => ({ icon: rank.icon, title: rankName(rank, girl), story: rank.film.story, film: rank.film.film, price: 0, drops: 0, goals: [], gain: {}, perk: rank.perk }));
+    playFilm(host, { driver, ride: job, at, home: home(Math.min(11, at * 2 + 1), driver.shirt), rank: { steps, top: `👑 ${rankName(RANKS[at]!, girl)}` } }, {
+      beat: (beat) => {
+        finishCheer();
+        if (beat === 2) haptics.bump();
+        const who = at % 2 ? "woman" : "man";
+        if (beat === 0) speak(DRIVER_LINES.climb, driverVoice(), "glad", "driver");
+        else speak(beat === 1 ? RANK_SAID[RANKS[at]!.id as keyof typeof RANK_SAID][who] : LIFE_CHEER[who], who, "glad", "الجيران");
+      },
+      end: () => undefined,
+    });
+  }
+
+  function openRanks() {
+    lifeSheet.classList.remove("is-hidden");
+    drawRanks(lifeSheet, standing(), driverNow(), (what) => {
+      if (typeof what === "object") {
+        showRankFilm(what.film);
+        return;
+      }
+      lifeSheet.classList.add("is-hidden");
+      lifeSheet.innerHTML = "";
+    });
   }
 
   /** The film of one step, with the neighbours cheering over it. */

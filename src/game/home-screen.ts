@@ -55,7 +55,7 @@ export function buildHome() {
     "<div class='choices drivers' id='drivers'></div>" +
     "<label class='name-row' data-on='shift'><span>اسمك في اللعبة</span><input id='driver-name' type='text' autocomplete='off' enterkeyhint='done' maxlength='" + NAME_MAX + "'></label>" +
     "</div>" +
-    "<div data-on='rise'><div id='life-card'></div><p class='label'>قصص كاملة</p><div id='story-card'></div><div id='legend-card'></div></div>" +
+    "<div data-on='rise'><div id='rank-card'></div><div id='life-card'></div><p class='label'>قصص كاملة</p><div id='story-card'></div><div id='legend-card'></div></div>" +
     "<div data-body='road'>" +
     "<div class='choices tracks' id='tracks'></div>" +
     "<div class='choices weathers' id='weathers'></div>" +
