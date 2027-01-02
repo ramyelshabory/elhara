@@ -12,7 +12,7 @@ test("the button goes round the presenter, the songs, and off", () => {
 });
 
 test("no joke or riddle comes back before all of them were heard", () => {
-  assert.equal(JOKES.length, 191);
+  assert.equal(JOKES.length, 188);
   assert.equal(new Set(JOKES).size, JOKES.length);
   assert.equal(RIDDLES.length, 98);
   const queue = shuffleQueue(JOKES.length);
@@ -32,7 +32,7 @@ test("the first round starts with the new jokes, and holds everything", () => {
   const { jokes, riddles } = firstRound();
   assert.equal(new Set(jokes).size, JOKES.length);
   assert.equal(new Set(riddles).size, RIDDLES.length);
-  assert.ok(jokes.slice(-91).every((n) => n >= NEW_FROM));
+  assert.ok(jokes.slice(-88).every((n) => n >= NEW_FROM));
 });
 
 test("he says hello, then the traffic of this road, and jokes and riddles take turns", () => {
