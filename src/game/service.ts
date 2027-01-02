@@ -3,8 +3,8 @@ export function fareClock(meters: number) {
   return Math.round(32 + Math.max(0, meters) * 0.18);
 }
 
-/** A full tank reaches its low mark after this many metres, and a sound vehicle its next repair: four or five trips. */
-export const CARE_METERS = 700;
+/** A full tank reaches its low mark after this many metres, and a sound vehicle its next repair: about nine trips. */
+export const CARE_METERS = 1400;
 /** Below these it is time to stop at a station. */
 export const FUEL_LOW = 22;
 export const BODY_LOW = 42;

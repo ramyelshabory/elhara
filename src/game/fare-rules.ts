@@ -135,7 +135,7 @@ export function shiftClock(left: number) {
 }
 /** The driver starts a shift this full, loses this much a second, and slows down under the last number. */
 export const FOOD_START = 90;
-export const FOOD_USE = 0.6;
+export const FOOD_USE = 0.3;
 export const FOOD_LOW = 25;
 
 function shuffle<T>(list: readonly T[], seed: number) {
