@@ -81,6 +81,9 @@ import { portrait } from "./portraits";
 import { inCairo, placeOffers, sightOn, vipTrip } from "./places";
 import { BAY_OFFSETS, nextBay, onServiceBay, setStations, stationMarks } from "./pits";
 import { CANAL_BODY, CANAL_TOW, DIRT_FARE, RADARS, RADAR_FINE, RADAR_LIMIT, TOLLS, TOLL_CARD, WILD_SAVING, caught, dirtGrip, fitsRoad, inCanal, onPlanks, passedMark, wayFits } from "./wild-roads";
+import { gloomAt, pastTube } from "./tunnel";
+import { buildTunnel } from "./tunnel-model";
+import { buildCitadel } from "./citadel";
 import { CLEAN_STOP, JAM_CLOCK, LINE_BACK, OFFICER, RED_FINE, SIGNAL_LINES, STOP, lightAt, nearSignal, paceToLine } from "./signals";
 import { buildSignals } from "./signal-scene";
 import { BIG_ROAD, LANE, STREET } from "./streets";
@@ -2365,7 +2368,8 @@ export function mountRace(host: HTMLElement) {
   /** Everything that depends on the clock is set here and nowhere else. */
   function applyAtmosphere() {
     const now = skyAt(timeOfDay === "cycle" ? hour : FIXED_HOUR[timeOfDay]);
-    night = now.night;
+    // Under the vault it is always evening, whatever the sky does outside.
+    night = Math.max(now.night, gloom * 0.8);
     const air = WEATHERS[weatherId];
     if (air.fogTint !== null) {
       // Clouds and dust are as dark as the hour is.
@@ -2402,16 +2406,22 @@ export function mountRace(host: HTMLElement) {
     if (scene.environment !== envMaps[now.envName]) scene.environment = envMaps[now.envName];
     scene.environmentIntensity = now.env;
     flatSky.setHex(now.fog);
-    haze.color.setHex(now.fog);
-    haze.density = now.fogDensity;
+    haze.color.setHex(now.fog).lerp(airTint.setHex(0x2a2018), gloom * 0.92);
+    haze.density = now.fogDensity + gloom * 0.0035;
     hemi.color.setHex(now.hemiSky);
     hemi.groundColor.setHex(now.hemiGround);
     hemi.intensity = now.hemi;
+    if (gloom > 0) {
+      hemi.color.lerp(airTint.setHex(0xffd8a0), gloom);
+      hemi.groundColor.lerp(airTint.setHex(0x5a4630), gloom);
+      hemi.intensity = THREE.MathUtils.lerp(now.hemi, 1.15, gloom);
+      scene.environmentIntensity = now.env * (1 - gloom * 0.85);
+    }
     sun.color.setHex(now.light.moon ? 0xd5def2 : now.sun);
-    sun.intensity = now.light.power;
+    sun.intensity = now.light.power * (1 - gloom);
     sunFrom.set(now.light.x, now.light.y, now.light.z);
     fill.color.setHex(now.fill);
-    fill.intensity = now.fillPower;
+    fill.intensity = now.fillPower * (1 - gloom * 0.8);
     renderer.toneMappingExposure = now.exposure;
     if (lampGlow) lampGlow.emissiveIntensity = 0.05 + night * 4.15;
     if (windowGlow) windowGlow.emissiveIntensity = 0.08 + night * 1.62;
@@ -2422,7 +2432,7 @@ export function mountRace(host: HTMLElement) {
     poolMat.opacity = night * 0.55;
     ramadanGlow?.(night);
     (stars.material as THREE.PointsMaterial).opacity = Math.max(0, (night - 0.4) * 1.6);
-    stars.visible = night > 0.42 && WEATHERS[weatherId].tint < 0.5;
+    stars.visible = now.night > 0.42 && WEATHERS[weatherId].tint < 0.5;
     for (const light of streetLights) light.intensity = night * 8;
     // The button keeps the lamps on by day too, which helps in dust and rain.
     const beam = Math.max(night, dash.lights ? 0.75 : 0, WEATHERS[weatherId].fogScale > 1.5 ? 0.5 : 0, mist * 0.8);
@@ -2430,6 +2440,20 @@ export function mountRace(host: HTMLElement) {
     headlight.distance = headlight2.distance = xenon ? 58 : 34;
     lampMat.emissiveIntensity = 0.05 + beam * 4;
     glowMat.opacity = 0.3 + night * 0.65;
+  }
+
+  /** How deep under the vault of the tunnel he is, from 0 to 1. */
+  let gloom = 0;
+  let tunnelShade: ((gloom: number) => void) | null = null;
+  function feelVault(s: number | null) {
+    const tubes = street?.tubes;
+    const next = tubes && s != null ? Math.round(gloomAt(s, tubes, COURSE.length) * 25) / 25 : 0;
+    if (next === gloom) return;
+    gloom = next;
+    weather.cover(gloom > 0.3);
+    tunnelShade?.(gloom);
+    if (echo) echo.gain.setTargetAtTime(gloom * 0.34, echo.context.currentTime, 0.12);
+    applyAtmosphere();
   }
 
   const lampSpots: Array<{ x: number; z: number }> = [];
@@ -2449,6 +2473,7 @@ export function mountRace(host: HTMLElement) {
         applyAtmosphere();
       }
     }
+    if (street?.tubes || gloom) feelVault(street?.tubes ? nearestCourse(x, z, player?.along).s : null);
     sun.position.set(x + sunFrom.x * 24, sunFrom.y * 24, z + sunFrom.z * 24);
     sun.target.position.set(x, 0, z);
     sun.target.updateMatrixWorld();
@@ -2612,11 +2637,11 @@ export function mountRace(host: HTMLElement) {
     return new THREE.Mesh(geo, curtainMat);
   }
 
-  const PLOTTED = new Set(["ring", "country", "ninety", "mehwar", "road9", "shubra", "ezba", "desert"]);
+  const PLOTTED = new Set(["ring", "country", "ninety", "mehwar", "road9", "shubra", "ezba", "desert", "azhar", "salah"]);
   /** The long roads, where only what is near is drawn. */
   const outside = () => trackId === "ring" || trackId === "country" || trackId === "ezba" || trackId === "desert";
   /** Roads with one side to stop on. */
-  const oneSide = () => trackId === "ring" || trackId === "ezba" || trackId === "desert";
+  const oneSide = () => trackId === "ring" || trackId === "salah" || trackId === "azhar" || trackId === "ezba" || trackId === "desert";
   /** On the roads with the most on them things are kept in plots, so what is out of view is not drawn. Elsewhere it is all one plot. */
   function plots<T extends { x: number; z: number }>(list: T[], size = outside() ? 170 : 90) {
     if (!PLOTTED.has(trackId)) return [list];
@@ -2988,10 +3013,13 @@ export function mountRace(host: HTMLElement) {
   let waterMove: ((time: number, dt: number) => void) | null = null;
 
   /** On a crossing with lights, or right before it. */
-  const atLights = (s: number) => nearSignal(s, street?.signals ?? [], COURSE.length) || nearOpening(wrapS(s), street?.openings ?? [], COURSE.length);
+  const atLights = (s: number) => nearSignal(s, street?.signals ?? [], COURSE.length) || nearOpening(wrapS(s), street?.openings ?? [], COURSE.length) || clearTube(s) !== s;
+  /** Nobody stops in the tunnel: the first place past it. */
+  const clearTube = (s: number) => (street?.tubes ? pastTube(s, street.tubes, COURSE.length) : s);
   const jam = () => RACE_TRACKS.find((track) => track.id === trackId)?.jam ?? 0;
   let lights: ReturnType<typeof buildSignals> | null = null;
 
+  let tunnelView: THREE.Group | null = null;
   function buildCity() {
     for (const item of cityOwned) item.dispose();
     cityOwned = [];
@@ -3524,7 +3552,7 @@ export function mountRace(host: HTMLElement) {
     let lampCount = 0;
     for (let i = 0; i < COURSE.samples.length && lampCount < lampMax && !plan.wild; i += theme === "ring" ? (quality === "low" ? 20 : 14) : quality === "low" ? 16 : 10) {
       const point = COURSE.samples[i]!;
-      if (isWet(WATER, point.z, 3)) continue;
+      if (isWet(WATER, point.z, 3) || (plan.tubes && gloomAt(point.s, plan.tubes, COURSE.length) > 0)) continue;
       // The ring road has them on the outside only.
       const side = theme === "ring" ? 1 : i % 20 === 0 ? -1 : 1;
       if (theme === "ring" && atLights(point.s)) continue;
@@ -3561,6 +3589,15 @@ export function mountRace(host: HTMLElement) {
     bulbMesh.instanceMatrix.needsUpdate = true;
     pools.instanceMatrix.needsUpdate = true;
     city.add(poleMesh, bulbMesh, pools);
+    tunnelView = tunnelShade = null;
+    if (plan.tubes) {
+      const made = buildTunnel(plan.tubes, ROAD_HALF, sampleAt);
+      disposables.push(...made.owned);
+      lampSpots.push(...made.lamps);
+      tunnelView = made.group;
+      tunnelShade = made.darken;
+      tunnelShade(gloom);
+    }
 
 
     const bannerTex = makeSignTexture("النهاية", "#12141a", "#f2c14e");
@@ -3590,7 +3627,7 @@ export function mountRace(host: HTMLElement) {
     let hazardNo = 0;
     for (let s = 42; s < COURSE.length - 28; s += 70) {
       // Nobody puts a bump on the ring road.
-      if (atLights(s) || theme === "ring" || theme === "desert" || (plan.wild && hazardNo++ % 2 === 0)) continue;
+      if (atLights(s) || theme === "ring" || theme === "desert" || theme === "salah" || plan.tubes || (plan.wild && hazardNo++ % 2 === 0)) continue;
       const kind = plan.wild ? "cat" : kinds[hazardNo % 2]!;
       hazardNo++;
       const point = sampleAt(s);
@@ -3743,6 +3780,17 @@ export function mountRace(host: HTMLElement) {
     // The long road is cut into pieces of a hundred meters, and only what is near and in view is drawn.
     if (outside()) chunkMeshes(city, trackId === "ezba" || trackId === "desert" ? 160 : 100, [...streetMoving, ...hazards.map((hazard) => hazard.mesh)]);
 
+    // Added after the rest was joined: its light is painted on, and its pieces are culled one by one.
+    if (tunnelView) city.add(tunnelView);
+    if (street.citadel) {
+      const made = buildCitadel();
+      made.mesh.position.set(street.citadel.x, 0, street.citadel.z);
+      // It lies along the road and shows its gate to it.
+      made.mesh.rotation.y = street.citadel.yaw + Math.PI / 2;
+      city.add(made.mesh);
+      disposables.push(...made.owned);
+    }
+
     lights = null;
     if (street.signals.length) {
       lights = buildSignals(street.signals, ROAD_HALF, LINE_BACK, sampleAt, mat);
@@ -3767,7 +3815,7 @@ export function mountRace(host: HTMLElement) {
     }
 
     // The pyramids are seen from the far end of their street.
-    viewFar = theme === "haram" ? 560 : WATER ? 420 : theme === "desert" ? 460 : theme === "ring" ? 360 : 240;
+    viewFar = theme === "haram" ? 560 : WATER ? 420 : theme === "desert" ? 460 : plan.tubes || theme === "salah" ? 340 : theme === "ring" ? 360 : 240;
     setView();
     waterMove = null;
     if (WATER) {
@@ -4628,11 +4676,25 @@ export function mountRace(host: HTMLElement) {
     /* sound stays on */
   }
 
+  let echo: GainNode | null = null;
   function gateOf(ctx: AudioContext) {
     if (!gate || gate.context !== ctx) {
       gate = ctx.createGain();
       gate.gain.value = muted ? 0 : 1;
       gate.connect(ctx.destination);
+      // What the walls of the tunnel give back. Silent everywhere else.
+      echo = ctx.createGain();
+      echo.gain.value = gloom * 0.34;
+      const late = ctx.createDelay(0.5);
+      late.delayTime.value = 0.13;
+      const again = ctx.createGain();
+      again.gain.value = 0.42;
+      const dull = ctx.createBiquadFilter();
+      dull.type = "lowpass";
+      dull.frequency.value = 1700;
+      gate.connect(late);
+      late.connect(dull).connect(again).connect(late);
+      dull.connect(echo).connect(ctx.destination);
     }
     return gate;
   }
@@ -5435,14 +5497,14 @@ export function mountRace(host: HTMLElement) {
   /** The next stretch of the right curb with no pump, workshop, market or food cart on it. */
   function freeCurb(from: number) {
     const len = Math.max(1, COURSE.length);
-    let s = from;
+    let s = clearTube(from);
     const over = street?.bridge;
     if (over && wrapS(s) > over.from - 8 && wrapS(s) < over.to + 8) s += over.to + 8 - wrapS(s);
     for (let guard = 0; guard < (WATER ? 160 : 14); guard++) {
       const here = ((s % len) + len) % len;
       const busy = wetAt(here, 9) || bays.some((bay) => nearestCourse(bay.x, bay.z, bay.s).side > 0 && Math.abs(loopGap(here, bay.s, len)) < 6.5);
       if (!busy && !onServiceBay(here, len) && !atLights(here)) break;
-      s += 4;
+      s = clearTube(s + 4);
     }
     return s;
   }
@@ -6714,7 +6776,7 @@ export function mountRace(host: HTMLElement) {
       // On the ring road the lane at the curb passes right by, so only a real turn is answered.
       if (at[side > 0 ? "right" : "left"] && inMouth(gap) && closedCd <= 0 && !learning()) {
         closedCd = 6;
-        shout(lineJob() ? "الخط ماشي على طول" : !fitsRoad(at[side > 0 ? "right" : "left"]!, job) ? "المدق ضيق على مركبتك" : "وصّل الزبون الأول", 1);
+        shout(lineJob() ? "الخط ماشي على طول" : !fitsRoad(at[side > 0 ? "right" : "left"]!, job) ? (at[side > 0 ? "right" : "left"] === "azhar" ? "النفق ممنوع على مركبتك" : "المدق ضيق على مركبتك") : "وصّل الزبون الأول", 1);
       }
       return false;
     }
@@ -6731,8 +6793,8 @@ export function mountRace(host: HTMLElement) {
 
   /** From here on, the first place to get off that is no pump and no side road. */
   function clearOf(from: number) {
-    let s = from;
-    for (let guard = 0; guard < 12 && (onServiceBay(wrapS(s), COURSE.length) || atLights(s) || wetAt(s, 9) || (trackId === "ezba" && onPlanks(s, COURSE.length, 4))); guard++) s += 7;
+    let s = clearTube(from);
+    for (let guard = 0; guard < 12 && (onServiceBay(wrapS(s), COURSE.length) || atLights(s) || wetAt(s, 9) || (trackId === "ezba" && onPlanks(s, COURSE.length, 4))); guard++) s = clearTube(s + 7);
     return s;
   }
 
@@ -6766,7 +6828,7 @@ export function mountRace(host: HTMLElement) {
   }
 
   /** How far into a road its customers go. */
-  const restOn = (road: LinkedRoad, turn: number) => (road === "haram" ? 430 : road === "country" || road === "desert" ? 320 + (turn % 4) * 45 : road === "ezba" ? 210 + (turn % 4) * 50 : road === "hara" ? 150 : 150 + (turn % 4) * 40);
+  const restOn = (road: LinkedRoad, turn: number) => (road === "haram" ? 430 : road === "country" || road === "desert" ? 320 + (turn % 4) * 45 : road === "ezba" ? 210 + (turn % 4) * 50 : road === "azhar" ? 420 : road === "hara" ? 150 : 150 + (turn % 4) * 40);
   /** Nobody is offered a trip that the shift, at the pace of this vehicle, has no time for. */
   const inTimeFor = (meters: number) => meters / (taxiKit().stats.max * 0.8) < shiftLeft;
 
@@ -6950,11 +7012,13 @@ export function mountRace(host: HTMLElement) {
       }
       // Nobody likes to wait in the rain, so they stand closer together.
       let pickS = base + (learning() ? 42 : 18) + index * (weatherId === "rainy" ? 9 : 14);
+      if (street?.tubes) pickS = clearTube(Math.max(pickS, lastS + 11));
       let guard = 0;
       while ((onServiceBay(((pickS % len) + len) % len, len) || atLights(pickS) || (trackId === "ezba" && onPlanks(pickS, len, 4))) && guard < 8) {
-        pickS += 7;
+        pickS = clearTube(pickS + 7);
         guard += 1;
       }
+      lastS = pickS;
       return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 || oneSide() ? 1 : -1, born: shiftElapsed, passed: false };
     });
     if (isLinked(trackId) && !onRing && !learning()) {
@@ -6973,7 +7037,7 @@ export function mountRace(host: HTMLElement) {
           let way = ways[(offerSeed + sent) % ways.length]!;
           const ahead = wrapS(openingTo(openings, way[0]!)!.s - offer.pickS);
           // On the two long quiet roads somebody always wants to go all the way to the other end.
-          const through = (trackId === "ezba" || trackId === "desert") && sent === 0;
+          const through = (trackId === "ezba" || trackId === "desert" || trackId === "azhar") && sent < (trackId === "azhar" ? 2 : 1);
           if (sent >= 2 || (!through && offer.meters < 290) || offer.giza || offer.vip || ahead < 45 || ahead > (through ? 1000 : 520)) return offer;
           const whole = () => ahead + (way.length > 1 ? ringLeg(here, way[1]!, 4000) : 0) + restOn(way[way.length - 1]!, offerSeed + index);
           // A trip by the ring road that got too long ends one exit earlier.
@@ -6987,6 +7051,8 @@ export function mountRace(host: HTMLElement) {
       }
     }
     for (const offer of lives) offer.clock = clockAt(offer.clock * (jam() ? JAM_CLOCK : 1), tempoPace());
+    if (street?.tubes)
+      for (const offer of lives) if (!offer.via && !offer.haul) offer.meters = Math.round(clearOf(offer.pickS + offer.meters) - offer.pickS);
     if (WATER) {
       let last = -Infinity;
       for (const offer of lives) {
@@ -7758,7 +7824,7 @@ export function mountRace(host: HTMLElement) {
       // The tractor keeps to the left, and the fast ones go down the middle.
       const lane = trackId === "ezba" ? 1.5 : -wide / 2 + LANE * ((id === "tractor" && !ours ? 0 : id === "truck" && !ours ? inner - 1 : traffic.length % inner) + 0.5);
       const along = player.along + 26 + traffic.length * (trackId === "ezba" ? 48 : crowd ? 6.5 : ring ? 11 : 14);
-      const pace = tempoPace() * (ring ? ringPace(Math.round((lane + wide / 2) / LANE - 0.5), traffic.length) : (own?.speed ?? 3.4 + (traffic.length % 5) * (crowd ? 0.7 : 1.15)));
+      const pace = tempoPace() * (ring ? ringPace(Math.round((lane + wide / 2) / LANE - 0.5), traffic.length) : (own?.speed ?? (trackId === "azhar" || trackId === "salah" ? 5.6 : 3.4) + (traffic.length % 5) * (crowd ? 0.7 : 1.15)));
       const point = sampleAt(along);
       built.root.position.set(point.x + point.rx * lane, 0, point.z + point.rz * lane);
       built.root.rotation.y = point.yaw;
@@ -9933,7 +9999,7 @@ export function mountRace(host: HTMLElement) {
     if (planks && Math.abs(player.speed) > 1) rattle(dt);
     const speedFactor = clamp(Math.abs(player.speed) / 3.2, 0, 1);
     const hold = driverNow().swerveGrip;
-    const grip = (weatherId === "rainy" && playMode === "taxi" ? rainGrip(workshop.parts.tyres) : WEATHERS[weatherId].grip) * hold * (1 - swimNow * (1 - SWIM.grip)) * dirtNow;
+    const grip = (gloom > 0.5 ? 1 : weatherId === "rainy" && playMode === "taxi" ? rainGrip(workshop.parts.tyres) : WEATHERS[weatherId].grip) * hold * (1 - swimNow * (1 - SWIM.grip)) * dirtNow;
     const reverse = player.speed >= 0 ? 1 : -1;
     player.yaw += steer * stats.turn * (1 - swimNow * (1 - SWIM.turn)) * hold * (drifting ? 1.25 : 1) * speedFactor * reverse * dt;
     if (drifting) {

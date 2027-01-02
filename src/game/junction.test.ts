@@ -24,7 +24,7 @@ test("there is a way between every two roads of the net, and no step of it is mi
       const way = route(from, to);
       assert.ok(way, `${from} ${to}`);
       assert.equal(way.length === 0, from === to);
-      assert.ok(way.length <= 6);
+      assert.ok(way.length <= 8);
       let at: LinkedRoad = from;
       for (const next of way) {
         assert.ok(JOINTS[at].some((joint) => joint.left === next || joint.right === next));
