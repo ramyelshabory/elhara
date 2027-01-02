@@ -57,6 +57,7 @@ import { RADIO_TRIP, SALUTES } from "./radio";
 import { buildFloats, buildWater, makeFoam } from "./water-scene";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
+import { cineShot, highShot, openSide } from "./camera-rig";
 import { CAMERAS, CAMERA_NAMES, mountDashboard, type DashState } from "./dashboard";
 import { DELIVERY_LINES, HURRY, PIECES, WALK_SPEED, carryPlan, dropFrontOf, handPlan, pickFront, type Spot } from "./delivery";
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
@@ -4087,7 +4088,7 @@ export function mountRace(host: HTMLElement) {
     ahead.y = 0;
     if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, -1);
     ahead.normalize();
-    const dist = (viewH > viewW ? 7.4 : 4.7) + (kit.family === "bus" ? 3.2 : kit.family === "car" ? 0.8 : 0);
+    const dist = (viewH > viewW ? 7.4 : viewH < 560 ? 5.9 : 4.9) + (kit.family === "bus" ? 3.2 : kit.family === "car" ? 0.8 : 0);
     showcase.root.position.copy(camera.position).addScaledVector(ahead, dist);
     showcase.root.position.y = 0;
     const face = Math.atan2(ahead.x, ahead.z);
@@ -10029,6 +10030,10 @@ export function mountRace(host: HTMLElement) {
   }
 
   const camDesired = new THREE.Vector3();
+  /** Where the cinema camera stands, from -1 on the left to 1 on the right, and where it is going. */
+  let cineSide = 1;
+  let cineAim = 1;
+  let shotView = 0;
   const look = new THREE.Vector3();
 
   /** One colour for each kind of place. The rider's or the stop's own colour is its target on the road too. */
@@ -10182,7 +10187,7 @@ export function mountRace(host: HTMLElement) {
       previewT += dt;
       // The picked vehicle stands in the street next to the menu card: above it on an upright phone, beside it elsewhere.
       if (viewH > viewW && viewW < 800) camera.setViewOffset(viewW, viewH, 0, viewH * 0.31, viewW, viewH);
-      else camera.setViewOffset(viewW, viewH, -viewW * 0.245, 0, viewW, viewH);
+      else camera.setViewOffset(viewW, viewH, -viewW * (viewH < 560 ? 0.325 : 0.28), 0, viewW, viewH);
       const point = sampleAt(24 + previewT * 1.1);
       camera.up.set(0, 1, 0);
       camera.position.set(point.x, 2.1, point.z);
@@ -10677,14 +10682,25 @@ export function mountRace(host: HTMLElement) {
       serveView = THREE.MathUtils.damp(serveView, handling?.own || halting ? 1 : 0, 3.2, dt);
       if (handling?.own || halting) camDesired.set(me.x - fx * (tall ? 7 : 5) - rx * 3.4, 3.5, me.z - fz * (tall ? 7 : 5) - rz * 3.4);
       // It falls back when the vehicle pulls away, and never so far that the vehicle gets lost.
+      const size = dist / 4.9;
+      let filmed: ReturnType<typeof highShot> | null = null;
+      if (!handling && !halting && (dash.camera === "high" || dash.camera === "cine")) {
+        const lateral = nearestCourse(me.x, me.z, me.along).side;
+        cineAim = openSide(lateral, cineAim);
+        cineSide = THREE.MathUtils.damp(cineSide, cineAim, 1.1, dt);
+        filmed = dash.camera === "high" ? highShot(size, tall, me.speed) : cineShot(size, tall, cineSide, raceTime);
+        camDesired.set(me.x - fx * filmed.back + rx * filmed.side, filmed.up + low, me.z - fz * filmed.back + rz * filmed.side);
+      }
       camera.position.lerp(camDesired, 1 - Math.exp(-(4.2 + Math.abs(me.speed) * 0.22) * dt));
       const ahead = 6.5 * (1 - serveView);
       look.set(me.x + fx * ahead + rx * 1.3 * serveView, (tall ? 0.95 : 0.85) + low, me.z + fz * ahead + rz * 1.3 * serveView);
+      if (filmed) look.set(me.x + fx * filmed.ahead + rx * filmed.aside, filmed.low + low, me.z + fz * filmed.ahead + rz * filmed.aside);
+      shotView = filmed?.view ?? 0;
     }
     const roll = -steer * (inside ? 0.03 : 0.09) * speedFactor;
     camera.up.set(Math.sin(roll), Math.cos(roll), 0);
     camera.lookAt(look);
-    const targetFov = inside ? (tall ? 84 : 66) + Math.min(5, Math.abs(me.speed) * 0.3) + (boosting ? 5 : 0) : viewAngle(tall ? 60 : 54, me.speed, boosting);
+    const targetFov = inside ? (tall ? 84 : 66) + Math.min(5, Math.abs(me.speed) * 0.3) + (boosting ? 5 : 0) : viewAngle((dash.camera === "high" || dash.camera === "cine") && shotView ? shotView : tall ? 60 : 54, me.speed, boosting);
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-(boosting ? 4 : 2.5) * dt));
     if (film) aimFilm();
     camera.updateProjectionMatrix();
