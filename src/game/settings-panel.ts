@@ -36,13 +36,6 @@ export const settingsPage = () =>
   TEMPOS.map((item) => choice(`data-tempo='${item.id}'`, item.name)).join("") +
   "</div>" +
   "<p class='hint' data-k='tempo-note'></p>" +
-  "<p class='label'>وقت اليوم</p>" +
-  "<div class='choices'>" +
-  choice("data-time='cycle'", "يوم كامل") +
-  choice("data-time='day'", "نهار") +
-  choice("data-time='sunset'", "غروب") +
-  choice("data-time='night'", "ليل") +
-  "</div>" +
   key("camera") +
   key("haggle") +
   key("ramadan") +

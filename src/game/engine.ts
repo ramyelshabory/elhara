@@ -57,6 +57,7 @@ import { RADIO_TRIP, SALUTES } from "./radio";
 import { buildFloats, buildWater, makeFoam } from "./water-scene";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
+import { SIDE_PAGES, STEPS, isStep, stepFrom, stepsFor, swipeOf } from "./menu-steps";
 import { cineShot, highShot, openSide } from "./camera-rig";
 import { CAMERAS, CAMERA_NAMES, mountDashboard, type DashState } from "./dashboard";
 import { DELIVERY_LINES, HURRY, PIECES, WALK_SPEED, carryPlan, dropFrontOf, handPlan, pickFront, type Spot } from "./delivery";
@@ -65,7 +66,7 @@ import { guestPays, sendToGiza, sendFromAirport, sendAcross, sendFar, sendOnRing
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { mountBackKey, mountQuit } from "./quit";
 import { menuPicture } from "./menu-icons";
-import { buildHome } from "./home-screen";
+import { RIDE_TITLES, buildHome } from "./home-screen";
 import { makeClipCache } from "./clip-cache";
 import { makeRecorder, openVoices } from "./my-voice";
 import { mountVoiceBoard } from "./voice-board";
@@ -4072,6 +4073,11 @@ export function mountRace(host: HTMLElement) {
     showcase = null;
   }
 
+  /** Where the vehicle stands in the picture, out of the way of the keys: shares of the screen, minus is to the right and down. */
+  const lookAside = (page: string) => (viewH > viewW ? { x: 0, y: 0.05 } : page === "home" ? { x: -0.16, y: 0.06 } : page === "ride" ? { x: -0.13, y: 0.25 } : page === "road" ? { x: 0.1, y: 0.25 } : { x: 0, y: 0 });
+  let asideX = -0.16;
+  let asideY = 0.06;
+
   function parkShowcase() {
     const working = playMode === "taxi";
     const kit = playMode === "taxi" ? taxiKit() : variantById(variantId);
@@ -4088,7 +4094,7 @@ export function mountRace(host: HTMLElement) {
     ahead.y = 0;
     if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, -1);
     ahead.normalize();
-    const dist = (viewH > viewW ? 7.4 : viewH < 560 ? 5.9 : 4.9) + (kit.family === "bus" ? 3.2 : kit.family === "car" ? 0.8 : 0);
+    const dist = (viewH > viewW ? 7.4 : 4.3) + (kit.family === "bus" ? 3.2 : kit.family === "car" ? 0.8 : 0);
     showcase.root.position.copy(camera.position).addScaledVector(ahead, dist);
     showcase.root.position.y = 0;
     const face = Math.atan2(ahead.x, ahead.z);
@@ -4919,6 +4925,7 @@ export function mountRace(host: HTMLElement) {
     touch.classList.add("is-hidden");
     gearBox.classList.add("is-hidden");
     menu.classList.remove("is-hidden");
+    showPage("home");
     paintRadioChip();
     document.body.classList.remove("is-driving");
     hideTaxi();
@@ -10186,8 +10193,10 @@ export function mountRace(host: HTMLElement) {
       }
       previewT += dt;
       // The picked vehicle stands in the street next to the menu card: above it on an upright phone, beside it elsewhere.
-      if (viewH > viewW && viewW < 800) camera.setViewOffset(viewW, viewH, 0, viewH * 0.31, viewW, viewH);
-      else camera.setViewOffset(viewW, viewH, -viewW * (viewH < 560 ? 0.325 : 0.28), 0, viewW, viewH);
+      const at = lookAside(menu.dataset.tab === "rise" ? "side" : (menu.dataset.page ?? "home"));
+      asideX += (at.x - asideX) * (1 - Math.exp(-6 * dt));
+      asideY += (at.y - asideY) * (1 - Math.exp(-6 * dt));
+      camera.setViewOffset(viewW, viewH, viewW * asideX, viewH * asideY, viewW, viewH);
       const point = sampleAt(24 + previewT * 1.1);
       camera.up.set(0, 1, 0);
       camera.position.set(point.x, 2.1, point.z);
@@ -10932,6 +10941,10 @@ export function mountRace(host: HTMLElement) {
       showTab("shift");
       return true;
     }
+    if (menu.dataset.page !== "home") {
+      showPage(stepFrom(menu.dataset.page ?? "", -1, openStage()));
+      return true;
+    }
     return false;
   }
   // The Android shell asks here first. A browser has its own way to hear the button.
@@ -11493,13 +11506,33 @@ export function mountRace(host: HTMLElement) {
       },
     );
     const minutes = profile.shiftMinutes ? `${arabic(profile.shiftMinutes)} ${profile.shiftMinutes > 10 ? "دقيقة" : "دقايق"}` : "وردية مفتوحة";
-    menu.querySelector("[data-k='plan']")!.textContent = `${RACE_TRACKS.find((track) => track.id === trackId)?.name ?? ""} | ${WEATHERS[weatherId].label} | ${minutes}`;
+    menu.querySelector("[data-k='plan']")!.textContent = `${RIDE_TITLES[job]} | ${RACE_TRACKS.find((track) => track.id === trackId)?.name ?? ""} | ${minutes}`;
+    menu.querySelector("[data-k='ride-name']")!.textContent = RIDE_TITLES[job];
+    menu.querySelector("[data-k='road-name']")!.textContent = RACE_TRACKS.find((track) => track.id === trackId)?.name ?? "";
+    paintReady();
     menu.querySelector("[data-k='weather-note']")!.textContent = `${RACE_TRACKS.find((track) => track.id === trackId)?.detail ?? ""} | الجو: ${WEATHERS[weatherId].note}`;
     paintMe();
     paintStage();
     paintCareer();
     // After the page itself is there.
     window.setTimeout(greetRank, 700);
+  }
+
+  /** All that was picked, each with a way back to it. */
+  function paintReady() {
+    const minutes = profile.shiftMinutes ? `${arabic(profile.shiftMinutes)} ${profile.shiftMinutes > 10 ? "دقيقة" : "دقايق"}` : "مفتوحة";
+    const values = { ride: RIDE_TITLES[job], who: profile.customName || driverNow().name, road: RACE_TRACKS.find((track) => track.id === trackId)?.name ?? "", shift: `${minutes}، ${WEATHERS[weatherId].label}` };
+    menu.querySelector(".summary")!.replaceChildren(
+      ...stepsFor(openStage()).flatMap((step) => {
+        if (step.id === "ready") return [];
+        const key = document.createElement("button");
+        key.type = "button";
+        key.innerHTML = `<small>${step.name}</small><b></b><em>غيّر</em>`;
+        key.querySelector("b")!.textContent = values[step.id];
+        key.addEventListener("click", () => showPage(step.id));
+        return [key];
+      }),
+    );
   }
 
   /** Who is playing, and what is in the pocket. */
@@ -11529,6 +11562,8 @@ export function mountRace(host: HTMLElement) {
     if (inTale()) return;
     const stage = openStage();
     menu.dataset.stage = String(stage);
+    // With some of them still locked, a screen could be left open that is no longer on the way.
+    if (isStep(menu.dataset.page ?? "") && !stepsFor(stage).some((step) => step.id === menu.dataset.page)) showPage("home");
     menu.querySelector("[data-k='locked']")!.textContent =
       stage === 0 ? "🔒 المركبات ورحلة كفاح بتفتح بعد أول توصيلة" : stage === 1 ? `🔒 السواقين والشوارع بتفتح بعد ${arabic(FULL_MENU_AT)} توصيلات · عملت ${arabic(deliveries())}` : "";
   }
@@ -11908,7 +11943,7 @@ export function mountRace(host: HTMLElement) {
       }
       menu.querySelector<HTMLButtonElement>(`[data-track='${task.road}']`)?.click();
       menu.querySelector<HTMLButtonElement>(`[data-job='${task.ride}']`)?.click();
-      showPage("ride");
+      showPage("ready");
     });
     workCard(
       menu.querySelector<HTMLElement>("#work-card")!,
@@ -11987,6 +12022,7 @@ export function mountRace(host: HTMLElement) {
   /** One side of the menu is for a shift, the other for the journeys. */
   const showTab = (tab: string) => {
     menu.dataset.tab = tab;
+    if (tab === "rise") menu.querySelector("[data-k='side-name']")!.textContent = "رحلة كفاح";
     menu.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((el) => {
       el.classList.toggle("selected", el.dataset.tab === tab);
       el.setAttribute("aria-pressed", String(el.dataset.tab === tab));
@@ -12085,13 +12121,45 @@ export function mountRace(host: HTMLElement) {
       el.classList.toggle("selected", el.dataset.page === page);
       el.setAttribute("aria-pressed", String(el.dataset.page === page));
     });
+    menu.classList.toggle("is-step", isStep(page));
+    menu.classList.toggle("is-side", page in SIDE_PAGES);
+    menu.querySelector("[data-k='side-name']")!.textContent = SIDE_PAGES[page] ?? "رحلة كفاح";
+    const next = stepFrom(page, 1, openStage());
+    menu.querySelector("[data-act='step-next']")!.textContent = `${STEPS.find((step) => step.id === next)?.name ?? ""} ◄`;
     homeBody.scrollTop = 0;
+    menu.querySelector(`[data-body='${page}'] .selected`)?.scrollIntoView({ block: "nearest", inline: "center" });
   };
+  const turnPage = (by: 1 | -1) => showPage(stepFrom(menu.dataset.page ?? "home", by, openStage()));
+  menu.querySelector("[data-act='choose']")!.addEventListener("click", () => turnPage(1));
+  menu.querySelector("[data-act='step-next']")!.addEventListener("click", () => turnPage(1));
+  menu.querySelector("[data-act='step-back']")!.addEventListener("click", () => turnPage(-1));
+  menu.querySelector("[data-act='side-back']")!.addEventListener("click", () => {
+    showTab("shift");
+    showPage("home");
+  });
+  /** The next vehicle, as if its own button was pressed. */
+  const turnRide = (by: 1 | -1) => {
+    const all = [...menu.querySelectorAll<HTMLButtonElement>("[data-job]")];
+    const at = all.findIndex((one) => one.dataset.job === job);
+    all[(at + by + all.length) % all.length]?.click();
+  };
+  menu.querySelectorAll<HTMLButtonElement>("[data-turn]").forEach((key) => key.addEventListener("click", () => turnRide(key.dataset.turn === "1" ? 1 : -1)));
+  let pulled: { x: number; y: number } | null = null;
+  menu.addEventListener("pointerdown", (event) => {
+    pulled = (event.target as HTMLElement).closest("button, input, a, .choices") ? null : { x: event.clientX, y: event.clientY };
+  });
+  menu.addEventListener("pointerup", (event) => {
+    if (!pulled || menu.dataset.tab === "rise") return;
+    const by = swipeOf(event.clientX - pulled.x, event.clientY - pulled.y);
+    pulled = null;
+    if (by && menu.dataset.page === "ride") turnRide(by);
+    else if (by && isStep(menu.dataset.page ?? "")) turnPage(by);
+  });
   menu.querySelectorAll<HTMLButtonElement>("button[data-page]").forEach((button) =>
     button.addEventListener("click", () => {
       showTab("shift");
       // The settings key closes them again.
-      showPage(button.dataset.page === "set" && menu.dataset.page === "set" ? "ride" : button.dataset.page!);
+      showPage(button.dataset.page === "set" && menu.dataset.page === "set" ? "home" : button.dataset.page!);
     }),
   );
   menu.querySelector("[data-k='me']")!.addEventListener("click", () => {
@@ -12099,7 +12167,7 @@ export function mountRace(host: HTMLElement) {
     if (openStage() > 1) showPage("who");
   });
   showTab("shift");
-  showPage("ride");
+  showPage("home");
   mountSettings(menu);
   menu.querySelector("[data-act='reset']")!.addEventListener("click", () =>
     leaving.confirm("ترجع الأصل؟", "الصورة والصوت والكاميرا والطريق والجو ولون التيشيرت هيرجعوا زي ما اللعبة نازلة. فلوسك ومراحلك والجراج مش هيتغيروا.", "رجّع الأصل", () => {

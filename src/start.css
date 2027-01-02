@@ -1,0 +1,768 @@
+/* The start: one choice a screen, over the street itself. */
+.menu.start {
+  display: block;
+  padding: 0;
+  --pad: 1.3rem;
+  --dark: rgb(20 23 32 / 86%);
+  --line: 1px solid rgb(255 255 255 / 30%);
+}
+
+.menu.start.is-hidden {
+  display: none;
+}
+
+/* The picture is dimmed only as much as the words need. */
+.menu.start::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(13 16 23 / 50%), transparent 32%, transparent 55%, rgb(13 16 23 / 55%));
+}
+
+.menu.start:is(.is-side, [data-tab="rise"], [data-page="who"], [data-page="shift"], [data-page="ready"])::before {
+  background: rgb(13 16 23 / 66%);
+}
+
+.menu.start .card.home {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: auto;
+  height: auto;
+  max-height: none;
+  padding: max(0.8rem, env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right)) max(0.8rem, env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.start .card.home > *,
+.start .home-body > * {
+  pointer-events: auto;
+}
+
+.start .home-body {
+  pointer-events: none;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden auto;
+  mask: none;
+}
+
+/* A swipe has to land on something. */
+.menu.start {
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+
+/* What belongs to which screen */
+.start:not([data-page="shift"]) [data-body="shift"],
+.start:not([data-page="ready"]) [data-body="ready"],
+.start:not([data-page="home"]) :is(.home-top, .go, .ways, .locked, .open-all, .welcome, .crash-card),
+.start[data-tab="rise"] :is(.home-top, .steps, .foot, .locked, .open-all, .welcome, .crash-card),
+.start:not(.is-step) :is(.steps, .step-back, .step-next),
+.start:not(.is-side, [data-tab="rise"]) .side-head,
+.start:not([data-page="home"]) .corner,
+.start[data-tab="rise"] .corner,
+.start[data-page="ready"] .step-next {
+  display: none;
+}
+
+.start .home-top {
+  align-items: flex-start;
+  padding-left: 3.4rem;
+}
+
+.menu.start .home .logo {
+  padding-inline-end: 0;
+  text-align: start;
+}
+
+.menu.start .home .logo h1 {
+  font-size: 3.7rem;
+  transform: none;
+}
+
+.menu.start .home .logo p {
+  margin-top: 0.1rem;
+  font-size: 0.86rem;
+  text-shadow: 0 1px 3px #000;
+}
+
+.menu.start .home .logo img {
+  display: none;
+}
+
+.start .home .home-keys {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.menu.start .home .home-keys button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.05rem;
+  width: 4.1rem;
+  height: 3.3rem;
+  border: var(--line);
+  border-radius: 1rem;
+  background: var(--dark);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.start .home .home-keys svg {
+  width: 1.4rem;
+  color: var(--gold);
+}
+
+.who-am-i {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.8rem 0.3rem 0.3rem;
+  border-radius: 1.1rem;
+  background: var(--dark);
+}
+
+.menu.start .purse {
+  padding: 0;
+  font-size: 1.1rem;
+}
+
+/* The five steps */
+.start .steps {
+  display: flex;
+  flex: none;
+  gap: 0.45rem;
+  padding-left: 3.4rem;
+}
+
+.start .steps button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.95rem;
+  background: var(--dark);
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.start .steps button:not(.selected, .selected ~ *) {
+  background: rgb(104 76 18 / 94%);
+}
+
+.start .steps button.selected {
+  background: var(--gold);
+  color: #331d03;
+}
+
+.side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 3.4rem;
+}
+
+.start h2 {
+  margin: 0;
+  color: var(--gold);
+  font: 400 1.9rem / 1.15 "Kafa7ty Title", var(--font-sans);
+}
+
+.side-head button,
+.start .step-back,
+.start .ways button {
+  min-height: 2.9rem;
+  padding: 0 1.4rem;
+  border: var(--line);
+  border-radius: 1.05rem;
+  background: var(--dark);
+  color: #fff;
+  font: inherit;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+/* The bottom of every screen */
+.start .foot {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.start .step-back {
+  width: 9rem;
+  min-height: 3.5rem;
+}
+
+.start .step-next {
+  width: 16rem;
+  min-height: 3.5rem;
+  border: 2px solid #ffe89a;
+  border-radius: 1.05rem;
+  background: linear-gradient(#ffe07a, #ffb92e 55%, #f0931f);
+  color: #331d03;
+  font: 400 1.7rem / 1 "Kafa7ty Title", var(--font-sans);
+}
+
+.start[data-page="home"] .foot {
+  flex-direction: column;
+  align-self: flex-end;
+  width: min(25.5rem, 53%);
+}
+
+.menu.start .home .go {
+  min-height: 5.3rem;
+  border-radius: 1.3rem;
+}
+
+.menu.start .home .go b {
+  font-size: 2.3rem;
+}
+
+.menu.start .home .go small {
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.start .ways {
+  display: flex;
+  gap: 0.7rem;
+}
+
+.start .ways button {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 3.7rem;
+  padding: 0 0.5rem;
+}
+
+.ways svg {
+  flex: none;
+  width: 1.5rem;
+  color: var(--gold);
+}
+
+.ways small {
+  display: block;
+  color: var(--soft);
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
+.start[data-page="ready"] .go {
+  display: grid;
+  flex: 1;
+  min-height: 4.7rem;
+}
+
+.start[data-page="ready"] .step-back {
+  min-height: 4.7rem;
+}
+
+.start[data-page="ready"] .go small {
+  display: none;
+}
+
+/* The small keys in the other corner */
+.start .corner {
+  position: absolute;
+  right: max(var(--pad), env(safe-area-inset-right));
+  bottom: max(0.8rem, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 0.4rem;
+}
+
+.start .corner button {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  min-width: 0;
+  height: 3rem;
+  min-height: 0;
+  padding: 0;
+  border: var(--line);
+  border-radius: 0.95rem;
+  background: var(--dark);
+  color: #fff;
+  font-size: 1.15rem;
+}
+
+.corner svg {
+  width: 1.45rem;
+}
+
+.start .corner .exit-key span,
+.start .corner .radio-chip span {
+  display: none;
+}
+
+.start .corner .radio-chip {
+  display: grid;
+}
+
+/* A vehicle, or a road: its name on a card, the thing itself behind, and the rest in a row */
+.start [data-body="ride"],
+.start [data-body="road"] {
+  position: relative;
+  height: 100%;
+  pointer-events: none;
+}
+
+.start :is([data-body="ride"], [data-body="road"]) > * {
+  pointer-events: auto;
+}
+
+.pick-card {
+  position: absolute;
+  top: 0.2rem;
+  right: 0;
+  box-sizing: border-box;
+  width: 17.5rem;
+  padding: 0.6rem 1rem 0.7rem;
+  border-radius: 1.2rem;
+  background: var(--dark);
+}
+
+.start [data-body="ride"] .pick-card {
+  right: auto;
+  left: 0;
+}
+
+.pick-card h2 {
+  font-size: 2.1rem;
+}
+
+.pick-card p {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.start .pick-card .choices {
+  margin: 0.4rem 0 0;
+}
+
+.start .pick-card .rules {
+  grid-template-columns: 1fr 1fr;
+}
+
+.turn-key {
+  position: absolute;
+  top: 2.6rem;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 3.3rem;
+  height: 3.3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dark);
+}
+
+.turn-key[data-turn="1"] {
+  right: auto;
+  left: 18.2rem;
+}
+
+.turn-key svg {
+  width: 1.5rem;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.start #jobs,
+.menu.start .home .choices.tracks {
+  position: absolute;
+  inset: auto 0 0;
+}
+
+.menu.start .home .choices.rides {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.menu.start .home .choice {
+  border: var(--line);
+  border-radius: 1rem;
+  background: var(--dark);
+}
+
+.menu.start .home .choice.selected {
+  border: 2px solid var(--gold);
+  background: rgb(104 76 18 / 94%);
+  box-shadow: none;
+}
+
+.menu.start .home .rides .choice {
+  min-height: 4.7rem;
+  padding: 0.1rem;
+}
+
+.start .home .rides img {
+  height: 2.9rem;
+}
+
+.menu.start .home .rides b {
+  font-size: 0.8rem;
+}
+
+.menu.start .home .choices.tracks {
+  display: flex;
+  gap: 0.55rem;
+  margin: 0 calc(0px - var(--pad)) 0 0;
+  margin-inline: 0 calc(0px - var(--pad));
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+
+.menu.start .home .tracks .choice {
+  position: relative;
+  flex: 0 0 8.7rem;
+  height: 5.3rem;
+  background: #171b24;
+}
+
+.start .home .tracks img {
+  height: 100%;
+}
+
+.menu.start .home .tracks b {
+  position: absolute;
+  inset: auto 0 0;
+  background: rgb(20 23 32 / 84%);
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+/* Who drives */
+.start [data-body="who"] {
+  padding-bottom: 0.4rem;
+}
+
+.start .shirts {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.start .home-body {
+  position: relative;
+}
+
+.start .shirts span {
+  margin-inline-end: 0.4rem;
+  color: #fff;
+}
+
+.menu.start .home .choices.drivers {
+  gap: 0.55rem;
+  margin: 0.4rem 0 0.5rem;
+}
+
+.menu.start .home .drivers .choice {
+  gap: 0.7rem;
+  min-height: 5rem;
+  padding: 0.3rem 0.7rem;
+}
+
+.start .home .drivers .portrait {
+  width: 3.7rem;
+  height: 3.7rem;
+}
+
+.menu.start .home .drivers b {
+  font-size: 1.1rem;
+}
+
+.menu.start .home .drivers small {
+  font-size: 0.82rem;
+  color: #dfe3ea;
+}
+
+.menu.start .home .name-row {
+  padding: 0.3rem 0;
+  color: #fff;
+}
+
+/* The shift: three rows of large keys */
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-top: 0.45rem;
+}
+
+.pick-row p {
+  flex: none;
+  width: 3.6rem;
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.menu.start .home .pick-row .choices {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.menu.start .home .pick-row .choice {
+  flex: 1 1 0;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0;
+  text-align: center;
+}
+
+.menu.start .home .pick-row .choice b {
+  font-size: 1rem;
+}
+
+.menu.start .home .minutes b {
+  font-size: 1.2rem;
+}
+
+.menu.start .home .minutes small {
+  font-size: 0.85rem;
+  color: #dfe3ea;
+}
+
+.start [data-body="shift"] .hint {
+  margin: 0.4rem 0 0;
+  color: var(--gold);
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+/* All of it once more */
+.start .summary {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.summary button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 6.4rem;
+  padding: 0.5rem 1rem;
+  border: var(--line);
+  border-radius: 1.25rem;
+  background: var(--dark);
+  color: #fff;
+  font: inherit;
+  text-align: start;
+}
+
+.summary small {
+  color: #dfe3ea;
+  font-size: 0.9rem;
+}
+
+.summary b {
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+.summary em {
+  color: var(--gold);
+  font-size: 0.88rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+/* The pages off the path */
+.start:is(.is-side, [data-tab="rise"]) .home-body > * {
+  width: min(46rem, 100%);
+  margin-inline: auto;
+}
+
+.start .welcome {
+  max-width: 24rem;
+  padding: 0.6rem 1rem;
+  border-radius: 1.1rem;
+  background: var(--dark);
+  font-size: 1.1rem;
+}
+
+.menu.start .home .locked {
+  max-width: 24rem;
+  font-weight: 800;
+  text-shadow: 0 1px 3px #000;
+}
+
+.start .home .open-all {
+  text-shadow: 0 1px 3px #000;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .start.is-step [data-body] {
+    animation: step-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+@keyframes step-in {
+  from {
+    transform: translateX(-3rem);
+    opacity: 0;
+  }
+}
+
+.menu.start .home :is(.download, .career li, .story-card, .life-card, .gift-row) {
+  background: var(--dark);
+}
+
+.menu.start .home .career li.is-done {
+  background: rgb(36 92 52 / 92%);
+}
+
+.board-sheet:not(.is-road) header {
+  padding-left: 3.4rem;
+}
+
+/* The full-screen key has one corner, on every screen. */
+body:not(.is-driving) .full-key {
+  top: max(0.8rem, env(safe-area-inset-top));
+  right: auto;
+  left: max(1.3rem, env(safe-area-inset-left));
+  transform: none;
+}
+
+@media (max-width: 720px) {
+  .start .me span {
+    display: none;
+  }
+
+  .menu.start .home .logo h1 {
+    font-size: 2.9rem;
+  }
+
+  .menu.start .home .home-keys button {
+    width: 3.5rem;
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-height: 345px) {
+  .menu.start {
+    --pad: 1rem;
+  }
+
+  .start .steps button {
+    height: 2.5rem;
+  }
+
+  .menu.start .home .drivers .choice {
+    min-height: 4rem;
+  }
+
+  .start .home .drivers .portrait {
+    width: 2.9rem;
+    height: 2.9rem;
+  }
+
+  .menu.start .home .drivers b {
+    font-size: 0.95rem;
+  }
+
+  .start h2 {
+    font-size: 1.5rem;
+  }
+
+  .menu.start .home .pick-row .choice {
+    min-height: 2.75rem;
+  }
+
+  .menu.start .home .tracks .choice {
+    height: 4.4rem;
+  }
+
+  .start :is(.step-back, .step-next) {
+    min-height: 3rem;
+  }
+
+  .pick-card p {
+    font-size: 0.85rem;
+  }
+
+  .start .summary button {
+    min-height: 5.2rem;
+  }
+}
+
+/* Standing up */
+@media (orientation: portrait) and (max-width: 799px) {
+  .menu.start .home .choices.rides {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .menu.start .home .choices.drivers,
+  .start .summary {
+    grid-template-columns: 1fr 1fr;
+    grid-auto-flow: row;
+  }
+
+  .menu.start .home .pick-row {
+    display: block;
+  }
+
+  .menu.start .home .pick-row .choices {
+    flex-wrap: wrap;
+  }
+
+  .menu.start .home .pick-row .choice {
+    flex: 1 1 28%;
+  }
+
+  .start .home-top {
+    flex-wrap: wrap;
+  }
+
+  .start .steps button {
+    font-size: 0.8rem;
+  }
+
+  .start[data-page="home"] .foot {
+    width: 100%;
+    margin-bottom: 3.8rem;
+  }
+
+  .turn-key[data-turn="1"] {
+    left: 0;
+  }
+
+  .turn-key {
+    top: 9rem;
+  }
+}
