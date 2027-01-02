@@ -28,7 +28,7 @@ export function mountRadio(host: HTMLElement, from: Sources) {
   let kept: Heard | undefined;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Heard> | null;
-    if (Array.isArray(saved?.jokes) && Array.isArray(saved.riddles)) kept = { jokes: saved.jokes, riddles: saved.riddles };
+    if (Array.isArray(saved?.jokes) && Array.isArray(saved.riddles)) kept = { jokes: saved.jokes, riddles: saved.riddles, facts: Array.isArray(saved.facts) ? saved.facts : [] };
   } catch {
     /* a new round */
   }
@@ -129,7 +129,7 @@ export function mountRadio(host: HTMLElement, from: Sources) {
 
   const say = ({ text, think, label }: Say) => {
     words.textContent = text;
-    title.textContent = label ? `✅ ${label}` : think ? "🤔 فزورة" : `📻 ${RADIO_NAMES.host}`;
+    title.textContent = label ? `${label === "معلومة" ? "💡" : "✅"} ${label}` : think ? "🤔 فزورة" : `📻 ${RADIO_NAMES.host}`;
     pause = think ?? 0;
     strip.classList.toggle("is-hidden", from.hidden());
     // Time to read it, if no sound comes.

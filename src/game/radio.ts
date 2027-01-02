@@ -1,4 +1,5 @@
 import { ECONOMY_SAID } from "./economy.ts";
+import { FACTS, FACTS_SAID, FACT_INTROS } from "./radio-facts.ts";
 import { QUICK_JOKES, RIDDLES } from "./radio-laughs.ts";
 import { clipName } from "./voice-clips.ts";
 
@@ -165,7 +166,7 @@ export const SALUTES: Record<string, readonly [his: string, hers: string]> = {
   notable: ["وقوف كلنا! واحد من كبار البلد ماشي في الشارع دلوقتي!", "وقوف كلنا! واحدة من كبار البلد ماشية في الشارع دلوقتي!"],
 };
 
-export const RADIO_LINES: readonly string[] = [...new Set(Object.values(SALUTES).flat()), ...OPEN_DAY, OPEN_EVENING, ...OPEN_NIGHT, ...Object.values(TRAFFIC), ...ADVERTS, ...INTROS, ...RIDDLE_INTROS, ...JOKES, ...RIDDLES.flat(), ...ECONOMY_SAID];
+export const RADIO_LINES: readonly string[] = [...new Set(Object.values(SALUTES).flat()), ...OPEN_DAY, OPEN_EVENING, ...OPEN_NIGHT, ...Object.values(TRAFFIC), ...ADVERTS, ...INTROS, ...RIDDLE_INTROS, ...JOKES, ...RIDDLES.flat(), ...FACT_INTROS, ...FACTS, ...ECONOMY_SAID];
 export const radioClip = (text: string) => clipName("man", text);
 
 const WORDS: Array<[RegExp, string]> = [
@@ -174,7 +175,7 @@ const WORDS: Array<[RegExp, string]> = [
   [/٥ جنيه/g, "خمسة جنيه"], [/١٠ سنين/g, "عشر سنين"], [/٣ حيوانات/g, "تلات حيوانات"], [/٣ ساعات/g, "تلات ساعات"], [/٤٢/g, "اتنين وأربعين"], [/على ٣ /g, "على تلاتة "],
 ];
 /** The same line with its numbers in words, for the voice that records it. */
-export const spokenForm = (text: string) => WORDS.reduce((line, [from, to]) => line.replace(from, to), text).replace(/[«»]/g, "").replace(/؟!/g, "؟");
+export const spokenForm = (text: string) => WORDS.reduce((line, [from, to]) => line.replace(from, to), FACTS_SAID.get(text) ?? text).replace(/[«»]/g, "").replace(/؟!/g, "؟");
 
 /** Draws every item once before any of them comes back. What is left can be kept between visits. */
 export function shuffleQueue(size: number, kept: readonly number[] = [], random: () => number = Math.random) {
@@ -202,8 +203,8 @@ export function shuffleQueue(size: number, kept: readonly number[] = [], random:
 export type Place = { road: string; hour: number; /** What the presenter calls him, from the second rank on. */ salute?: string };
 
 /** One thing to say. After a riddle comes a moment to think, and its question stays on the strip. */
-export type Say = { text: string; think?: number; /** Shown over the words, for an answer. */ label?: string };
-export type Heard = { jokes: readonly number[]; riddles: readonly number[] };
+export type Say = { text: string; think?: number; /** Shown over the words, for an answer or a fact. */ label?: string };
+export type Heard = { jokes: readonly number[]; riddles: readonly number[]; facts?: readonly number[] };
 
 /** Everything in a mixed order, with the new jokes before the ones already known. */
 export function firstRound(random: () => number = Math.random): Heard {
@@ -211,18 +212,20 @@ export function firstRound(random: () => number = Math.random): Heard {
     const queue = shuffleQueue(to - from, [], random);
     return Array.from({ length: to - from }, () => from + queue.draw());
   };
-  return { jokes: [...mixed(0, NEW_FROM), ...mixed(NEW_FROM, JOKES.length)], riddles: mixed(0, RIDDLES.length) };
+  return { jokes: [...mixed(0, NEW_FROM), ...mixed(NEW_FROM, JOKES.length)], riddles: mixed(0, RIDDLES.length), facts: mixed(0, FACTS.length) };
 }
 
-/** The running order of the programme: hello, the traffic, then jokes and riddles in turn with a word from the sponsors between them. */
+/** The running order of the programme: hello, the traffic, then a joke, a riddle and a fact in turn with a word from the sponsors between them. */
 export function makeProgramme(kept: Heard = firstRound(), random: () => number = Math.random) {
   const jokes = shuffleQueue(JOKES.length, kept.jokes, random);
   const riddles = shuffleQueue(RIDDLES.length, kept.riddles, random);
+  const facts = shuffleQueue(FACTS.length, kept.facts, random);
+  const news = shuffleQueue(FACT_INTROS.length, [], random);
   const intros = shuffleQueue(INTROS.length, [], random);
   const calls = shuffleQueue(RIDDLE_INTROS.length, [], random);
   const adverts = shuffleQueue(ADVERTS.length, [], random);
   let step = 0;
-  let laughs = 0;
+  let turn = 0;
   let road = "";
   let saluted = "";
   return {
@@ -246,12 +249,14 @@ export function makeProgramme(kept: Heard = firstRound(), random: () => number =
         return [{ text: place.salute }];
       }
       if (at % 5 === 0) return [{ text: ADVERTS[adverts.draw()]! }];
-      if (laughs++ % 2) {
+      const kind = turn++ % 3;
+      if (kind === 2) return [{ text: FACT_INTROS[news.draw()]! }, { text: FACTS[facts.draw()]!, label: "معلومة" }];
+      if (kind === 1) {
         const [question, answer] = RIDDLES[riddles.draw()]!;
         return [{ text: RIDDLE_INTROS[calls.draw()]! }, { text: question, think: THINK }, { text: answer, label: "الإجابة" }];
       }
       return [{ text: INTROS[intros.draw()]! }, { text: JOKES[jokes.draw()]! }];
     },
-    left: (): Heard => ({ jokes: jokes.left(), riddles: riddles.left() }),
+    left: (): Heard => ({ jokes: jokes.left(), riddles: riddles.left(), facts: facts.left() }),
   };
 }

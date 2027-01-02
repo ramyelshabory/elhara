@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
+import { FACTS, FACTS_SAID, FACT_INTROS } from "./radio-facts.ts";
 import { RIDDLES } from "./radio-laughs.ts";
 import { JOKES, NEW_FROM, RADIO_LINES, RADIO_MODES, SONGS, THINK, firstRound, makeProgramme, nextMode, radioClip, shuffleQueue, spokenForm } from "./radio.ts";
 
@@ -48,6 +49,27 @@ test("he says hello, then the traffic of this road, and jokes and riddles take t
   assert.match(show.next({ road: "haram", hour: 9 })[0]!.text, /شارع الهرم/);
   assert.match(makeProgramme().next({ road: "country", hour: 22 })[0]!.text, /الطريق الزراعي/);
   assert.ok(RADIO_LINES.some((line) => line.includes("إذاعة اليوم لايف")) && !RADIO_LINES.some((line) => line.includes("إذاعة الحارة")));
+});
+
+test("a joke, a riddle and a fact take turns, and no fact comes back before all of them", () => {
+  assert.equal(FACTS.length, 100);
+  for (const text of FACTS_SAID.keys()) assert.ok(FACTS.includes(text), text);
+  const show = makeProgramme();
+  const kinds: string[] = [];
+  const heard: string[] = [];
+  while (heard.length < FACTS.length) {
+    const said = show.next({ road: "hara", hour: 9 });
+    if (said.length === 3) kinds.push("riddle");
+    else if (said[1]?.label === "معلومة") {
+      assert.ok(FACT_INTROS.includes(said[0]!.text));
+      kinds.push("fact");
+      heard.push(said[1].text);
+    } else if (said.length === 2) kinds.push("joke");
+  }
+  assert.equal(new Set(heard).size, FACTS.length);
+  assert.ok(kinds.every((kind, i) => kind === ["joke", "riddle", "fact"][i % 3]));
+  // A player from before the facts has jokes and riddles kept, and no facts.
+  assert.equal(makeProgramme({ jokes: [1], riddles: [1] }).left().facts!.length, 0);
 });
 
 test("every line and song is recorded, and no number is left for the voice to guess", () => {
