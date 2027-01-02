@@ -4,6 +4,7 @@ import { GATE_SHARE } from "./giza.ts";
 import { CROSS, nearSignal, placeSignals } from "./signals.ts";
 import { EXITS, MOUTH, ROAD_NAMES, isLinked, layOpenings, nearOpening, type Opening } from "./junction.ts";
 import type { WaterZone } from "./water.ts";
+import { KARTA, layAirport } from "./airport.ts";
 import { PLANKS, PLANK_HALF, RADARS, TOLLS } from "./wild-roads.ts";
 import { VAULT, WALL, layTubes, type Tube } from "./tunnel.ts";
 
@@ -210,6 +211,19 @@ CAIRO_TRACKS.push({
   knots: loop([0, 240], [0, 160], [4, 80], [0, 0], [-4, -80], [0, -160], [0, -240], [20, -292], [75, -314], [130, -292], [150, -240], [150, -160], [146, -80], [150, 0], [154, 80], [150, 160], [150, 240], [130, 292], [75, 314], [20, 292]),
 });
 
+/** One way round the terminal, behind a gate with a card. */
+CAIRO_TRACKS.push({
+  id: "airport",
+  theme: "airport",
+  name: "مطار القاهرة",
+  detail: "بوابة الكارتة | صالة السفر والوصول",
+  half: BIG_ROAD,
+  stops: ["البوابة", "صالة السفر", "الترانزيت", "المسلة", "صالة الوصول", "الباركينج", "الخروج", "صلاح سالم"],
+  traffic: ["car-taxi", "car-city", "suv-black", "micro-line", "car-taxi", "suv-white", "car-muscle", "car-taxi"],
+  stations: [0.31],
+  knots: loop([0, 240], [0, 160], [0, 80], [0, 0], [0, -80], [0, -160], [0, -240], [20, -292], [75, -314], [130, -292], [150, -240], [150, -160], [150, -80], [150, 0], [150, 80], [150, 160], [150, 240], [130, 292], [75, 314], [20, 292]),
+});
+
 export type StreetPlan = {
   /** How far the buildings stand back on the left and on the right, past the usual sidewalk. */
   setback: [number, number];
@@ -248,6 +262,8 @@ export type StreetPlan = {
   tubes?: Tube[];
   /** Where the Citadel stands. */
   citadel?: { x: number; z: number; yaw: number };
+  /** The two gates of the airport, in meters along the road: in and out. */
+  gates?: readonly [number, number];
   mills?: Array<{ x: number; z: number; yaw: number; high: number }>;
 };
 
@@ -558,7 +574,7 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
       post(s, far - off, 12, 0.2, 1.4, 0xd8a83c);
     }
     gantry(length * 0.105, [["كورنيش النيل"], ["القلعة"], ["الأزهر", "الحسين"]]);
-    gantry(length * 0.47, [["المطار"], ["العباسية"], ["مدينة نصر"]]);
+    gantry(length * 0.47, [["التجمع"], ["العباسية"], ["مدينة نصر"]]);
     gantry(length * 0.8, [["الدراسة"], ["نفق الأزهر"], ["وسط البلد"]]);
     nameplate(18, ["شارع", "صلاح سالم"]);
     nameplate(length * 0.52, ["شارع", "صلاح سالم"]);
@@ -570,6 +586,69 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
       box(a, half + 2.2, 9.6, 5.4, 3.2, 0.36, 0x2b2f33, -0.2);
       plan.billboards.push({ x: p.x + Math.sin(p.yaw - 0.2) * 0.22, y: 9.6, z: p.z + Math.cos(p.yaw - 0.2) * 0.22, yaw: p.yaw - 0.2, w: 5, h: 2.8 });
     }
+  }
+
+  if (theme === "airport") {
+    const { gateIn, gateOut, departFrom, departTo, arriveFrom, arriveTo } = layAirport(length);
+    plan.gates = [gateIn, gateOut];
+    plan.lampTall = true;
+    plan.cartGap = length * 4;
+    plan.crowd = { left: false, cap: 60 };
+    plan.busy = [{ from: departFrom - 14, to: departTo + 14 }, { from: arriveFrom - 14, to: arriveTo + 20 }];
+    plan.only = [];
+    curbs(0xf0c014, 0x1c2024);
+    const open = (s: number) => !taken(s) && !cross(s) && ![gateIn, gateOut].some((g) => Math.abs(s - g) < 16);
+    const hall = (s: number) => (s > 176 && s < 440) || (s > 755 && s < 1020);
+    every(12, 6, (s, i) => {
+      if (!open(s)) return;
+      tree(s, -half - 2, "palm", 0.95 + wobble(i) * 0.3);
+      if (!hall(s)) tree(s, half + 2, i % 2 ? "palm" : "ficus", 0.95);
+    });
+    // The gates: a white wing over the road, a window on each side, and the arms hang on the model.
+    for (const [s, lines] of [[gateIn, ["مطار القاهرة", `كارت الدخول ${KARTA === 15 ? "١٥" : KARTA} جنيه`]], [gateOut, ["الخروج", "صلاح سالم"]]] as const) {
+      for (const side of [-1, 1]) {
+        box(s, side * (half + 1.5), 1.35, 1.9, 2.7, 3.4, 0xf1f2ef, 0, 0.6);
+        box(s, side * (half + 1.5), 1.75, 1.96, 1, 2.4, 0x22303a, 0, 0.6);
+        box(s, side * (half + 1.5), 0.4, 2, 0.5, 3.5, 0x0f7d84, 0, 0.6);
+        box(s, side * (half + 1.5), 4.3, 0.7, 3.4, 0.9, 0x8f979d, 0, 0.6);
+        box(s, side * (half + 0.3), 0.55, 0.34, 1.1, 0.44, 0xf0c014);
+        box(s, side * half * 0.55, 6.35, half + 3.6, 0.5, 9, 0xf4f5f3);
+      }
+      box(s, 0, 6.02, half * 2 + 6, 0.2, 9.2, 0x0f7d84);
+      board(s - 4.7, 0, 7.6, 13, 2, [...lines], "#0f5f66", "#ffffff");
+      for (const off of [-half * 0.5, half * 0.5]) box(s, off, 5.6, 0.7, 0.6, 0.1, s === gateIn ? 0xe8b33a : 0x37c46a, 0, 4.7);
+      plan.avoid.push(lotAt(point(s, 0), half * 2 + 9, 12));
+    }
+    const sign = (s: number, lines: string[], bg = "#123f7a") => {
+      for (const a of [-1.5, 1.5]) post(s, half + 3.6 + a, 1.9, 0.13, 3.8, 0x8f959b);
+      board(s, half + 3.6, 3.7, 4.2, 1.9, lines, bg, "#ffffff", 0, true);
+    };
+    sign(gateIn - 22, ["هدّي", "جهّز فلوس الكارت"], "#a8281e");
+    gantry(departFrom - 24, [["↑ صالة الوصول"], ["→ صالة السفر"]]);
+    gantry(arriveFrom - 24, [["↑ الخروج"], ["→ صالة الوصول"]]);
+    sign(gateOut + 40, ["مع السلامة", "رحلة سعيدة"], "#0f5f66");
+    // The names of the halls on the glass, turned to the road.
+    for (const [from, to, words] of [[departFrom, departTo, "صالة السفر"], [arriveFrom, arriveTo, "صالة الوصول"]] as const)
+      for (const share of [0.15, 0.85]) {
+        const p = point(from + (to - from) * share, half + 12.9);
+        plan.boards.push({ lines: [words], x: p.x, y: 6, z: p.z, yaw: p.yaw - Math.PI / 2, w: 13, h: 2, bg: "#0f5f66", ink: "#ffffff" });
+      }
+    // The car park on the outside of the second side.
+    const lot = (arriveFrom + gateOut) / 2;
+    box(lot, -half - 27, 0.06, 40, 0.1, gateOut - arriveFrom - 20, ASPHALT);
+    for (let s = arriveFrom + 20, i = 0; s < gateOut - 20; s += 4.2, i++) for (const [row, off] of [[0, 14], [1, 24], [2, 34]] as const) {
+      box(s, -half - off, 0.12, 5, 0.02, 0.12, 0xf4f4f0, 0, 2.1);
+      if (wobble(i * 3 + row) < 0.34) continue;
+      const p = point(s, -half - off);
+      plan.parked.push({ id: ["car-city", "car-taxi", "suv-white", "suv-black", "car-muscle"][(i + row * 2) % 5]!, x: p.x, z: p.z, yaw: p.yaw + Math.PI / 2 });
+    }
+    plan.billboards.push(...[0.1, 0.74].map((share) => {
+      const s = length * share;
+      const p = point(s, half + 5);
+      post(s, half + 5, 4, 0.5, 8, 0x6b7177);
+      box(s, half + 5, 9.6, 6.4, 3.6, 0.36, 0x2b2f33, -0.2);
+      return { x: p.x + Math.sin(p.yaw - 0.2) * 0.22, y: 9.6, z: p.z + Math.cos(p.yaw - 0.2) * 0.22, yaw: p.yaw - 0.2, w: 6, h: 3.2 };
+    }));
   }
 
   if (theme === "desert") {

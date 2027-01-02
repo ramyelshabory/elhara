@@ -1,5 +1,5 @@
 /** The roads that lead to each other, and where. Going straight past an opening stays on the road. */
-export type LinkedRoad = "hara" | "haram" | "country" | "ring" | "mehwar" | "road9" | "ninety" | "shubra" | "nile" | "ezba" | "desert" | "alex-corniche" | "downtown" | "azhar" | "salah";
+export type LinkedRoad = "hara" | "haram" | "country" | "ring" | "mehwar" | "road9" | "ninety" | "shubra" | "nile" | "ezba" | "desert" | "alex-corniche" | "downtown" | "azhar" | "salah" | "airport";
 /** One opening in the curb. `home` is where it likes to be, as a share of the lap. */
 type Joint = { home: number; left?: LinkedRoad; right?: LinkedRoad };
 /** The same opening on a road that was laid: `s` is in meters. */
@@ -24,7 +24,9 @@ export const JOINTS: Record<LinkedRoad, readonly Joint[]> = {
   // Downtown goes under the old city through the tunnel, and comes up at the Citadel.
   downtown: [{ home: 0.5, right: "azhar" }],
   azhar: [{ home: 0.016, right: "downtown" }, { home: 0.378, right: "salah" }],
-  salah: [{ home: 0.03, right: "azhar" }, { home: 0.62, right: "ninety" }],
+  salah: [{ home: 0.03, right: "azhar" }, { home: 0.41, right: "airport" }, { home: 0.62, right: "ninety" }],
+  // One way round the terminal, and the way out is the way in.
+  airport: [{ home: 0.012, right: "salah" }],
   shubra: [{ home: 0.47, right: "ring" }],
   ring: EXITS.map((right, i) => ({ home: i / EXITS.length + 0.036, right })),
 };
@@ -33,7 +35,7 @@ export const ROAD_NAMES: Record<LinkedRoad, string> = {
   hara: "الحارة", haram: "شارع الهرم", country: "الطريق الزراعي", ring: "الطريق الدائري",
   mehwar: "الشيخ زايد", road9: "المعادي", ninety: "التجمع الخامس", shubra: "شبرا الخيمة",
   nile: "طريق النيل", ezba: "جسر الترعة", desert: "الطريق الصحراوي", "alex-corniche": "كورنيش إسكندرية",
-  downtown: "وسط البلد", azhar: "نفق الأزهر", salah: "صلاح سالم",
+  downtown: "وسط البلد", azhar: "نفق الأزهر", salah: "صلاح سالم", airport: "مطار القاهرة",
 };
 
 /** Half of the opening in the curb, in meters along the road. */
@@ -81,6 +83,15 @@ export function openingTo(openings: readonly Opening[], to: string): { s: number
   }
   return null;
 }
+
+/** Where the opening to `to` likes to be, as a share of the lap. */
+export const homeOf = (road: LinkedRoad, to: string) => JOINTS[road].find((joint) => joint.right === to || joint.left === to)?.home ?? 0;
+/** Meters on the roads between the first and the last of a way, about right before they are laid. */
+export const between = (here: LinkedRoad, way: readonly LinkedRoad[], lengthOf: (road: LinkedRoad) => number) =>
+  way.slice(0, -1).reduce((sum, road, i) => {
+    const share = homeOf(road, way[i + 1]!) - homeOf(road, i ? way[i - 1]! : here);
+    return sum + Math.round((((share % 1) + 1) % 1) * lengthOf(road));
+  }, 0);
 
 /** The roads to take one after another, without the one he is on. Empty when he is there, null when there is no way. */
 export function route(from: string, to: string): LinkedRoad[] | null {

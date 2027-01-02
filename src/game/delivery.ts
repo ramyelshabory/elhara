@@ -1,10 +1,10 @@
 import type { Offer } from "./fare-rules.ts";
 
-export type FrontKind = "shop" | "kitchen" | "door";
+export type FrontKind = "shop" | "kitchen" | "door" | "bazaar";
 export type Spot = { x: number; z: number };
 
 /** One thing a person on foot does: go somewhere, or stand for a moment. `hold` is true with something in the hands. */
-export type Step = { to?: Spot; wait?: number; hold: boolean; then?: "take" | "put" | "free" };
+export type Step = { to?: Spot; wait?: number; hold: boolean; wave?: boolean; then?: "take" | "put" | "free" };
 
 /** Pieces the driver carries one by one between the shop and the trike. */
 export const PIECES = 2;

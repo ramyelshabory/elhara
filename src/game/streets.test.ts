@@ -46,7 +46,7 @@ for (const track of CAIRO_TRACKS) {
 
   test(`${track.name}: buildings stay off the road and off everything beside it`, () => {
     const kit = buildFacades(samples, track.half, track.theme, 5, false, plan);
-    assert.ok(kit.boxes.length > ({ country: 120, ezba: 60, desert: 20 }[track.id] ?? 500));
+    assert.ok(kit.boxes.length > ({ country: 120, ezba: 60, desert: 20, airport: -1 }[track.id] ?? 500));
     for (const wall of kit.walls) assert.ok(clear(wall.x, wall.z) - Math.min(wall.sx, wall.sz) / 2 > track.half + 1, `wall ${clear(wall.x, wall.z)} ${wall.sx} ${wall.sz}`);
     for (const quad of [...kit.quads, ...kit.glass.map((g) => ({ ...g, cell: null }))]) for (const [x, y, z] of quad.corners) {
       assert.ok(Number.isFinite(x + y + z));

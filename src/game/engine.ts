@@ -36,13 +36,13 @@ import { MICRO_SEATS, callerSays, microDoor, microFare, microGoal, microSays, ne
 import { EYES, buildCabin, type CabinKind } from "./cabin";
 import { HULL, SWIM, WATER_LINES, dryFrom, isWet, rideLevel, roadGone, roadLevel, swimShare, type WaterZone } from "./water";
 import { COUNTRY_PACE, buildCountryRide, isCountryRide } from "./country-rides";
-import { EXITS, MOUTH, ROAD_NAMES, inMouth, isLinked, nearOpening, openingTo, wayOut, type LinkedRoad, type Opening } from "./junction";
+import { EXITS, MOUTH, ROAD_NAMES, inMouth, isLinked, nearOpening, openingTo, wayOut, type LinkedRoad, type Opening, between, route } from "./junction";
 import { SOCIAL_KEY, WORK_FARE, WORK_SAID, closeShift, contractOf, deliver, putOff, readSocial, sign, startWork, suits, workHere } from "./contracts";
 import { HOOD_SAID, MISSION_WORTH, earnHood, friendPrice, hoodOf, standingIn, worthOf, type HoodTrip } from "./hoods";
 import { postings, workCard } from "./work-card";
 import { RANKS, RANK_KEY, RANK_SAID, climbed, rankName, rankOf, readSeen } from "./rank";
 import { drawRanks, rankStrip } from "./rank-panel";
-import { RING_CARS, RING_SAVING, LONGEST, SET_DOWN, beyond, ringLeg, ringPace, ringTrip, waiting } from "./ring";
+import { RING_CARS, RING_SAVING, LONGEST, SET_DOWN, beyond, ringPace, ringTrip, waiting } from "./ring";
 import { chunkMeshes } from "./merge-static";
 import { addRating, average, opensVip, readRatings, tripStars } from "./rating";
 import { SPECIAL_FARE, afterRide, greeting, readBonds, regularOf, sendRegular } from "./regulars";
@@ -58,9 +58,9 @@ import { buildFloats, buildWater, makeFoam } from "./water-scene";
 import { mountLandscape } from "./landscape";
 import { VIP_COLOR, VIP_FARE, advanceMission, dayKey, fameOf, readCareer, rollVipChance, type MissionId } from "./career";
 import { CAMERAS, CAMERA_NAMES, mountDashboard, type DashState } from "./dashboard";
-import { DELIVERY_LINES, HURRY, PIECES, carryPlan, dropFrontOf, handPlan, pickFront, type Spot } from "./delivery";
+import { DELIVERY_LINES, HURRY, PIECES, WALK_SPEED, carryPlan, dropFrontOf, handPlan, pickFront, type Spot } from "./delivery";
 import { Front, Porter, disposeDelivery, goodShape, goodsLook } from "./delivery-scene";
-import { guestPays, sendToGiza, sendAcross, sendFar, sendOnRing, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
+import { guestPays, sendToGiza, sendFromAirport, sendAcross, sendFar, sendOnRing, earnsLong, closePassPay, dealCargo, dealDelivery, dealOffers, dealScooter, tripFare, perkMark, settleFare, FOOD_LOW, FOOD_START, FOOD_USE, SHIFT_SECONDS, shiftClock, trafficForStage, type Offer } from "./fare-rules";
 import { linesFor, boardLine, rideLine, dropLine, hurryLine, pickupIsLate, riderFrom, riderVoice, tripIsLate, tripShouldNag, type RiderVoice } from "./rider-lines";
 import { mountBackKey, mountQuit } from "./quit";
 import { menuPicture } from "./menu-icons";
@@ -83,6 +83,9 @@ import { BAY_OFFSETS, nextBay, onServiceBay, setStations, stationMarks } from ".
 import { CANAL_BODY, CANAL_TOW, DIRT_FARE, RADARS, RADAR_FINE, RADAR_LIMIT, TOLLS, TOLL_CARD, WILD_SAVING, caught, dirtGrip, fitsRoad, inCanal, onPlanks, passedMark, wayFits } from "./wild-roads";
 import { gloomAt, pastTube } from "./tunnel";
 import { buildTunnel } from "./tunnel-model";
+import { AIRPORT_LINES, ARM_GAP, ARRIVING, FLIGHT_FAR, FLIGHT_TRIP, KARTA, WINDOW, arrivals, departure, gatePace } from "./airport";
+import { buildAirport } from "./airport-model";
+import { BAZAAR_TALK, FILM, MISSED, STOPS, STOP_AHEAD, STOP_TIME, roomForStop, shopsOn, shotAt, stopFits, stopSays, wishOf, type StopKind } from "./stopover";
 import { buildCitadel } from "./citadel";
 import { CLEAN_STOP, JAM_CLOCK, LINE_BACK, OFFICER, RED_FINE, SIGNAL_LINES, STOP, lightAt, nearSignal, paceToLine } from "./signals";
 import { buildSignals } from "./signal-scene";
@@ -2431,6 +2434,7 @@ export function mountRace(host: HTMLElement) {
     canopyGlow.emissiveIntensity = night * 1.3;
     poolMat.opacity = night * 0.55;
     ramadanGlow?.(night);
+    airport?.night(night);
     (stars.material as THREE.PointsMaterial).opacity = Math.max(0, (night - 0.4) * 1.6);
     stars.visible = now.night > 0.42 && WEATHERS[weatherId].tint < 0.5;
     for (const light of streetLights) light.intensity = night * 8;
@@ -2637,11 +2641,11 @@ export function mountRace(host: HTMLElement) {
     return new THREE.Mesh(geo, curtainMat);
   }
 
-  const PLOTTED = new Set(["ring", "country", "ninety", "mehwar", "road9", "shubra", "ezba", "desert", "azhar", "salah"]);
+  const PLOTTED = new Set(["ring", "country", "ninety", "mehwar", "road9", "shubra", "ezba", "desert", "azhar", "salah", "airport"]);
   /** The long roads, where only what is near is drawn. */
   const outside = () => trackId === "ring" || trackId === "country" || trackId === "ezba" || trackId === "desert";
   /** Roads with one side to stop on. */
-  const oneSide = () => trackId === "ring" || trackId === "salah" || trackId === "azhar" || trackId === "ezba" || trackId === "desert";
+  const oneSide = () => trackId === "ring" || trackId === "salah" || trackId === "airport" || trackId === "azhar" || trackId === "ezba" || trackId === "desert";
   /** On the roads with the most on them things are kept in plots, so what is out of view is not drawn. Elsewhere it is all one plot. */
   function plots<T extends { x: number; z: number }>(list: T[], size = outside() ? 170 : 90) {
     if (!PLOTTED.has(trackId)) return [list];
@@ -2979,6 +2983,7 @@ export function mountRace(host: HTMLElement) {
         car.rotation.y = at.yaw + (way < 0 ? Math.PI : 0);
       });
     }
+    airport?.move(streetClock);
     for (const flow of flows) {
       flow.starts.forEach((start, i) => {
         if (flow.bridge !== undefined) {
@@ -3020,6 +3025,10 @@ export function mountRace(host: HTMLElement) {
   let lights: ReturnType<typeof buildSignals> | null = null;
 
   let tunnelView: THREE.Group | null = null;
+  let airport: ReturnType<typeof buildAirport> | null = null;
+  /** What he has from the gate of the airport, and how far down the arms are. */
+  const newKarta = () => ({ card: false, seen: false, wait: 0, said: false, down: [0, 0] });
+  let karta = newKarta();
   function buildCity() {
     for (const item of cityOwned) item.dispose();
     cityOwned = [];
@@ -3095,6 +3104,10 @@ export function mountRace(host: HTMLElement) {
       groundMat.color.setHex(0xd6b985);
       roadMat.color.setHex(0x8f8d8b);
       sidewalkMat.color.setHex(0xcbb083);
+    } else if (theme === "airport") {
+      groundMat.color.setHex(0x9c9a8e);
+      roadMat.color.setHex(0x8a8c90);
+      sidewalkMat.color.setHex(0xbdb9ae);
     } else if (theme === "ring") {
       groundMat.color.setHex(0xc9ac78);
       roadMat.color.setHex(0x86878a);
@@ -3627,7 +3640,7 @@ export function mountRace(host: HTMLElement) {
     let hazardNo = 0;
     for (let s = 42; s < COURSE.length - 28; s += 70) {
       // Nobody puts a bump on the ring road.
-      if (atLights(s) || theme === "ring" || theme === "desert" || theme === "salah" || plan.tubes || (plan.wild && hazardNo++ % 2 === 0)) continue;
+      if (atLights(s) || theme === "ring" || theme === "desert" || theme === "salah" || theme === "airport" || plan.tubes || (plan.wild && hazardNo++ % 2 === 0)) continue;
       const kind = plan.wild ? "cat" : kinds[hazardNo % 2]!;
       hazardNo++;
       const point = sampleAt(s);
@@ -3782,6 +3795,15 @@ export function mountRace(host: HTMLElement) {
 
     // Added after the rest was joined: its light is painted on, and its pieces are culled one by one.
     if (tunnelView) city.add(tunnelView);
+    airport = null;
+    karta = newKarta();
+    if (plan.gates) {
+      airport = buildAirport(plan.gates, ROAD_HALF, sampleAt);
+      airport.lower(0, 0);
+      airport.lower(1, 0);
+      city.add(airport.group);
+      disposables.push(...airport.owned);
+    }
     if (street.citadel) {
       const made = buildCitadel();
       made.mesh.position.set(street.citadel.x, 0, street.citadel.z);
@@ -3815,7 +3837,7 @@ export function mountRace(host: HTMLElement) {
     }
 
     // The pyramids are seen from the far end of their street.
-    viewFar = theme === "haram" ? 560 : WATER ? 420 : theme === "desert" ? 460 : plan.tubes || theme === "salah" ? 340 : theme === "ring" ? 360 : 240;
+    viewFar = theme === "haram" ? 560 : WATER || theme === "airport" ? 420 : theme === "desert" ? 460 : plan.tubes || theme === "salah" ? 340 : theme === "ring" ? 360 : 240;
     setView();
     waterMove = null;
     if (WATER) {
@@ -5249,6 +5271,14 @@ export function mountRace(host: HTMLElement) {
     if (playMode !== "taxi" || phase !== "race" || learning()) return null;
     if (taxiStep === "shop") return { x: servicePoint.x, z: servicePoint.z, icon: "🔧", text: "الصيانة", color: 0xc45512 };
     if (taxiStep === "gas") return { x: servicePoint.x, z: servicePoint.z, icon: "⛽", text: "البنزينة", color: 0x2f7d3f };
+    if (taxiStep === "choose" && trackId === "airport" && lives[0]?.via && player && lives[0].pickS - player.along > 40) {
+      const hall = sampleAt(wrapS(lives[0].pickS));
+      return { x: hall.x + hall.rx * (ROAD_HALF - 2), z: hall.z + hall.rz * (ROAD_HALF - 2), icon: "🧳", text: "صالة الوصول", color: 0x0f7d84 };
+    }
+    if (taxiStep === "drop" && active && wish && !handling) {
+      const stop = STOPS[wish.kind];
+      return { x: shopPad.position.x, z: shopPad.position.z, icon: stop.icon, text: `اقف هنا +${arabic(stop.pays)} ج`, color: 0x8a3fb0 };
+    }
     if (taxiStep === "drop" && active && !handling) {
       const at = dropPad.position;
       if (active.via) return { x: at.x, z: at.z, icon: "↪", text: `لف على ${ROAD_NAMES[active.via.way[0]!]}`, color: 0x1c5fb8 };
@@ -5481,7 +5511,7 @@ export function mountRace(host: HTMLElement) {
   /** The shops, restaurants and doors of the delivery jobs. The last one is where the goods go. */
   const fronts = Array.from({ length: 11 }, () => new Front(scene));
   const goal = fronts[10]!;
-  const porters = new Map<PersonKind, Porter>();
+  const porters = new Map<string, Porter>();
   /** Someone is loading or unloading, so the vehicle waits. */
   let handling: { porter: Porter; own: boolean } | null = null;
   const loaded = Array.from({ length: PIECES }, () => {
@@ -5518,11 +5548,11 @@ export function mountRace(host: HTMLElement) {
     front.set(kind, offer.name, title, offer.color, woman, { x: point.x + point.rx * off, z: point.z + point.rz * off, yaw: Math.atan2(-point.rx, -point.rz) }, !end);
   }
 
-  function porterOf(kind: PersonKind) {
+  function porterOf(kind: PersonKind, twin = "") {
     const file = assets?.people.get(kind);
     if (!file) return null;
-    const made = porters.get(kind) ?? new Porter(file, scene);
-    porters.set(kind, made);
+    const made = porters.get(kind + twin) ?? new Porter(file, scene);
+    porters.set(kind + twin, made);
     return made;
   }
 
@@ -5613,11 +5643,13 @@ export function mountRace(host: HTMLElement) {
 
   function movePorters(dt: number) {
     if (!player) return;
-    const quick = handling && (touchState.throttle > 0 || pressed("KeyW") || pressed("ArrowUp")) ? HURRY : 1;
-    for (const porter of porters.values()) porter.update(dt * quick, player);
+    const quick = handling && !film && (touchState.throttle > 0 || pressed("KeyW") || pressed("ArrowUp")) ? HURRY : 1;
+    // Inside the shop they look at the counter, and on the street at the vehicle.
+    for (const porter of porters.values()) porter.update(dt * quick, film ? (porter === handling?.porter ? goal.staff() : goal.point(0.95, -1)) : halting ? goal.group.position : player);
   }
 
   function clearDelivery() {
+    clearStop();
     endHandling();
     dropLoad();
     for (const porter of porters.values()) porter.stop();
@@ -5746,6 +5778,203 @@ export function mountRace(host: HTMLElement) {
   const arrowDir = new THREE.Vector3();
   const arrowUp = new THREE.Vector3(0, 1, 0);
   const gasAim = new THREE.Vector3();
+
+  // --- A stop on the way, when the rider wants something.
+  let wanting: StopKind | null = null;
+  let wantIn = 0;
+  let wish: { kind: StopKind; s: number } | null = null;
+  /** What the stops of this trip put on the fare. */
+  let halted = 0;
+  let halting: StopKind | null = null;
+  let film: { t: number; said: number } | null = null;
+  const filmBars = document.createElement("div");
+  filmBars.className = "film is-hidden";
+  filmBars.innerHTML = `<i></i><button type="button">تخطي</button><i></i>`;
+  filmBars.querySelector("button")!.addEventListener("click", () => {
+    if (film) film.t = FILM.long;
+  });
+  host.append(filmBars);
+  disposables.push({ dispose: () => filmBars.remove() });
+  const abroad = () => !!active && riderFrom(active.name) === "foreign";
+
+  function dropWish() {
+    wish = null;
+    shopPad.visible = false;
+  }
+  function clearStop() {
+    wanting = null;
+    dropWish();
+    endFilm();
+    halting = null;
+    if (!haulJob()) goal.group.visible = false;
+  }
+  function endFilm() {
+    if (!film) return;
+    film = null;
+    filmBars.classList.add("is-hidden");
+    document.body.classList.remove("is-filming");
+    if (player) camera.position.set(player.x + Math.sin(player.yaw) * 5.2, 2.5, player.z + Math.cos(player.yaw) * 5.2);
+  }
+
+  /** Decides once what this rider wants, asks when the way is clear, and watches for the stop. True when he pulled in. */
+  function updateWish(dt: number) {
+    const me = player!;
+    if (!active || passenger?.phase !== "sit" || turning || entering) return false;
+    if (!wish) {
+      if (!wanting || !shopsOn(trackId)) return false;
+      wantIn -= dt;
+      // He lets the talk finish, but not for ever.
+      if (wantIn > 0 || (wantIn > -7 && (bubbleLeft > 0 || reply))) return false;
+      const s = freeCurb(me.along + STOP_AHEAD);
+      if (!roomForStop(me.along, dropAt) || !stopFits(s, dropAt) || s > me.along + 130) {
+        // On this road there is no room for it. On the next one there may be.
+        if (!active.via) wanting = null;
+        wantIn = 2;
+        return false;
+      }
+      const stop = STOPS[wanting];
+      const point = sampleAt(s);
+      const off = ROAD_HALF + 1.75;
+      goal.set(stop.front, stop.good, stop.title, stop.color, false, { x: point.x + point.rx * off, z: point.z + point.rz * off, yaw: Math.atan2(-point.rx, -point.rz) }, true);
+      parkFare(shopPad, s, curbOff());
+      tintGroup(shopPad, 0x8a3fb0);
+      shopPad.visible = true;
+      wish = { kind: wanting, s };
+      wanting = null;
+      // The stop is on the rider, and so is the time for it.
+      active.clock += STOP_TIME;
+      taxiClock += STOP_TIME;
+      const words = stopSays(wish.kind, passenger.voice, abroad());
+      speakPassenger(words, passenger.voice, talkHold(words), "talk");
+      shout(`${stop.icon} ${stop.title} | +${arabic(stop.pays)} ج`, 2);
+      return false;
+    }
+    if (me.along > wish.s + MISSED) {
+      dropWish();
+      mood -= 6;
+      const words = stopSays("missed", passenger.voice, abroad());
+      speakPassenger(words, passenger.voice, talkHold(words), "mad");
+      return false;
+    }
+    if (Math.hypot(me.x - shopPad.position.x, me.z - shopPad.position.z) > RIDER_REACH || Math.abs(me.speed) > STILL) return false;
+    return startStop(wish.kind);
+  }
+
+  function startStop(kind: StopKind) {
+    const me = player;
+    if (!me || !active || !passenger) return false;
+    const stop = STOPS[kind];
+    const voice = passenger.voice;
+    dropWish();
+    const finish = () => {
+      endHandling();
+      endFilm();
+      halting = null;
+      customer.visible = true;
+      halted += stop.pays;
+      mood += 10;
+      tone(784, 0.1, "triangle", 0.05);
+      tone(1175, 0.16, "triangle", 0.05, 0.1);
+      shout(`${stop.icon} الأجرة زادت ${arabic(stop.pays)} ج`, 1.6);
+      const words = stopSays("thanks", voice, abroad());
+      speakPassenger(words, voice, talkHold(words), "glad");
+    };
+    const driver = driverNow();
+    const first = porterOf(driver.person);
+    const second = porterOf(kindFor(active.name, voice === "woman"), "+");
+    me.speed = me.lat = 0;
+    if (!first || !second) {
+      // No people to draw on this phone: the stop is still paid.
+      finish();
+      return true;
+    }
+    me.visual.updateWorldMatrix(true, true);
+    const good = goodShape(stop.good, stop.color);
+    const near = Math.sign((goal.group.position.x - me.x) * Math.cos(me.yaw) - (goal.group.position.z - me.z) * Math.sin(me.yaw)) || 1;
+    const seat = nearRide(near * 0.95, -0.2);
+    const door = nearRide(near * 1.05, 0.7);
+    const spot = (x: number, z: number): Spot => {
+      const at = goal.point(x, z);
+      return { x: at.x, z: at.z };
+    };
+    const walked = (from: Spot, to: Spot) => Math.hypot(from.x - to.x, from.z - to.z) / WALK_SPEED;
+    const act = (what: "take" | "put" | "free") => {
+      if (what === "take") {
+        goal.pieces[0]!.visible = false;
+        tone(330, 0.06, "triangle", 0.03);
+      } else if (what === "free" && !film) finish();
+    };
+    halting = kind;
+    if (stop.goes === "driver") {
+      const shelf = spot(0, 0.95);
+      first.start(seat, driver.shirt, good, [{ to: shelf, hold: false }, { wait: 1, hold: false, then: "take" }, { to: seat, hold: true }, { wait: 0.3, hold: true, then: "free" }], act);
+      if (me.rider.live) me.rider.live.mesh.visible = false;
+      handling = { porter: first, own: true };
+      return true;
+    }
+    customer.visible = false;
+    if (stop.goes === "rider") {
+      const shelf = spot(0, 0.95);
+      second.start(door, active.color, good, [{ to: shelf, hold: false }, { wait: 1.5, hold: false, then: "take" }, { to: door, hold: true }, { wait: 0.15, hold: true, then: "free" }], act);
+      handling = { porter: second, own: false };
+      return true;
+    }
+    // Both go in: eight seconds with a camera of their own.
+    const hello = spot(-0.6, 1.1);
+    const table = spot(0.95, 1);
+    first.start(seat, driver.shirt, good, [{ to: hello, hold: false }, { wait: FILM.choose - walked(seat, hello), hold: false, wave: true }, { wait: FILM.leave - FILM.choose, hold: false }, { to: seat, hold: false }, { wait: 9, hold: false }], act);
+    second.start(door, active.color, good, [{ to: table, hold: false }, { wait: FILM.leave - 0.9 - walked(door, table), hold: false, then: "take" }, { wait: 0.9, hold: true }, { to: door, hold: true }, { wait: 9, hold: true }], act);
+    if (me.rider.live) me.rider.live.mesh.visible = false;
+    handling = { porter: first, own: true };
+    film = { t: 0, said: 0 };
+    filmDone = finish;
+    hush();
+    filmBars.classList.remove("is-hidden");
+    document.body.classList.add("is-filming");
+    return true;
+  }
+  let filmDone = () => {};
+
+  function runFilm(dt: number) {
+    if (!film) return;
+    film.t += dt;
+    const talk: Array<[number, () => void]> = [
+      [0.3, () => speak(BAZAAR_TALK.driver[driverVoice() === "woman" ? "woman" : "man"], driverVoice(), "glad", "driver")],
+      [2.5, () => speak(BAZAAR_TALK.owner, "man", "glad", "صاحب البازار")],
+      [5.5, () => speak(BAZAAR_TALK.bye, "man", "glad", "صاحب البازار")],
+    ];
+    const next = talk[film.said];
+    if (next && film.t >= next[0]) {
+      film.said += 1;
+      next[1]();
+    }
+    if (film.t >= FILM.long) {
+      for (const porter of porters.values()) porter.stop();
+      filmDone();
+    }
+  }
+
+  const filmEye = new THREE.Vector3();
+  const filmLook = new THREE.Vector3();
+  /** Four short shots, each with a slow move. */
+  function aimFilm() {
+    if (!film) return;
+    const t = film.t;
+    const shot = shotAt(t);
+    const slide = { walk: t, greet: t - FILM.greet, choose: t - FILM.choose, leave: t - FILM.leave }[shot];
+    const [eye, see] = {
+      walk: [[5.4 - slide * 0.5, 2.3, 5.2], [0, 1.15, 1.2]],
+      greet: [[-1.3 + slide * 0.14, 1.5, 2.75], [-1.12, 1.2, 1]],
+      choose: [[2.65 - slide * 0.12, 1.65, 2.05], [0.75, 1, 0.45]],
+      leave: [[-4.6 - slide * 0.5, 2.2, 4.4 + slide * 0.3], [0.2, 1.1, 1.9]],
+    }[shot] as [number[], number[]];
+    goal.point(eye[0]!, eye[2]!, filmEye);
+    goal.point(see[0]!, see[2]!, filmLook);
+    camera.position.set(filmEye.x, eye[1]!, filmEye.z);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(filmLook.x, see[1]!, filmLook.z);
+    camera.fov = camera.aspect < 0.8 ? 72 : shot === "greet" ? 60 : shot === "choose" ? 54 : 46;
+  }
 
   function hideTaxi() {
     closeHaggle();
@@ -6047,6 +6276,10 @@ export function mountRace(host: HTMLElement) {
     fareAge = 0;
     taxiClock = offer.clock + patience;
     patience = 0;
+    clearStop();
+    halted = 0;
+    wantIn = 3.5;
+    if (!learning() && !inTale() && !active.iftar && offer.perk !== "hurry" && !lineJob()) wanting = wishOf({ meters: offer.meters, haul: offer.haul, visitor: riderFrom(offer.name) !== "egypt" }, Math.random(), Math.random());
     const index = lives.indexOf(offer);
     const from = stands[index]?.group.position.clone() ?? player?.root.position.clone() ?? new THREE.Vector3();
     for (const stand of stands) {
@@ -6215,7 +6448,7 @@ export function mountRace(host: HTMLElement) {
     // A rider who gave up before the destination pays nothing.
     const base = forcedLate ? 0 : settleFare(offer, { seconds: fareAge, hits: tripHits, drifts: tripDrifts, horned: tripHorned }, combo);
     const sewn = forcedLate ? 0 : stitch.bonus;
-    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1) * (offer.deal ?? 1) * dayFare(offer) * (offer.work ? WORK_FARE : 1)) + sewn;
+    const pay = Math.round(fareWith(base, workshop, night) * fareScale() * (offer.vip ? VIP_FARE : guestPays(offer)) * (offer.rush ? RUSH_FARE : 1) * (offer.deal ?? 1) * dayFare(offer) * (offer.work ? WORK_FARE : 1)) + sewn + (forcedLate ? 0 : halted);
     stitch = { ...stitch, bonus: 0 };
     const given = forcedLate ? 1 : tripStars({ late, over: fareAge > offer.clock, hits: tripHits, mood: voice === "crate" ? 80 : mood });
     let opened = false;
@@ -6257,7 +6490,7 @@ export function mountRace(host: HTMLElement) {
     fareWho.textContent = offer.name;
     const far = !forcedLate && earnsLong(offer, tripHits) ? " · طريق طويل +٣٠٪" : "";
     const stars = `${"★".repeat(given)}${"☆".repeat(5 - given)} · `;
-    fareWhere.textContent = forcedLate ? (offer.haul ? "الطلب اتلغى · من غير أجرة" : "نزل قبل ما يوصل · من غير أجرة") : `${stars}+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${sewn ? ` · غرز +${arabic(sewn)}` : ""}${far}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
+    fareWhere.textContent = forcedLate ? (offer.haul ? "الطلب اتلغى · من غير أجرة" : "نزل قبل ما يوصل · من غير أجرة") : `${stars}+${arabic(pay)} ج${tip ? ` · بقشيش ${arabic(tip)}` : ""}${halted ? ` · وقفة +${arabic(halted)}` : ""}${sewn ? ` · غرز +${arabic(sewn)}` : ""}${far}${goods ? ` · طلبات ${arabic(goods)}` : ""}${extra}${pedals() || oilState(workshop.oil) === "ok" ? "" : workshop.oil < OIL_DUE + 4 ? " · غيّر زيت" : " · المكنة سخنت"}`;
     fareChip.classList.remove("is-hidden");
     farePop = 2.6;
     if (opened) shout("⭐ تقييمك بقى ٤٫٨! زباين VIP بيطلبوك", 2.6);
@@ -6271,6 +6504,8 @@ export function mountRace(host: HTMLElement) {
     dropLoad();
     passengerFrom.copy(customer.position);
     passenger = { phase: "exit", t: 0, voice, nag: 0, nagN: 0 };
+    wanting = null;
+    dropWish();
     active = null;
     taxiStep = "alight";
   }
@@ -6560,7 +6795,7 @@ export function mountRace(host: HTMLElement) {
     stopHeld = holdStop(stopHeld, !!ready, player.speed, dt);
     const atStop = !ready && !!line && stopHere() >= 0 && busyStop(line, stopHere());
     const atRider = !ready && !atStop && riderHint;
-    const hint = handling?.own ? "دوس بنزين عشان تخلّص أسرع" : atStop ? "فرمل تماماً عند المحطة" : atRider ? (micro ? (wantOff(micro).length ? "اقف تماماً عشان ينزل" : "اقف تماماً عشان يركب") : taxiStep === "drop" ? (haulJob() ? "اقف تماماً عشان التسليم" : "اقف تماماً عشان ينزل") : haulJob() ? "اقف تماماً عشان الاستلام" : "اقف تماماً عشان يركب") : "فرمل تماماً للخدمة";
+    const hint = handling?.own ? "دوس بنزين عشان تخلّص أسرع" : wish && atRider ? "فرمل تماماً قدام المحل" : atStop ? "فرمل تماماً عند المحطة" : atRider ? (micro ? (wantOff(micro).length ? "اقف تماماً عشان ينزل" : "اقف تماماً عشان يركب") : taxiStep === "drop" ? (haulJob() ? "اقف تماماً عشان التسليم" : "اقف تماماً عشان ينزل") : haulJob() ? "اقف تماماً عشان الاستلام" : "اقف تماماً عشان يركب") : "فرمل تماماً للخدمة";
     if (stopHint.textContent !== hint) stopHint.textContent = hint;
     stopHint.classList.toggle("is-hidden", learning() || (!handling?.own && ((!ready && !atStop && !atRider) || Math.abs(player.speed) * 3.6 < STOP_KMH)));
     if (ready && stopHeld >= STOP_HOLD) openService(ready);
@@ -6725,6 +6960,52 @@ export function mountRace(host: HTMLElement) {
     }
   }
 
+  const ticket = document.createElement("div");
+  ticket.className = "karta is-hidden";
+  ticket.setAttribute("role", "status");
+  host.append(ticket);
+  disposables.push({ dispose: () => ticket.remove() });
+  let ticketLeft = 0;
+  /** A card on the way in, and a look at it on the way out. Buses have a pass, and in the stories the arms stay up. */
+  function watchKarta(me: Actor, dt: number) {
+    if (ticketLeft > 0 && (ticketLeft -= dt) <= 0) ticket.classList.add("is-hidden");
+    const gates = street?.gates;
+    if (!airport || !gates) return;
+    const free = inTale() || learning() || lineJob();
+    gates.forEach((s, gate) => {
+      const gap = loopGap(me.along, s, COURSE.length);
+      const shut = !free && (gate ? karta.card && !karta.seen : !karta.card);
+      karta.down[gate] = THREE.MathUtils.damp(karta.down[gate]!, shut && gap > 0 && gap < 60 ? 1 : 0, 5, dt);
+      airport!.lower(gate, karta.down[gate]!);
+      if (gate && gap < 0 && gap > -40 && karta.card) Object.assign(karta, { card: false, seen: false });
+      if (!shut || gap < 0 || gap > 30) return;
+      me.speed = Math.min(me.speed, gatePace(gap));
+      if (gap > ARM_GAP + 0.5) return;
+      karta.wait += dt;
+      if (!karta.said && karta.wait > 0.2) {
+        karta.said = true;
+        speak(gate ? AIRPORT_LINES.out : AIRPORT_LINES.card, "man", "glad", "موظف البوابة");
+      }
+      if (karta.wait < (gate ? WINDOW.out : WINDOW.in)) return;
+      karta.wait = 0;
+      karta.said = false;
+      tone(988, 0.1, "triangle", 0.05);
+      tone(1319, 0.14, "triangle", 0.05, 0.1);
+      if (gate) {
+        karta.seen = true;
+        shout("الكارت تمام | رحلة سعيدة", 1.6);
+        return;
+      }
+      karta.card = true;
+      const paid = Math.min(KARTA, Math.max(0, Math.floor(wallet)));
+      wallet -= paid;
+      saveRig();
+      ticket.innerHTML = `<b>🎫 كارت دخول</b><span>مطار القاهرة</span><em>${arabic(paid)} ج</em>`;
+      ticket.classList.remove("is-hidden");
+      ticketLeft = 2.6;
+    });
+  }
+
   const veil = document.createElement("div");
   veil.className = "road-veil";
   veil.setAttribute("aria-hidden", "true");
@@ -6828,7 +7109,30 @@ export function mountRace(host: HTMLElement) {
   }
 
   /** How far into a road its customers go. */
-  const restOn = (road: LinkedRoad, turn: number) => (road === "haram" ? 430 : road === "country" || road === "desert" ? 320 + (turn % 4) * 45 : road === "ezba" ? 210 + (turn % 4) * 50 : road === "azhar" ? 420 : road === "hara" ? 150 : 150 + (turn % 4) * 40);
+  const restOn = (road: LinkedRoad, turn: number) => (road === "haram" ? 430 : road === "country" || road === "desert" ? 320 + (turn % 4) * 45 : road === "ezba" ? 210 + (turn % 4) * 50 : road === "azhar" ? 420 : road === "airport" ? 190 + (turn % 4) * 34 : road === "hara" ? 150 : 150 + (turn % 4) * 40);
+  const roadLengths = new Map<string, number>();
+  /** Meters of one lap of a road that is not built now. */
+  function lengthOf(road: LinkedRoad) {
+    const known = roadLengths.get(road);
+    if (known) return known;
+    const { length } = buildCourse(RACE_TRACKS.find((track) => track.id === road)!.knots);
+    roadLengths.set(road, length);
+    return length;
+  }
+  /** From the curb here to the door on the last road of the way. */
+  const wayMeters = (from: number, way: LinkedRoad[], turn: number) => wrapS(openingTo(street?.openings ?? [], way[0]!)!.s - from) + between(trackId as LinkedRoad, way, lengthOf) + restOn(way[way.length - 1]!, turn);
+  /** Every road the vehicle can reach from the airport in what is left of the shift, in a new order each time. */
+  function flightsOut(from: number) {
+    const roads = (Object.keys(ROAD_NAMES) as LinkedRoad[]).filter((road) => road !== "airport");
+    return roads
+      .map((_, i) => roads[(i * 4 + offerSeed) % roads.length]!)
+      .map((road) => route("airport", road) ?? [])
+      .filter((way) => way.length && wayFits(way, job))
+      .filter((way) => {
+        const meters = wayMeters(from, way, offerSeed);
+        return meters <= FLIGHT_FAR && inTimeFor(meters);
+      });
+  }
   /** Nobody is offered a trip that the shift, at the pace of this vehicle, has no time for. */
   const inTimeFor = (meters: number) => meters / (taxiKit().stats.max * 0.8) < shiftLeft;
 
@@ -6874,11 +7178,18 @@ export function mountRace(host: HTMLElement) {
       turning = false;
       squareSaid = true;
       buildStations();
+      // The shop he was asked to stop at stayed on the other road.
+      if (wish) {
+        wanting = wish.kind;
+        wantIn = 4;
+      }
+      dropWish();
+      goal.group.visible = false;
       const offer = active;
       if (taxiStep === "drop" && offer?.via) {
         offer.via.way.shift();
         const next = offer.via.way[0];
-        const rest = to === "haram" ? (gateTrip(s, COURSE.length) ?? offer.via.rest) : offer.via.rest;
+        const rest = to === "haram" ? (gateTrip(s, COURSE.length) ?? offer.via.rest) : to === "airport" ? departure(s, COURSE.length, offerSeed) - s : offer.via.rest;
         offer.giza = !next && to === "haram";
         if (next) {
           // Still on the way: the mark goes to the exit he leaves by.
@@ -6986,6 +7297,10 @@ export function mountRace(host: HTMLElement) {
     const onRing = trackId === "ring";
     // On the ring road they wait where a car may stop: past the station, and past the exit. Shops need twice the room.
     const apart = haulJob() ? 2 : 1;
+    // At the airport they come out of the arrivals hall, the visitors first.
+    const landed = trackId === "airport" && !haulJob() && !learning();
+    if (landed) dealt = [...dealt].sort((a, b) => Number(riderFrom(a.name) === "egypt") - Number(riderFrom(b.name) === "egypt")).slice(0, ARRIVING);
+    const halls = landed ? arrivals(base, len, dealt.length) : [];
     const spots = onRing ? waiting(base, len, dealt.length * apart).filter((_, i) => i % apart === 0) : [];
     lives = dealt.map((offer, index) => {
       if (onRing) {
@@ -7004,6 +7319,7 @@ export function mountRace(host: HTMLElement) {
         if (!inTimeFor(metersTo())) trip = { exit: spot.exit, road: EXITS[spot.exit]! };
         return { ...sendOnRing(offer, trip, metersTo(), trip.road ? restOn(trip.road, offerSeed + index) : 0, offerSeed + index), ...at };
       }
+      if (landed) return { ...offer, pickS: halls[index]!, side: 1, born: shiftElapsed, passed: false };
       if (offer.haul && realDelivery()) {
         // Shops need room between them.
         const pickS = freeCurb(Math.max(base + 18 + index * 14, lastS + 9));
@@ -7021,7 +7337,17 @@ export function mountRace(host: HTMLElement) {
       lastS = pickS;
       return { ...(trackId === "haram" ? sendToGiza(offer, gateTrip(pickS, len)) : offer), pickS, side: index % 2 === 0 || oneSide() ? 1 : -1, born: shiftElapsed, passed: false };
     });
-    if (isLinked(trackId) && !onRing && !learning()) {
+    if (landed) {
+      const ways = flightsOut(halls[0] ?? base);
+      lives = lives.map((offer, index) => {
+        const near = ways.filter((way) => wayMeters(offer.pickS, way, offerSeed) <= FLIGHT_TRIP);
+        const far = ways.filter((way) => !near.includes(way));
+        const way = index === lives.length - 1 && far.length ? far[offerSeed % far.length] : near[index % Math.max(1, near.length)];
+        // Too late in the shift for a real trip: only to the hotel next door.
+        if (!way) return { ...offer, meters: 120, clock: 45, dest: "فندق المطار", ask: "🧳 على فندق المطار", vip: undefined };
+        return { ...offer, ...sendFromAirport(offer, [...way], wayMeters(offer.pickS, way, offerSeed + index), restOn(way[way.length - 1]!, offerSeed + index), offerSeed + index), vip: undefined };
+      });
+    } else if (isLinked(trackId) && !onRing && !learning()) {
       if (trackId === "country" || trackId === "desert") lives = lives.map((offer, index) => ({ ...sendFar(offer, offerSeed + index, trackId), pickS: offer.pickS, side: offer.side, born: offer.born, passed: false }));
       const openings = street?.openings ?? [];
       const here = trackId;
@@ -7031,6 +7357,9 @@ export function mountRace(host: HTMLElement) {
         const far = road === "ring" ? beyond(here, offerSeed) : null;
         return road === "ring" ? (far ? [["ring", far]] : []) : wayFits([road], job) ? [[road]] : [];
       });
+      // Somebody in the east of the city always has a plane to catch.
+      const flight = ["ninety", "azhar", "downtown"].includes(here) ? route(here, "airport") : null;
+      if (flight && wayFits(flight, job)) ways.push(flight);
       if (ways.length && !haulJob()) {
         let sent = 0;
         lives = lives.map((offer, index) => {
@@ -7038,13 +7367,14 @@ export function mountRace(host: HTMLElement) {
           const ahead = wrapS(openingTo(openings, way[0]!)!.s - offer.pickS);
           // On the two long quiet roads somebody always wants to go all the way to the other end.
           const through = (trackId === "ezba" || trackId === "desert" || trackId === "azhar") && sent < (trackId === "azhar" ? 2 : 1);
-          if (sent >= 2 || (!through && offer.meters < 290) || offer.giza || offer.vip || ahead < 45 || ahead > (through ? 1000 : 520)) return offer;
-          const whole = () => ahead + (way.length > 1 ? ringLeg(here, way[1]!, 4000) : 0) + restOn(way[way.length - 1]!, offerSeed + index);
+          if (sent >= 2 || (!through && offer.meters < 290) || offer.giza || offer.vip || ahead < 45 || ahead > (through || way[way.length - 1] === "airport" ? 1000 : 520)) return offer;
+          const flying = way[way.length - 1] === "airport";
+          const whole = () => ahead + between(here, way, lengthOf) + restOn(way[way.length - 1]!, offerSeed + index);
           // A trip by the ring road that got too long ends one exit earlier.
-          if (way.length > 1 && whole() > LONGEST) way = [way[0]!, beyond(here, 0)!];
+          if (way.length > 1 && !flying && whole() > LONGEST) way = [way[0]!, beyond(here, 0)!];
           const meters = whole();
           const rest = restOn(way[way.length - 1]!, offerSeed + index);
-          if (meters > LONGEST || !inTimeFor(meters)) return offer;
+          if (meters > (flying ? FLIGHT_TRIP : LONGEST) || !inTimeFor(meters)) return offer;
           sent++;
           return { ...offer, ...sendAcross(offer, [...way], meters, rest, offerSeed + index) };
         });
@@ -7824,7 +8154,7 @@ export function mountRace(host: HTMLElement) {
       // The tractor keeps to the left, and the fast ones go down the middle.
       const lane = trackId === "ezba" ? 1.5 : -wide / 2 + LANE * ((id === "tractor" && !ours ? 0 : id === "truck" && !ours ? inner - 1 : traffic.length % inner) + 0.5);
       const along = player.along + 26 + traffic.length * (trackId === "ezba" ? 48 : crowd ? 6.5 : ring ? 11 : 14);
-      const pace = tempoPace() * (ring ? ringPace(Math.round((lane + wide / 2) / LANE - 0.5), traffic.length) : (own?.speed ?? (trackId === "azhar" || trackId === "salah" ? 5.6 : 3.4) + (traffic.length % 5) * (crowd ? 0.7 : 1.15)));
+      const pace = tempoPace() * (ring ? ringPace(Math.round((lane + wide / 2) / LANE - 0.5), traffic.length) : (own?.speed ?? (trackId === "azhar" || trackId === "salah" || trackId === "airport" ? 5.6 : 3.4) + (traffic.length % 5) * (crowd ? 0.7 : 1.15)));
       const point = sampleAt(along);
       built.root.position.set(point.x + point.rx * lane, 0, point.z + point.rz * lane);
       built.root.rotation.y = point.yaw;
@@ -7927,6 +8257,11 @@ export function mountRace(host: HTMLElement) {
         });
         if (light >= 0) pace = paceToLine(loopGap(car.along, street.signals[light]! - LINE_BACK, COURSE.length) - car.halfLong, lightAt(light, shiftElapsed).light, pace);
       }
+      // While the arm is down for the player, nobody drives through it.
+      street?.gates?.forEach((s, gate) => {
+        const gap = loopGap(car.along, s, COURSE.length) - car.halfLong;
+        if (karta.down[gate]! > 0.1 && gap > 0 && gap < 18) pace = Math.min(pace, Math.max(0, (gap - 1) * 1.2));
+      });
       // Everyone slows down and goes through the middle of a checkpoint.
       if (check) {
         const gate = loopGap(car.along, check.s, COURSE.length);
@@ -9101,6 +9436,14 @@ export function mountRace(host: HTMLElement) {
       });
       if (!(out && (handling ? fareAge > 0 : taxiStep !== "drop"))) staff(goal, "goal", taxiStep === "drop");
     }
+    if (me && !haulJob() && goal.group.visible && (wish || halting)) {
+      const { x, z } = goal.staff();
+      const gap = far(x, z);
+      const host = goal.kind === "bazaar";
+      // In the film he turns to the driver, and then to the buyer.
+      const yaw = host && film ? goal.group.rotation.y + Math.PI / 2 : facing(x, z);
+      if (gap < 46) wants.push({ key: "shopman", kind: "man2", x, y: 0.08, z, yaw, clip: film ? (film.t > 1.2 && film.t < FILM.choose + 0.4 ? "wave" : film.t > FILM.leave - 0.6 ? "wave" : "idle") : gap < 30 ? "wave" : "idle", color: host ? 0x8a1f2b : goal.color, size: 1, rank: -80 });
+    }
     const seated = (): Clip => (castJolt > 0 ? "react" : "sit");
     if (me && company?.extra && passenger) {
       const rig = rigNow();
@@ -9283,6 +9626,7 @@ export function mountRace(host: HTMLElement) {
       }
     }
     movePorters(dt);
+    runFilm(dt);
     // Loading takes no time out of the shift.
     if (!handling && !lesson) {
       shiftLeft = Math.max(0, shiftLeft - dt);
@@ -9338,7 +9682,7 @@ export function mountRace(host: HTMLElement) {
       return;
     }
     if (taxiStep === "drop" && active) {
-      if (passenger?.phase !== "board" && !lesson) {
+      if (passenger?.phase !== "board" && !lesson && !halting) {
         taxiClock -= dt;
         fareAge += dt;
         if (passenger?.phase === "sit" && tripShouldNag(fareAge, active.clock)) {
@@ -9362,7 +9706,7 @@ export function mountRace(host: HTMLElement) {
           return;
         }
       }
-      if (active && passenger?.phase === "sit") {
+      if (active && passenger?.phase === "sit" && !halting && !wish) {
         banterCd -= dt;
         if (banterCd <= 0 && bubbleLeft <= 0 && !reply && commentCd <= 0) {
           banterCd = 6;
@@ -9391,6 +9735,7 @@ export function mountRace(host: HTMLElement) {
     watchBays(dt);
     watchTow();
     passGates(player);
+    watchKarta(player, dt);
     if (openBay) return;
     farePop = Math.max(0, farePop - dt);
     if (farePop <= 0) fareChip.classList.add("is-hidden");
@@ -9465,7 +9810,11 @@ export function mountRace(host: HTMLElement) {
     }
     if ((taxiStep === "shop" || taxiStep === "gas") && loopGap(player.along, serviceS, COURSE.length) < -14) showService(taxiStep);
     if (taxiStep === "drop") missedExit(player);
-    const target = taxiStep === "shop" || taxiStep === "gas" ? servicePoint : dropPad.position;
+    if (halting || (taxiStep === "drop" && updateWish(dt))) {
+      taxiArrow.visible = riderHint = false;
+      return;
+    }
+    const target = taxiStep === "shop" || taxiStep === "gas" ? servicePoint : wish ? shopPad.position : dropPad.position;
     arrowDir.set(target.x - player.x, 0, target.z - player.z);
     if (arrowDir.lengthSq() > 0.04) {
       arrowDir.normalize();
@@ -9479,7 +9828,7 @@ export function mountRace(host: HTMLElement) {
     }
     const gap = Math.hypot(player.x - target.x, player.z - target.z);
     riderHint = taxiStep === "drop" && !!active && gap < RIDER_REACH + 3;
-    if (taxiStep === "drop" && active && !active.via && gap < RIDER_REACH && Math.abs(player.speed) < STILL && passenger?.phase !== "board") {
+    if (taxiStep === "drop" && active && !wish && !active.via && gap < RIDER_REACH && Math.abs(player.speed) < STILL && passenger?.phase !== "board") {
       const offer = active;
       const late = tripIsLate(fareAge, offer.clock);
       const unloading = !!offer.haul && handOver(offer, goal, false, () => {
@@ -9510,6 +9859,7 @@ export function mountRace(host: HTMLElement) {
     camera.clearViewOffset();
     dropShowcase();
     clearActors();
+    karta = newKarta();
     const startS = 6;
     const halfSpan = Math.max(1.5, ROAD_HALF - 1.2);
     const lanes = Array.from({ length: 8 }, (_, index) => -halfSpan + (halfSpan * 2 * index) / 7);
@@ -9717,7 +10067,8 @@ export function mountRace(host: HTMLElement) {
         const offer = lives[i];
         if (offer && stand.group.visible) mark(stand.group.position.x, stand.group.position.z, "#ffd84a", "dot", 6);
       });
-    } else if (taxiStep === "drop" && active) mark(dropPad.position.x, dropPad.position.z, css(active.color), "ring", 9, true);
+    } else if (taxiStep === "drop" && active && wish) mark(shopPad.position.x, shopPad.position.z, "#b06ae0", "ring", 9, true);
+    else if (taxiStep === "drop" && active) mark(dropPad.position.x, dropPad.position.z, css(active.color), "ring", 9, true);
     else if (taxiStep === "shop" || taxiStep === "gas") mark(servicePoint.x, servicePoint.z, MAP_COLORS[taxiStep === "gas" ? "gas" : "fix"], "ring", 9, true);
   }
 
@@ -9986,7 +10337,7 @@ export function mountRace(host: HTMLElement) {
     }
     player.speed = clamp(player.speed, -4.2, nitroTop(stats.max, boosting));
     // Nobody drives off while the goods are being carried.
-    if (handling || haggle) player.speed = player.lat = 0;
+    if (handling || haggle || karta.wait > 0) player.speed = player.lat = 0;
     if (playMode === "taxi") {
       // However bad things get, the tuk can still reach the next station.
       const pace = Math.max(0.4, driveFactor(pedals() ? 100 : fuel, condition) * jobPace(job, taxiStep === "drop") * (hungry ? 0.78 : 1) * wearPace(workshop.tyres, pedals() ? 0 : workshop.oil)) * (1 - swimNow * (1 - SWIM.pace));
@@ -10248,6 +10599,8 @@ export function mountRace(host: HTMLElement) {
             ? lineText
             : taxiStep === "gas"
             ? "بنزينة"
+            : halting
+              ? STOPS[halting].icon + " بيشتري"
             : handling
               ? `${job === "bicycle" ? (active && fareAge > 0 ? "بيسلّم" : "بيستلم") : active && fareAge > 0 ? "بينزّل" : "بيحمّل"}`
             : taxiStep === "alight"
@@ -10305,7 +10658,7 @@ export function mountRace(host: HTMLElement) {
     const dist = near * ((bus ? 8.4 : job === "suv" ? 6.2 : me.kind === "car" ? 5.6 : 4.7)) + (tall ? 0.9 : 0) + Math.min(1.1, Math.abs(me.speed) * 0.06) - (boosting ? 0.35 : 0);
     const shoulder = 0.35;
     camDesired.set(me.x - fx * dist + rx * shoulder, ((tall ? 2.75 : 2.3) + (bus ? 1.75 : 0)) * (near < 1 ? 0.84 : 1), me.z - fz * dist + rz * shoulder);
-    const inside = dash.camera === "cabin" && !handling?.own;
+    const inside = dash.camera === "cabin" && !handling?.own && !film;
     seatCabin(me, inside, steer, dt);
     const low = me.root.position.y;
     camDesired.y += low;
@@ -10321,8 +10674,8 @@ export function mountRace(host: HTMLElement) {
       look.set(me.x + fx * 14, high * 0.62 + low, me.z + fz * 14);
     } else {
       // While the goods are carried, the camera swings out so the shop is in the picture too.
-      serveView = THREE.MathUtils.damp(serveView, handling?.own ? 1 : 0, 3.2, dt);
-      if (handling?.own) camDesired.set(me.x - fx * (tall ? 7 : 5) - rx * 3.4, 3.5, me.z - fz * (tall ? 7 : 5) - rz * 3.4);
+      serveView = THREE.MathUtils.damp(serveView, handling?.own || halting ? 1 : 0, 3.2, dt);
+      if (handling?.own || halting) camDesired.set(me.x - fx * (tall ? 7 : 5) - rx * 3.4, 3.5, me.z - fz * (tall ? 7 : 5) - rz * 3.4);
       // It falls back when the vehicle pulls away, and never so far that the vehicle gets lost.
       camera.position.lerp(camDesired, 1 - Math.exp(-(4.2 + Math.abs(me.speed) * 0.22) * dt));
       const ahead = 6.5 * (1 - serveView);
@@ -10333,6 +10686,7 @@ export function mountRace(host: HTMLElement) {
     camera.lookAt(look);
     const targetFov = inside ? (tall ? 84 : 66) + Math.min(5, Math.abs(me.speed) * 0.3) + (boosting ? 5 : 0) : viewAngle(tall ? 60 : 54, me.speed, boosting);
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-(boosting ? 4 : 2.5) * dt));
+    if (film) aimFilm();
     camera.updateProjectionMatrix();
     placeTalk(dt);
     drawGoal();
