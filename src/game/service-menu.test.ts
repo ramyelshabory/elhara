@@ -62,10 +62,10 @@ test("the shelf hides what is already on board", () => {
 
 test("worn tyres and old oil show up at the workshop", () => {
   const parts = { engine: 0, tyres: 0, brakes: 0, tank: 0, seat: 0, lights: 0, speaker: 0 };
-  const worn = { ...kit, condition: 100, tyres: 10, oil: 11 };
+  const worn = { ...kit, condition: 100, tyres: 10, oil: 21 };
   assert.deepEqual(dealsFor("fix", worn, parts).map((deal) => deal.id), ["tyres", "oil"]);
   assert.equal(dealsFor("fix", { ...worn, tyres: 100, oil: 2 }, parts).length, 0);
-  assert.equal(dealsFor("fix", { ...worn, oil: 20 }, parts)[1]!.name, "عمرة مكنة");
+  assert.equal(dealsFor("fix", { ...worn, oil: 30 }, parts)[1]!.name, "عمرة مكنة");
 });
 
 test("the koshary cart sells its own meals, and the chili fills the nitro", () => {

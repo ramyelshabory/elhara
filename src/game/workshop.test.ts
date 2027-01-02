@@ -60,8 +60,8 @@ test("careful driving saves tyres and a bad tyre slows the tuk", () => {
   const parts = newWorkshop().parts;
   const shift = (drifting: boolean) => tyreWear(parts, 8, drifting, false, 600);
   assert.ok(shift(false) < 30);
-  assert.ok(tyreWear(parts, 8, true, false, 60) > 60);
-  assert.ok(tyreWear({ ...parts, tyres: 2 }, 8, true, false, 60) < 45);
+  assert.ok(tyreWear(parts, 8, true, false, 120) > 60);
+  assert.ok(tyreWear({ ...parts, tyres: 2 }, 8, true, false, 120) < 45);
   assert.equal(wearPace(100, 0), 1);
   assert.ok(wearPace(0, 0) < wearPace(10, 0));
 });

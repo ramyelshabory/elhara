@@ -40,7 +40,7 @@ export function drawGarage(host: HTMLElement, tab: GarageTab, shop: Workshop, fl
         `<p class="label">جملة على الضهر</p><div class="looks">${STICKERS.map((item) => look("sticker", item.id, item.text || "من غير", item.price, shop.sticker === item.id)).join("")}</div>` +
         (shop.looks.includes("own") ? `<form class="own-words" data-own><input maxlength="${WORDS_MAX}" value="${shop.words.replace(/[&"]/g, "")}" placeholder="اكتب جملتك هنا" aria-label="جملتك على ضهر التوك توك"><button type="submit">اكتبها</button></form>` : "") +
         `<p class="label">الكلاكس · دوس عليه وانت مركّبه تسمعه</p><div class="looks">${HORNS.map((item) => look("horn", item.id, item.name, item.price, shop.horn === item.id)).join("")}</div>`
-      : `<p class="care">الكاوتش ${arabic(Math.round(shop.tyres))}٪ · الزيت بقاله ${arabic(shop.oil)} مشاوير${oilState(shop.oil) === "ok" ? "" : " · غيّره في مركز الصيانة"}</p>`;
+      : `<p class="care">الكاوتش ${arabic(Math.round(shop.tyres))}٪ · الزيت بقاله ${arabic(shop.oil)} ${shop.oil > 10 ? "مشوار" : "مشاوير"}${oilState(shop.oil) === "ok" ? "" : " · غيّره في مركز الصيانة"}</p>`;
 
   const RIDE_NAMES: Record<RideAccountKey, string> = { tuk: "التوكتوك", cargo: "التروسيكل", bus: "الأتوبيس", micro: "الميكروباص", car: "التاكسي", suv: "الجيب", bicycle: "العجلة", scooter: "السكوتر" };
   const mods = () => {

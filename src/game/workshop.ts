@@ -176,12 +176,12 @@ export function tipWith(tip: number, shop: Workshop, type: RiderType) {
 /** Rolling barely wears a tyre. Drifting and hard braking do. */
 export function tyreWear(parts: Parts, speed: number, drifting: boolean, braking: boolean, dt: number) {
   const pace = Math.abs(speed);
-  const use = pace * 0.004 + (drifting ? 1.5 : 0) + (braking && pace > 5 ? 0.35 : 0);
+  const use = pace * 0.002 + (drifting ? 0.75 : 0) + (braking && pace > 5 ? 0.175 : 0);
   return (use * dt) / at([1, 1.6, 2.4], parts.tyres);
 }
 
-export const OIL_DUE = 10;
-export const OIL_HOT = 14;
+export const OIL_DUE = 20;
+export const OIL_HOT = 28;
 
 export type OilState = "ok" | "due" | "hot";
 export const oilState = (trips: number): OilState => (trips >= OIL_HOT ? "hot" : trips >= OIL_DUE ? "due" : "ok");

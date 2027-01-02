@@ -23,7 +23,7 @@ test("a loaded cargo trike is slower than an empty one, and a tuk is never held 
   assert.equal(jobPace("tuk", true), 1);
 });
 
-test("fuel and care both last about 700 metres, whatever the speed", () => {
+test("fuel and care both last about 1400 metres, whatever the speed", () => {
   for (const speed of [4, 9, 16]) {
     const seconds = CARE_METERS / speed;
     assert.ok(Math.abs(100 - fuelUse(speed, seconds) - FUEL_LOW) < 1e-6);
