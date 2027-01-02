@@ -2,9 +2,9 @@ import { ICONS } from "./menu-icons.ts";
 import { RADIO_NAMES, nextMode, type RadioMode } from "./radio.ts";
 import { arabic } from "./service-menu.ts";
 
-export const CAMERAS = ["chase", "cabin", "close", "hood"] as const;
+export const CAMERAS = ["chase", "high", "cine", "cabin", "close", "hood"] as const;
 export type CameraMode = (typeof CAMERAS)[number];
-export const CAMERA_NAMES: Record<CameraMode, string> = { chase: "خلفية", cabin: "من جوه", close: "قريبة", hood: "على الكبوت" };
+export const CAMERA_NAMES: Record<CameraMode, string> = { chase: "خلفية", high: "من فوق", cine: "سينمائية", cabin: "من جوه", close: "قريبة", hood: "على الكبوت" };
 
 export type DashState = { camera: CameraMode; radio: RadioMode; lights: boolean; map: boolean; rival: boolean };
 
