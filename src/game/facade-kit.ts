@@ -18,7 +18,7 @@ export function cellRect(cell: Cell): [number, number, number, number] {
 type Vec = [number, number, number];
 /** Corners go bottom left, bottom right, top right, top left, as seen from the street. */
 export type Quad = { corners: [Vec, Vec, Vec, Vec]; cell: Cell; tint: number };
-export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea" | "downtown" | "country" | "ring" | "ezba" | "desert";
+export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea" | "downtown" | "country" | "ring" | "ezba" | "desert" | "azhar" | "salah";
 /** A wall of glass panels. `u` and `v` say how many times the panel picture repeats. */
 export type GlassWall = { corners: [Vec, Vec, Vec, Vec]; u: number; v: number; tint: number };
 
@@ -38,6 +38,8 @@ export const SHOP_SETS: Record<Theme, readonly string[]> = {
   country: ["علافة", "قهوة", "بقالة", "فاكهة", "أسمدة", "فرن بلدي", "ورشة جرارات", "ألبان"],
   ezba: ["علافة", "بقالة", "ألبان", "فرن بلدي", "مشتل", "خضار", "حدادة", "قهوة"],
   desert: ["كافيه", "مخبوزات", "مشويات", "قهوة", "سوبر ماركت", "حلويات", "كاوتش", "عسل"],
+  azhar: ["أقمشة", "عطارة", "قهوة", "كتب", "نحاس", "صاغة", "كشري", "أحذية"],
+  salah: ["كافيه", "مشاوي", "بنك", "صيدلية", "معرض سيارات", "سوبر ماركت", "حلويات", "عيادات"],
   ring: ["سيراميك", "كاوتش", "مشاوي", "قطع غيار", "موبيليا", "قهوة", "حديد", "معرض"],
   sea: ["عوّامات", "جمبري", "آيس كريم", "مايوهات", "شماسي", "فريسكا", "كافيه", "صيد"],
 };
@@ -69,6 +71,8 @@ const PLASTER: Record<Theme, number[]> = {
   downtown: [0xefe3c8, 0xe6d5b2, 0xf3ead6, 0xdcc9a4, 0xe9dccb, 0xd8cdb8],
   ezba: [0xc9a67c, 0xd9b98c, 0xb98f62, 0xe6cfa6],
   desert: [0xe8d6b0, 0xf0e6d0, 0xd9c096],
+  azhar: [0xe6d5b2, 0xd8bd92, 0xefe3c8, 0xcdb289],
+  salah: [0xece0c6, 0xdfd0b0, 0xf3ead6, 0xd6c6a8, 0xe4d9c8],
   country: [0xd9b98c, 0xe6cfa6, 0xc9a67c, 0xe9dcc0, 0xbfd0b8],
   ring: [0xd8c4a4, 0xc9b191, 0xe3d3b4, 0xbfa98c, 0xd6b894],
   sea: [0xfafaf5, 0xeef4f6, 0xf6efe0, 0xdcebf1, 0xf3e4cf, 0xffffff],
@@ -214,7 +218,7 @@ export function buildFacades(samples: StreetSample[], roadHalf: number, theme: T
     }
   }
 
-  if (!modern && theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "haram" && theme !== "downtown" && theme !== "nile" && theme !== "sea" && theme !== "country" && theme !== "ring" && theme !== "ezba" && theme !== "desert") hangBunting(kit, samples, roadHalf);
+  if (!modern && theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "haram" && theme !== "downtown" && theme !== "nile" && theme !== "sea" && theme !== "country" && theme !== "ring" && theme !== "ezba" && theme !== "desert" && theme !== "azhar" && theme !== "salah") hangBunting(kit, samples, roadHalf);
   return kit;
 }
 
@@ -233,9 +237,9 @@ function raise(
   const rz = nx;
   const w = lot.w;
   const yaw = Math.atan2(-rz, rx);
-  const floors = theme === "ring" ? 5 + Math.floor(mix(seed + 1) * 4) : theme === "country" || theme === "ezba" || theme === "desert" ? 1 + Math.floor(mix(seed + 1) * 2) : theme === "downtown" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "haram" ? 2 + Math.floor(mix(seed + 1) * 4) : theme === "alex" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 5)) : theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 3 : 5)) : 2 + Math.floor(mix(seed + 1) * 4);
+  const floors = theme === "ring" || theme === "salah" ? 5 + Math.floor(mix(seed + 1) * 4) : theme === "country" || theme === "ezba" || theme === "desert" ? 1 + Math.floor(mix(seed + 1) * 2) : theme === "downtown" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "haram" ? 2 + Math.floor(mix(seed + 1) * 4) : theme === "alex" ? 5 + Math.floor(mix(seed + 1) * (light ? 2 : 5)) : theme === "corniche" ? 4 + Math.floor(mix(seed + 1) * (light ? 2 : 4)) : theme === "alleys" ? 2 + Math.floor(mix(seed + 1) * 3) : theme === "road9" ? 1 + Math.floor(mix(seed + 1) * 3) : theme === "shubra" ? 5 + Math.floor(mix(seed + 1) * (light ? 3 : 5)) : 2 + Math.floor(mix(seed + 1) * 4);
   const height = GROUND + floors * FLOOR + 0.35;
-  const brick = theme === "ring" ? n % 3 !== 1 : theme === "desert" ? false : theme === "country" || theme === "ezba" ? n % 4 !== 1 : theme === "shubra" ? n % 4 !== 2 : theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "downtown" && n % 5 === 3;
+  const brick = theme === "ring" ? n % 3 !== 1 : theme === "desert" || theme === "salah" || theme === "azhar" ? false : theme === "country" || theme === "ezba" ? n % 4 !== 1 : theme === "shubra" ? n % 4 !== 2 : theme !== "corniche" && theme !== "alex" && theme !== "road9" && theme !== "downtown" && n % 5 === 3;
   const wall = pick(PLASTER[theme], seed + 2);
   const shutter = pick(SHUTTERS, seed + 3);
   const shop = n % SHOPS.length;

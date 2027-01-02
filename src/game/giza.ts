@@ -16,7 +16,7 @@ export function gateTrip(from: number, length: number) {
 /** Sandy colors, a little different on every block. */
 const grain = (i: number) => 0.9 + (((i * 7919) % 17) / 17) * 0.16;
 
-function painted(shape: THREE.BufferGeometry, hex: number, shade = 1) {
+export function painted(shape: THREE.BufferGeometry, hex: number, shade = 1) {
   const flat = shape.index ? shape.toNonIndexed() : shape;
   flat.deleteAttribute("uv");
   const color = new THREE.Color(hex).multiplyScalar(shade);
@@ -27,14 +27,14 @@ function painted(shape: THREE.BufferGeometry, hex: number, shade = 1) {
   return flat;
 }
 
-function block(w: number, h: number, d: number, x: number, y: number, z: number, hex: number, shade = 1, tilt = 0) {
+export function block(w: number, h: number, d: number, x: number, y: number, z: number, hex: number, shade = 1, tilt = 0) {
   const shape = new THREE.BoxGeometry(w, h, d);
   if (tilt) shape.rotateX(tilt);
   shape.translate(x, y, z);
   return painted(shape, hex, shade);
 }
 
-function ball(r: number, x: number, y: number, z: number, hex: number, sx = 1, sy = 1, sz = 1) {
+export function ball(r: number, x: number, y: number, z: number, hex: number, sx = 1, sy = 1, sz = 1) {
   const shape = new THREE.SphereGeometry(r, 10, 7);
   shape.scale(sx, sy, sz);
   shape.translate(x, y, z);

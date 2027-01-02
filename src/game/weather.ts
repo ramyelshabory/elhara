@@ -79,9 +79,14 @@ export function createWeather(scene: THREE.Scene) {
       for (let i = 0; i < count; i++) at.set([(Math.random() - 0.5) * WIDE, Math.random() * HIGH, (Math.random() - 0.5) * WIDE], i * 3);
     },
     spec: () => now,
+    /** Under a roof nothing falls. */
+    cover(on: boolean) {
+      rain.visible = !on && now.id === "rainy";
+      dust.visible = !on && now.id === "dust";
+    },
     /** Drops keep their place in the street while the camera passes through them. */
     update(dt: number, x: number, z: number) {
-      if (!count) return;
+      if (!count || (!rain.visible && !dust.visible)) return;
       for (let i = 0; i < count; i++) {
         const k = i * 3;
         let y = at[k + 1]! - now.fallSpeed * dt;

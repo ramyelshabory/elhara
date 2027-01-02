@@ -5,6 +5,7 @@ import { CROSS, nearSignal, placeSignals } from "./signals.ts";
 import { EXITS, MOUTH, ROAD_NAMES, isLinked, layOpenings, nearOpening, type Opening } from "./junction.ts";
 import type { WaterZone } from "./water.ts";
 import { PLANKS, PLANK_HALF, RADARS, TOLLS } from "./wild-roads.ts";
+import { VAULT, WALL, layTubes, type Tube } from "./tunnel.ts";
 
 type Knot = { x: number; z: number };
 export type Track = { id: string; name: string; detail: string; half: number; theme: Theme; knots: Knot[]; traffic?: string[]; stops?: string[]; /** How many vehicles fill a crowded street. */ jam?: number; /** The part of the map that is water. */ water?: WaterZone; /** Where its stations are, as shares of the lap. */ stations?: number[] };
@@ -185,6 +186,30 @@ CAIRO_TRACKS.push({
   knots: loop([0, 560], [0, 440], [5, 320], [0, 200], [-6, 80], [0, -40], [6, -160], [0, -280], [-5, -400], [0, -520], [26, -586], [95, -618], [164, -586], [190, -520], [194, -400], [190, -280], [184, -160], [190, -40], [195, 80], [190, 200], [185, 320], [190, 440], [190, 560], [164, 626], [95, 658], [26, 626]),
 });
 
+/** Two tubes side by side, one each way, and a short open road between them at both ends. */
+CAIRO_TRACKS.push({
+  id: "azhar",
+  theme: "azhar",
+  name: "نفق الأزهر",
+  detail: "٣٥٠ متر | من وسط البلد لصلاح سالم",
+  half: STREET,
+  stops: ["العتبة", "الأوبرا", "الموسكي", "البوابة", "الدراسة", "الحسين", "القلعة", "الأزهر"],
+  traffic: ["car-taxi", "car-city", "suv-white", "car-muscle", "scoot-classic", "car-city"],
+  stations: [0.506],
+  knots: loop([0, 220], [0, 110], [0, 0], [0, -110], [0, -220], [10, -245], [35, -256], [60, -245], [70, -220], [70, -110], [70, 0], [70, 110], [70, 220], [60, 245], [35, 256], [10, 245]),
+});
+
+CAIRO_TRACKS.push({
+  id: "salah",
+  theme: "salah",
+  name: "شارع صلاح سالم",
+  detail: "القلعة وحديقة الأزهر | لحد التجمع",
+  half: BIG_ROAD,
+  stops: ["النفق", "القلعة", "الأزهر", "الدراسة", "العباسية", "الاستاد", "مدينة نصر", "المطار"],
+  traffic: ["car-taxi", "car-city", "suv-white", "micro-line", "car-muscle", "car-city", "suv-black", "car-taxi"],
+  knots: loop([0, 240], [0, 160], [4, 80], [0, 0], [-4, -80], [0, -160], [0, -240], [20, -292], [75, -314], [130, -292], [150, -240], [150, -160], [146, -80], [150, 0], [154, 80], [150, 160], [150, 240], [130, 292], [75, 314], [20, 292]),
+});
+
 export type StreetPlan = {
   /** How far the buildings stand back on the left and on the right, past the usual sidewalk. */
   setback: [number, number];
@@ -219,6 +244,10 @@ export type StreetPlan = {
   /** Reeds standing in the water: height and lean are made from the place. */
   reeds?: Array<{ x: number; y: number; z: number; size: number }>;
   mounds?: Array<{ x: number; z: number; wide: number; high: number; tint: number }>;
+  /** Closed stretches under a vault, where nobody can stop. */
+  tubes?: Tube[];
+  /** Where the Citadel stands. */
+  citadel?: { x: number; z: number; yaw: number };
   mills?: Array<{ x: number; z: number; yaw: number; high: number }>;
 };
 
@@ -323,6 +352,8 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
         plan.boards.push({ lines: [ROAD_NAMES[to]], x: p.x, y: 5.5, z: p.z, yaw: p.yaw - (side * Math.PI) / 2, w: 8.4, h: 1.5, bg: "#123f7a", ink: "#ffffff" });
         if (!taken(s - 13) && theme !== "ring") for (const k of [-1, 1]) tree(s + k * 11, side * (half + 1.8), "palm", 1);
       }
+      // Under the vault there is no room for a frame: the sign hangs on the portal.
+      if (theme === "azhar") continue;
       if (left && right) gantry(s - 34, [[`${ROAD_NAMES[left]} ←`], [`↑ ${ROAD_NAMES[road]}`], [`→ ${ROAD_NAMES[right]}`]]);
       else if (right) gantry(s - 34, [[`↑ ${ROAD_NAMES[road]}`], [`→ ${ROAD_NAMES[right]}`]]);
     }
@@ -430,6 +461,115 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
     sign(length * 0.3, ["العزبة ترحب بكم"]);
     sign(length * 0.615, ["طريق النيل", "قدامك على اليمين"]);
     sign(length * 0.72, ["وصلة الزراعي", "٥٠٠ متر"]);
+  }
+
+  if (theme === "azhar") {
+    plan.tubes = layTubes(length);
+    plan.crowd = { left: false, cap: 0 };
+    plan.busy = [];
+    const ends = plan.tubes.map((tube, i) => ({ from: tube.to, to: i ? length + plan.tubes![0]!.from : plan.tubes![1]!.from }));
+    plan.only = ends.flatMap(({ from, to }) => (to > length ? [{ from: (from + 12) / length, to: 1 }, { from: 0, to: (to - length - 12) / length }] : [{ from: (from + 12) / length, to: (to - 12) / length }]));
+    plan.tubes.forEach((tube, i) => {
+      // The old city goes on above the portals.
+      for (const [s, into, lines] of [[tube.from, 1, ["نفق الأزهر", i ? "وسط البلد" : "صلاح سالم | ٣٥٠ متر"]], [tube.to, -1, null]] as const) {
+        for (let k = -2; k <= 2; k++) {
+          const up = 7 + wobble(k + i * 9 + s) * 6;
+          const tint = [0xe6d5b2, 0xd8bd92, 0xefe3c8, 0xcdb289][(k + 2 + i) % 4]!;
+          box(s, k * 7.4, 9.6 + up / 2, 7, up, 11, tint, 0, into * 8);
+          for (let f = 0; f < Math.floor(up / 2.4); f++) for (const a of [-1.8, 1.8]) box(s, k * 7.4 + a, 11 + f * 2.4, 1.1, 1.3, 0.12, (f + k) % 3 ? 0x4b5a63 : 0xf0d9a0, 0, into * 2.45);
+        }
+        if (lines) board(s - 1.35, 0, VAULT + 1.7, 13, 2.5, [...lines], "#0b6b45", "#ffffff");
+        const h = half + WALL + 1.6;
+        for (const side of [-1, 1]) for (const y of [0.35, 0.95, 1.55]) box(s, side * h, y, 1, 0.3, 0.2, y === 0.95 ? 0x17181b : 0xf0c014, 0, -into * 0.12);
+      }
+      // What the driver is told before he goes in.
+      const sign = (s: number, words: string[], bg: string) => {
+        for (const a of [-0.9, 0.9]) post(s, half + 2.1 + a, 1.6, 0.1, 3.2, 0x8f959b);
+        board(s, half + 2.1, 3, 2.5, 1.3, words, bg, "#ffffff", 0, true);
+      };
+      sign(tube.from - 6, ["ولّع النور", "ممنوع الوقوف"], "#a8281e");
+      plan.avoid.push(lotAt(point(tube.from, 0), 46, 26), lotAt(point(tube.to, 0), 46, 26));
+    });
+    every(16, 7, (s, i) => {
+      if (taken(s) || cross(s) || !plan.only!.some((part) => s > length * part.from && s < length * part.to)) return;
+      tree(s, (i % 2 ? 1 : -1) * (half + 1.9), i % 3 ? "ficus" : "palm", 0.95 + wobble(i) * 0.25);
+    });
+  }
+
+  if (theme === "salah") {
+    otherWay(4.4, 9.6, GRASS);
+    curbs(0xf7f7f4, 0x1c2024);
+    plan.lampTall = true;
+    plan.cartGap = 112;
+    plan.crowd.cap = 80;
+    const far = -half - 14;
+    every(14, 5, (s, i) => {
+      tree(s, -half - 2.2, "palm", 1 + wobble(i) * 0.25);
+      if (!taken(s) && !cross(s) && i % 2) tree(s, half + 1.9, i % 4 === 1 ? "ficus" : "palm", 0.9);
+    });
+    // The old wall of the city on the left, with a tower every now and then.
+    const wall = (from: number, to: number) => {
+      for (let s = from; s < to; s += 5) {
+        box(s, far - 6, 2.9, 1.7, 5.8, 5.1, [0xcfae78, 0xd8bb88, 0xc7a570][Math.round(s / 5) % 3]!);
+        for (const slide of [-1.6, 0, 1.6]) box(s, far - 6, 6.2, 1.7, 0.8, 0.9, 0xd8bb88, 0, slide);
+      }
+      for (let s = from + 4; s < to; s += 38) {
+        post(s, far - 6, 3.9, 5.2, 7.8, 0xcba972);
+        post(s, far - 6, 8, 5.7, 0.6, 0xdcc08e);
+      }
+      plan.avoid.push(...Array.from({ length: Math.ceil((to - from) / 20) }, (_, i) => lotAt(point(from + 10 + i * 20, far - 14), 24, 24)));
+    };
+    wall(length * 0.045, length * 0.128);
+    wall(length * 0.212, length * 0.325);
+    // The Citadel on its rock, close enough to fill the window.
+    const rock = length * 0.17;
+    const spot = point(rock, far - 46);
+    plan.citadel = { x: spot.x, z: spot.z, yaw: spot.yaw };
+    for (let k = -3; k <= 3; k++) plan.avoid.push(lotAt(point(rock + k * 18, far - 34), 64, 20));
+    plan.mounds = [];
+    for (const [k, off, wide, high] of [[-52, 52, 46, 9], [54, 54, 50, 10], [-14, 92, 90, 20], [40, 96, 80, 17]] as const) {
+      const p = point(rock + k, far - off);
+      plan.mounds.push({ x: p.x, z: p.z, wide, high, tint: 0xc9a873 });
+    }
+    // The park on its green hill, inside the loop.
+    const park = length * 0.255;
+    for (const [k, off, wide, high] of [[0, 40, 38, 7.5], [-30, 36, 26, 4.5], [32, 38, 28, 5]] as const) {
+      const p = point(park + k, half + off);
+      plan.mounds.push({ x: p.x, z: p.z, wide, high, tint: 0x6aa04c });
+    }
+    for (let k = -3; k <= 3; k++) {
+      plan.avoid.push(lotAt(point(park + k * 14, half + 24), 42, 16));
+      if (!taken(park + k * 14)) {
+        tree(park + k * 14, half + 7 + wobble(k + 20) * 4, k % 2 ? "palm" : "ficus", 1.1);
+        tree(park + k * 14 + 6, half + 13 + wobble(k + 40) * 4, k % 2 ? "ficus" : "palm", 1.15);
+      }
+    }
+    for (const k of [-3.4, 3.4]) box(park - 42, half + 4.4, 2.2, 1, 4.4, 1, 0xd8bb88, 0, k);
+    box(park - 42, half + 4.4, 4.7, 1.3, 0.7, 8.4, 0xe6d2a4);
+    nameplate(park - 50, ["حديقة الأزهر"]);
+    // Tombs with ribbed domes behind the wall.
+    for (const [share, off] of [[0.25, 16], [0.275, 22], [0.305, 15]] as const) {
+      const s = length * share;
+      box(s, far - off, 3, 7, 6, 7, 0xdcc08e);
+      post(s, far - off, 7, 6, 2, 0xd2b47f);
+      post(s, far - off, 8.9, 5.2, 1.9, 0xc9a873);
+      post(s, far - off, 10.3, 3.7, 1, 0xc9a873);
+      post(s, far - off, 11.1, 1.9, 0.7, 0xc9a873);
+      post(s, far - off, 12, 0.2, 1.4, 0xd8a83c);
+    }
+    gantry(length * 0.105, [["كورنيش النيل"], ["القلعة"], ["الأزهر", "الحسين"]]);
+    gantry(length * 0.47, [["المطار"], ["العباسية"], ["مدينة نصر"]]);
+    gantry(length * 0.8, [["الدراسة"], ["نفق الأزهر"], ["وسط البلد"]]);
+    nameplate(18, ["شارع", "صلاح سالم"]);
+    nameplate(length * 0.52, ["شارع", "صلاح سالم"]);
+    for (const share of [0.4, 0.7, 0.9]) {
+      const a = length * share;
+      if (cross(a) || taken(a)) continue;
+      const p = point(a, half + 2.2);
+      post(a, half + 2.2, 4, 0.5, 8, 0x6b7177);
+      box(a, half + 2.2, 9.6, 5.4, 3.2, 0.36, 0x2b2f33, -0.2);
+      plan.billboards.push({ x: p.x + Math.sin(p.yaw - 0.2) * 0.22, y: 9.6, z: p.z + Math.cos(p.yaw - 0.2) * 0.22, yaw: p.yaw - 0.2, w: 5, h: 2.8 });
+    }
   }
 
   if (theme === "desert") {
@@ -716,8 +856,8 @@ export function planStreet(theme: Theme, half: number, length: number, at: (s: n
   if (theme === "downtown") {
     plan.crowd.cap = 180;
     plan.cartGap = 72;
-    plan.signals = placeSignals(length, (s) => at(s).yaw, taken);
-    const open = (s: number) => taken(s) || nearSignal(s, plan.signals, length);
+    plan.signals = placeSignals(length, (s) => at(s).yaw, (s) => taken(s) || nearOpening(s, plan.openings, length, 16));
+    const open = (s: number) => taken(s) || cross(s) || nearSignal(s, plan.signals, length);
     const zone = (s: number) => (s < length * 0.34 ? "louq" : s < length * 0.62 ? "centre" : "ataba");
     plan.signals.forEach((s, i) => {
       // A side street on both hands, with cars waiting in it.

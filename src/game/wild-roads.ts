@@ -1,5 +1,6 @@
 import type { RideAccountKey } from "./profile.ts";
 import type { LinkedRoad } from "./junction.ts";
+import { fitsTunnel } from "./tunnel.ts";
 
 /** Rules of the two roads outside the city: the dirt track by the canal, and the desert road to Alexandria. */
 
@@ -25,7 +26,7 @@ export const WILD_SAVING: Partial<Record<string, number>> = { ezba: 0.8, desert:
 
 /** The track and its bridges are too narrow for these. */
 const TOO_WIDE: readonly RideAccountKey[] = ["bus", "micro", "car"];
-export const fitsRoad = (road: string, ride: RideAccountKey) => road !== "ezba" || !TOO_WIDE.includes(ride);
+export const fitsRoad = (road: string, ride: RideAccountKey) => (road === "azhar" ? fitsTunnel(ride) : road !== "ezba" || !TOO_WIDE.includes(ride));
 export const wayFits = (way: readonly LinkedRoad[], ride: RideAccountKey) => way.every((road) => fitsRoad(road, ride));
 
 /** The gates where the desert road is paid for, and the cameras after them, as shares of the lap. */

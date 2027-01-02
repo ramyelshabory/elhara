@@ -1,5 +1,5 @@
 /** The roads that lead to each other, and where. Going straight past an opening stays on the road. */
-export type LinkedRoad = "hara" | "haram" | "country" | "ring" | "mehwar" | "road9" | "ninety" | "shubra" | "nile" | "ezba" | "desert" | "alex-corniche";
+export type LinkedRoad = "hara" | "haram" | "country" | "ring" | "mehwar" | "road9" | "ninety" | "shubra" | "nile" | "ezba" | "desert" | "alex-corniche" | "downtown" | "azhar" | "salah";
 /** One opening in the curb. `home` is where it likes to be, as a share of the lap. */
 type Joint = { home: number; left?: LinkedRoad; right?: LinkedRoad };
 /** The same opening on a road that was laid: `s` is in meters. */
@@ -20,7 +20,11 @@ export const JOINTS: Record<LinkedRoad, readonly Joint[]> = {
   desert: [{ home: 0.03, right: "mehwar" }, { home: 0.5, right: "alex-corniche" }],
   "alex-corniche": [{ home: 0.1, right: "desert" }],
   road9: [{ home: 0.56, right: "ring" }],
-  ninety: [{ home: 0.46, right: "ring" }],
+  ninety: [{ home: 0.05, right: "salah" }, { home: 0.46, right: "ring" }],
+  // Downtown goes under the old city through the tunnel, and comes up at the Citadel.
+  downtown: [{ home: 0.5, right: "azhar" }],
+  azhar: [{ home: 0.016, right: "downtown" }, { home: 0.378, right: "salah" }],
+  salah: [{ home: 0.03, right: "azhar" }, { home: 0.62, right: "ninety" }],
   shubra: [{ home: 0.47, right: "ring" }],
   ring: EXITS.map((right, i) => ({ home: i / EXITS.length + 0.036, right })),
 };
@@ -29,6 +33,7 @@ export const ROAD_NAMES: Record<LinkedRoad, string> = {
   hara: "الحارة", haram: "شارع الهرم", country: "الطريق الزراعي", ring: "الطريق الدائري",
   mehwar: "الشيخ زايد", road9: "المعادي", ninety: "التجمع الخامس", shubra: "شبرا الخيمة",
   nile: "طريق النيل", ezba: "جسر الترعة", desert: "الطريق الصحراوي", "alex-corniche": "كورنيش إسكندرية",
+  downtown: "وسط البلد", azhar: "نفق الأزهر", salah: "صلاح سالم",
 };
 
 /** Half of the opening in the curb, in meters along the road. */
