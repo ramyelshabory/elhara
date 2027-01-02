@@ -4188,3 +4188,16 @@ body.is-filming :is(.hud, .touch, .phrase, .stop-hint, .ride-face, .tow-key, .li
     transform: translate(-50%, -50%);
   }
 }
+
+/* The colour filter of the settings: a thin wash over the street, under the keys */
+[data-filter="gold"] > .grade {
+  background-color: rgba(255, 160, 50, 0.17);
+}
+
+[data-filter="night"] > .grade {
+  background-color: rgba(40, 90, 220, 0.17);
+}
+
+[data-filter="classic"] > canvas {
+  filter: saturate(0.4) sepia(0.28) contrast(1.04);
+}
