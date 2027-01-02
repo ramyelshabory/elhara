@@ -4,7 +4,7 @@ import { settingsPage } from "./settings-panel.ts";
 
 const rideCard = (id: RideAccountKey, name: string) =>
   `<button type='button' class='choice${id === "tuk" ? " selected" : ""}' data-job='${id}'><img src='${menuPicture(`ride-${id}`)}' alt='' width='84' height='50'><b>${name}</b></button>`;
-const pageKey = (id: "ride" | "who" | "road" | "jobs" | "garage", name: string, from: number) =>
+const pageKey = (id: "set" | "ride" | "who" | "road" | "jobs" | "garage", name: string, from: number) =>
   `<button type='button' data-page='${id}' data-from='${from}' aria-pressed='false'>${ICONS[id]}<span>${name}</span></button>`;
 
 /** The start screen, before the engine fills it and listens to it. */
@@ -16,7 +16,7 @@ export function buildHome() {
     "<div class='home-top'>" +
     `<div class='logo'><h1><em>الكفاحتي</em></h1><p dir='ltr'>EL Kafa7ty</p><img src='${menuPicture("ride-tuk")}' alt=''></div>` +
     "<div class='home-keys'><button type='button' class='sound-key' data-sound></button>" +
-    `<button type='button' class='set-key' data-page='set' aria-pressed='false' aria-label='الإعدادات'>${ICONS.set}</button>` +
+    `<button type='button' class='set-key' data-page='set' data-only='0' aria-pressed='false' aria-label='الضبط'>${ICONS.set}</button>` +
     `<button type='button' class='board-key' data-act='board' data-from='1' aria-label='لوحتي'>${ICONS.board}</button>` +
     "<p class='purse' data-k='purse' data-from='1'></p></div>" +
     "<button type='button' class='me' data-k='me' data-from='1'></button>" +
@@ -28,7 +28,7 @@ export function buildHome() {
     "<button type='button' class='is-hidden' data-mode='taxi'></button><button type='button' class='is-hidden' data-mode='race'></button>" +
     "</div>" +
     "<div class='pages' data-on='shift' data-from='1'>" +
-    pageKey("ride", "المركبة", 1) + pageKey("who", "السواق", 2) + pageKey("road", "الطريق", 2) + pageKey("jobs", "المهام", 1) + pageKey("garage", "الجراج", 1) +
+    pageKey("set", "الضبط", 1) + pageKey("ride", "المركبة", 1) + pageKey("who", "السواق", 2) + pageKey("road", "الطريق", 2) + pageKey("jobs", "المهام", 1) + pageKey("garage", "الجراج", 1) +
     "</div>" +
     "<div class='home-body'>" +
     "<div class='crash-card is-hidden'><p>اللعبة وقفت فجأة المرة اللي فاتت. تحب تبعت تقرير يساعدنا نصلّحها؟</p><button type='button' data-act='notes'>شوف التقرير</button><button type='button' data-act='notes-no'>مش دلوقتي</button></div>" +

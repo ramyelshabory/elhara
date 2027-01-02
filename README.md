@@ -24,6 +24,7 @@ npm run build    # يعمل public/hara-race.html: اللعبة كاملة في 
 - `src/game/rider-lines.ts`: جمل الزباين. `voice-clips.ts`: التسجيلات الموجودة في `public/voices`.
 - `src/game/feel.ts` و `drive-fx.ts`: وزن المركبة والثبات، وعلامات الكاوتش والدخان والفوانيس. `bloom.ts`: توهج اللمبات.
 - `src/game/tunnel.ts` و `tunnel-model.ts`: نفق الأزهر بأنبوبتين ٣٥٠ متر، ضلمته وصداه ومنع الوقوف جواه. `citadel.ts`: القلعة في صلاح سالم.
+- `src/game/settings-panel.ts` و `filter.ts`: صفحة «الضبط»، الجودة والفلتر والكاميرا.
 - `src/game/camera-rig.ts`: كاميرا «من فوق» والكاميرا السينمائية.
 - `src/game/airport.ts` و `airport-model.ts`: مطار القاهرة، بوابة الكارتة وصالة السفر والوصول والطيارات، والرحلات منه لباقي الطرق.
 - `src/game/stopover.ts`: وقفات الزبون في المشوار (أكل وقهوة ومحلات) ومشهد البازار ٨ ثواني، وأجرة كل وقفة.

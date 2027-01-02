@@ -1481,3 +1481,69 @@
 .menu .purse {
   white-space: nowrap;
 }
+
+/* «الضبط»: a name, and its keys beside it */
+.tune-row {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.tune-row p {
+  flex: none;
+  width: 3.4rem;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.menu .home .tune-row .choices {
+  flex: 1;
+  margin: 0;
+}
+
+.menu .home .tune-row .cams {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3rem 0.35rem;
+}
+
+.menu:not([data-stage="0"]) .home .set-key {
+  display: none;
+}
+
+.menu .home .tune-row .cams .choice {
+  min-height: 2.1rem;
+}
+
+.menu .home [data-set] > .download[data-act="bloom"] {
+  grid-column: auto;
+}
+
+.menu .home [data-k="tune-note"] {
+  color: var(--gold);
+}
+
+.menu .home [data-set] > .download[data-act="photo"] {
+  grid-column: 1 / -1;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+@media (orientation: landscape) and (max-height: 400px) {
+  .menu .home .pages:not(.is-hidden) {
+    gap: 0.1rem;
+  }
+
+  .menu .pages button {
+    min-height: 2.1rem;
+    font-size: 0.78rem;
+    line-height: 1.2;
+  }
+
+  .pages svg {
+    width: 1.3rem;
+    height: 1.3rem;
+  }
+}

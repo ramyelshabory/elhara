@@ -76,6 +76,7 @@ import { splitAtZ } from "./two-paints";
 import { trikeTrim } from "./trike-trim";
 import { TOW_SAID, TOW_TIME, afterTow, nearestBay, stranded, towPays, towPrice } from "./tow";
 import { mountPictureGuard } from "./picture-guard";
+import { FILTERS, FILTER_KEY, QUALITY_NOTES, readFilter } from "./filter";
 import { mountSettings } from "./settings-panel";
 import { CHOICE_KEYS, LOOK_KEY, SHIRT_RACK, dressed, readLook } from "./look";
 import { portrait } from "./portraits";
@@ -4906,7 +4907,7 @@ export function mountRace(host: HTMLElement) {
   function returnToMenu() {
     endWork();
     phase = "menu";
-    menu.querySelector("[data-act='camera']")!.textContent = `الكاميرا: ${CAMERA_NAMES[dash.camera]}`;
+    paintCameraKeys();
     endCoach(false);
     if (story) unpackStory(story);
     if (legend) unpackLegend(legend);
@@ -11181,18 +11182,40 @@ export function mountRace(host: HTMLElement) {
     if (!pickedQuality) detail = tuneUnder(detail, 50, warmTop(driven, cool));
     useDetail();
     paintCoolKey();
+    tuneNote(cool ? "صورة أبسط وحرارة أقل في الورديات الطويلة" : "الصورة بأحسن شكل يقدر عليه موبايلك");
   });
   paintCoolKey();
 
-  const cameraKey = menu.querySelector<HTMLButtonElement>("[data-act='camera']")!;
-  const paintCameraKey = () => (cameraKey.textContent = `الكاميرا: ${CAMERA_NAMES[dash.camera]}`);
-  cameraKey.addEventListener("click", () => {
-    dash.camera = CAMERAS[(CAMERAS.indexOf(dash.camera) + 1) % CAMERAS.length]!;
-    writeLocal("hara-camera", dash.camera);
-    dashboard.paint();
-    paintCameraKey();
-  });
-  paintCameraKey();
+  /** One line under the picture keys says what the last one does. */
+  const tuneNote = (words: string) => (menu.querySelector("[data-k='tune-note']")!.textContent = words);
+  const cameraKeys = [...menu.querySelectorAll<HTMLButtonElement>("[data-cam]")];
+  const paintCameraKeys = () => cameraKeys.forEach((key) => key.classList.toggle("selected", key.dataset.cam === dash.camera));
+  for (const key of cameraKeys)
+    key.addEventListener("click", () => {
+      dash.camera = CAMERAS.find((name) => name === key.dataset.cam) ?? "chase";
+      writeLocal("hara-camera", dash.camera);
+      dashboard.paint();
+      paintCameraKeys();
+      tuneNote(`هتبدأ الوردية بكاميرا ${CAMERA_NAMES[dash.camera]}`);
+    });
+  paintCameraKeys();
+
+  const setFilter = (saved: string | null) => {
+    const id = readFilter(saved);
+    host.dataset.filter = id;
+    menu.querySelectorAll<HTMLElement>("[data-filter]").forEach((key) => key.classList.toggle("selected", key.dataset.filter === id));
+    return FILTERS.find((item) => item.id === id)!;
+  };
+  menu.querySelectorAll<HTMLButtonElement>("[data-filter]").forEach((key) =>
+    key.addEventListener("click", () => {
+      const now = setFilter(key.dataset.filter ?? null);
+      writeLocal(FILTER_KEY, now.id);
+      tuneNote(now.note);
+    }),
+  );
+  setFilter(readLocal(FILTER_KEY));
+  tuneNote(QUALITY_NOTES[pickedQuality ?? "auto"]);
+  menu.querySelector("[data-act='photo']")!.addEventListener("click", openPhoto);
   const haggleKey = menu.querySelector<HTMLButtonElement>("[data-act='haggle']")!;
   const paintHaggleKey = () => {
     haggleKey.textContent = haggling ? "الفصال مع الزباين: شغال" : "الفصال مع الزباين: مقفول";
@@ -11222,12 +11245,13 @@ export function mountRace(host: HTMLElement) {
     bloom?.dispose();
     bloom = on ? makeBloom(renderer, scene, camera, quality !== "low") : null;
     if (!on) renderer.info.autoReset = true;
-    bloomKey.textContent = on ? "توهج اللمبات: شغال" : "توهج اللمبات: مقفول · للموبايل القوي";
+    bloomKey.textContent = on ? "توهج اللمبات: شغال" : "توهج اللمبات: مقفول";
     bloomKey.setAttribute("aria-pressed", String(on));
   };
   bloomKey.addEventListener("click", () => {
     setBloom(!bloom);
     writeLocal(BLOOM_KEY, bloom ? "on" : "off");
+    tuneNote(bloom ? "نور العواميد والكشافات بيلمع بالليل، ومحتاج موبايل قوي" : "من غير لمعة، وأخف على الموبايل");
   });
   setBloom(readLocal(BLOOM_KEY) === "on");
   disposables.push({ dispose: () => bloom?.dispose() });
@@ -12204,6 +12228,7 @@ export function mountRace(host: HTMLElement) {
       }
       menu.querySelectorAll("[data-gfx]").forEach((el) => el.classList.remove("selected"));
       button.classList.add("selected");
+      tuneNote(QUALITY_NOTES[pickedQuality ?? "auto"]);
       useDetail();
       if (quality === old) return;
       renderer.shadowMap.enabled = quality !== "low";

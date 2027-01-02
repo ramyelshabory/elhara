@@ -1,8 +1,10 @@
+import { CAMERAS, CAMERA_NAMES } from "./dashboard.ts";
+import { FILTERS } from "./filter.ts";
 import { TEMPOS } from "./tempo.ts";
 
 const PARTS = [
-  ["play", "السرعة"],
   ["pic", "الصورة"],
+  ["play", "اللعب"],
   ["sound", "الصوت"],
   ["phone", "الجهاز"],
 ] as const;
@@ -15,15 +17,22 @@ export const settingsPage = () =>
   "<div data-body='set'>" +
   `<div class='set-parts'>${PARTS.map(([id, name]) => `<button type='button' data-part='${id}' aria-pressed='false'>${name}</button>`).join("")}</div>` +
   "<div data-set='pic'>" +
-  "<p class='label'>جودة الرسم</p>" +
-  "<div class='choices'>" +
+  "<div class='tune-row'><p>الجودة</p><div class='choices'>" +
   choice("data-gfx='auto'", "تلقائي") +
   choice("data-gfx='low'", "خفيفة") +
   choice("data-gfx='medium'", "وسط") +
   choice("data-gfx='high'", "عالية") +
-  "</div>" +
+  "</div></div>" +
+  "<div class='tune-row'><p>الفلتر</p><div class='choices'>" +
+  FILTERS.map((item) => choice(`data-filter='${item.id}'`, item.name)).join("") +
+  "</div></div>" +
+  "<div class='tune-row'><p>الكاميرا</p><div class='choices cams'>" +
+  CAMERAS.map((id) => choice(`data-cam='${id}'`, CAMERA_NAMES[id])).join("") +
+  "</div></div>" +
+  "<p class='hint' data-k='tune-note' role='status'></p>" +
   key("cool") +
   key("bloom") +
+  key("photo", "📷 صوّر مركبتك") +
   "</div>" +
   "<div data-set='sound'>" +
   "<button type='button' class='download' data-sound data-words></button>" +
@@ -43,7 +52,6 @@ export const settingsPage = () =>
   choice("data-time='sunset'", "غروب") +
   choice("data-time='night'", "ليل") +
   "</div>" +
-  key("camera") +
   key("haggle") +
   key("ramadan") +
   key("lesson", "إعادة شرح اللعب") +
@@ -70,5 +78,5 @@ export function mountSettings(menu: HTMLElement) {
     box.querySelectorAll<HTMLElement>("[data-set]").forEach((el) => el.classList.toggle("is-hidden", el.dataset.set !== part));
   };
   box.querySelectorAll<HTMLElement>("[data-part]").forEach((el) => el.addEventListener("click", () => open(el.dataset.part!)));
-  open("play");
+  open("pic");
 }
