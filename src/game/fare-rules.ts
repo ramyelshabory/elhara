@@ -243,6 +243,8 @@ export const LONG_BONUS = 1.3;
 export const earnsLong = (offer: { meters: number }, hits: number) => offer.meters > LONG_TRIP && hits === 0;
 
 const COUNTRY_RATE = 0.5;
+/** Suitcases and a card at the gate: a trip to or from the airport pays a little more. */
+const FLIGHT_RATE = 0.6;
 const TOWNS = ["قليوب", "قها", "طوخ", "بنها"];
 const FAR_TRIPS = [520, 610, 700, 790];
 
@@ -260,8 +262,15 @@ export function sendFar(offer: Offer, turn: number, road = "country"): Offer {
 export function sendAcross(offer: Offer, way: LinkedRoad[], meters: number, rest: number, turn: number): Offer {
   const road = way[way.length - 1]!;
   const dest = road === "haram" ? "الأهرامات" : road === "country" ? TOWNS[turn % TOWNS.length]! : ROAD_NAMES[road];
+  if (road === "airport") return { ...offer, meters: Math.round(meters), clock: longClock(meters) + 14, label: "للمطار", dest: "المطار", ask: "✈ على المطار، عندي طيارة", perk: "none", rate: FLIGHT_RATE, giza: undefined, via: { way, rest } };
   const ask = way.includes("ring") ? `على ${dest} من الدائري` : way.length > 1 || turn < 0 ? `على ${dest}` : `من الميدان على ${dest}`;
   return { ...offer, meters: Math.round(meters), clock: longClock(meters) + 8, label: "بين الطرق", dest, ask, perk: "none", rate: COUNTRY_RATE, giza: undefined, via: { way, rest } };
+}
+
+/** Out of the arrivals hall with the suitcases, to any road of the game. */
+export function sendFromAirport(offer: Offer, way: LinkedRoad[], meters: number, rest: number, turn: number): Offer {
+  const sent = sendAcross(offer, way, meters, rest, turn);
+  return { ...sent, clock: sent.clock + 8, label: "من المطار", ask: `🧳 من المطار على ${sent.dest}`, rate: FLIGHT_RATE };
 }
 
 /** On the ring road: down at one of its exits, or off it into the town behind the exit. */

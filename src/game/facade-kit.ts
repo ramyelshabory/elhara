@@ -18,7 +18,7 @@ export function cellRect(cell: Cell): [number, number, number, number] {
 type Vec = [number, number, number];
 /** Corners go bottom left, bottom right, top right, top left, as seen from the street. */
 export type Quad = { corners: [Vec, Vec, Vec, Vec]; cell: Cell; tint: number };
-export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea" | "downtown" | "country" | "ring" | "ezba" | "desert" | "azhar" | "salah";
+export type Theme = "hara" | "corniche" | "alleys" | "ninety" | "mehwar" | "road9" | "shubra" | "alex" | "haram" | "nile" | "sea" | "downtown" | "country" | "ring" | "ezba" | "desert" | "azhar" | "salah" | "airport";
 /** A wall of glass panels. `u` and `v` say how many times the panel picture repeats. */
 export type GlassWall = { corners: [Vec, Vec, Vec, Vec]; u: number; v: number; tint: number };
 
@@ -40,6 +40,7 @@ export const SHOP_SETS: Record<Theme, readonly string[]> = {
   desert: ["كافيه", "مخبوزات", "مشويات", "قهوة", "سوبر ماركت", "حلويات", "كاوتش", "عسل"],
   azhar: ["أقمشة", "عطارة", "قهوة", "كتب", "نحاس", "صاغة", "كشري", "أحذية"],
   salah: ["كافيه", "مشاوي", "بنك", "صيدلية", "معرض سيارات", "سوبر ماركت", "حلويات", "عيادات"],
+  airport: ["سوق حرة", "كافيه", "صرافة", "هدايا", "كتب", "عطور", "مطعم", "تأجير سيارات"],
   ring: ["سيراميك", "كاوتش", "مشاوي", "قطع غيار", "موبيليا", "قهوة", "حديد", "معرض"],
   sea: ["عوّامات", "جمبري", "آيس كريم", "مايوهات", "شماسي", "فريسكا", "كافيه", "صيد"],
 };
@@ -73,6 +74,7 @@ const PLASTER: Record<Theme, number[]> = {
   desert: [0xe8d6b0, 0xf0e6d0, 0xd9c096],
   azhar: [0xe6d5b2, 0xd8bd92, 0xefe3c8, 0xcdb289],
   salah: [0xece0c6, 0xdfd0b0, 0xf3ead6, 0xd6c6a8, 0xe4d9c8],
+  airport: [0xf2f3f1, 0xe4e6e4, 0xdfe3e6],
   country: [0xd9b98c, 0xe6cfa6, 0xc9a67c, 0xe9dcc0, 0xbfd0b8],
   ring: [0xd8c4a4, 0xc9b191, 0xe3d3b4, 0xbfa98c, 0xd6b894],
   sea: [0xfafaf5, 0xeef4f6, 0xf6efe0, 0xdcebf1, 0xf3e4cf, 0xffffff],

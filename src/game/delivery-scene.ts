@@ -44,6 +44,39 @@ const GOODS: Record<string, () => THREE.BufferGeometry[]> = {
   فطير: () => [box(0.42, 0.09, 0.42, 0, 0.05, 0, 0xf4efe2), box(0.43, 0.03, 0.12, 0, 0.09, 0, 0xd8a03c)],
   عصير: () => [box(0.38, 0.06, 0.22, 0, 0.03, 0, 0xb98548), ...[-0.11, 0.11].flatMap((x, i) => [rod(0.075, 0.24, x, 0.17, 0, [0xf0a020, 0xd8347f][i]!, false), rod(0.08, 0.03, x, 0.3, 0, 0xf4f6f8, false), rod(0.012, 0.14, x + 0.02, 0.37, 0, 0x2f8f5b, false)])],
 };
+/** What riders stop for on the way. */
+Object.assign(GOODS, {
+  قهوة: () => [rod(0.085, 0.2, 0, 0.1, 0, 0xf4ead8, false), rod(0.09, 0.07, 0, 0.1, 0, 0x8c5a3c, false), rod(0.095, 0.03, 0, 0.215, 0, 0x3a2417, false)],
+  دوا: () => [box(0.28, 0.34, 0.16, 0, 0.17, 0, 0xf4f7f5), box(0.05, 0.17, 0.165, 0, 0.19, 0, 0x2f9f5b), box(0.16, 0.055, 0.165, 0, 0.19, 0, 0x2f9f5b)],
+  حلويات: () => [box(0.42, 0.14, 0.32, 0, 0.07, 0, 0xf7dbe6), box(0.05, 0.146, 0.325, 0, 0.073, 0, 0xd8347f), box(0.425, 0.146, 0.05, 0, 0.073, 0, 0xd8347f), ball(0.06, 0, 0.17, 0, 0xd8347f)],
+  // A gift bag with a little golden pyramid looking out of it.
+  هدايا: () => [box(0.34, 0.34, 0.2, 0, 0.17, 0, 0x7a1f5c), box(0.345, 0.06, 0.205, 0, 0.2, 0, 0xf2c14e), tinted(new THREE.ConeGeometry(0.13, 0.2, 4).rotateY(Math.PI / 4).translate(0, 0.43, 0), 0xe8b33a)],
+});
+/** Brass lamps, rugs, papyrus and small pyramids: the front of a bazaar, twice as wide as a shop. */
+function bazaarShape() {
+  const parts = [
+    box(6.4, 3.1, 0.12, 0, 1.55, -0.5, 0xcfa56a),
+    ...[-3.1, 3.1].flatMap((x) => [rod(0.17, 3, x, 1.5, 0.42, 0xe3cfa0, false), box(0.55, 0.22, 0.55, x, 3.05, 0.42, 0xd8a83c), box(0.5, 0.2, 0.5, x, 0.1, 0.42, 0xb98a4a)]),
+    ...Array.from({ length: 14 }, (_, i) => box(0.455, 0.05, 1.3, -2.96 + i * 0.455, 2.72, 0.12, [0x8a1f2b, 0xf2c14e, 0x1f5f6b][i % 3]!, 1, 0.22)),
+    box(3.6, 0.1, 0.8, 0, COUNTER - 0.05, 0, 0x6b3f24), box(3.5, COUNTER - 0.1, 0.66, 0, (COUNTER - 0.1) / 2, -0.02, 0x8a1f2b),
+    ...[-1.2, 0, 1.2].map((x) => box(0.5, 0.34, 0.68, x, 0.36, 0, 0xf2c14e)),
+    box(5.8, 0.06, 0.3, 0, 1.5, -0.3, 0x6b3f24), box(5.8, 0.06, 0.3, 0, 2.02, -0.3, 0x6b3f24),
+  ];
+  const pyramid = (x: number, y: number, z: number, r: number) => tinted(new THREE.ConeGeometry(r, r * 1.35, 4).rotateY(Math.PI / 4).translate(x, y + r * 0.675, z), 0xe8c27a);
+  for (let i = 0; i < 9; i++) {
+    const x = -2.6 + i * 0.65;
+    parts.push(i % 3 === 0 ? pyramid(x, 1.53, -0.27, 0.16) : rod(i % 3 === 1 ? 0.07 : 0.1, 0.26, x, 1.66, -0.27, [0xc8862a, 0x2a7f8f][i % 2]!, false), i % 2 ? ball(0.12, x, 2.16, -0.27, 0xd8a83c) : rod(0.06, 0.32, x, 2.2, -0.27, 0x1f5f6b, false));
+  }
+  // Lamps hang under the cloth, rugs stand at both ends, and papyrus is on the wall.
+  for (const [i, x] of [-2.2, -1.1, 0, 1.1, 2.2].entries()) parts.push(rod(0.01, 0.34, x, 2.42, 0.25, 0x6b5a3a, false), ball(0.13, x, 2.18, 0.25, [0xe0a52c, 0xc8402f, 0x2a9d8f][i % 3]!), rod(0.05, 0.05, x, 2.33, 0.25, 0xd8a83c, false));
+  for (const [x, hex] of [[-2.45, 0xb7322f], [-2.1, 0x1f5f8a], [2.1, 0xd88a2a], [2.45, 0x6b2f5c]] as const) parts.push(rod(0.15, 1.45, x, 0.73, 0.5, hex, false), rod(0.155, 0.08, x, 1.1, 0.5, 0xf3e3c4, false), rod(0.155, 0.08, x, 0.4, 0.5, 0xf3e3c4, false));
+  for (const x of [-2.55, 2.55]) parts.push(box(0.62, 0.8, 0.03, x, 0.98, -0.42, 0xead9a6), box(0.3, 0.42, 0.04, x, 0.98, -0.41, 0x2a6aa3));
+  for (const x of [-1.3, -0.85, 0.85, 1.3]) parts.push(pyramid(x, COUNTER, 0.02, Math.abs(x) > 1 ? 0.2 : 0.13));
+  // A small camel, which everybody buys in the end.
+  const camel = 0xc99a5b;
+  parts.push(box(0.34, 0.16, 0.16, 0, COUNTER + 0.25, -0.12, camel), ball(0.1, 0, COUNTER + 0.35, -0.12, camel), box(0.07, 0.28, 0.07, 0.2, COUNTER + 0.38, -0.12, camel), box(0.17, 0.08, 0.08, 0.25, COUNTER + 0.53, -0.12, camel), ...[-0.13, 0.13].flatMap((x) => [-0.17, -0.07].map((z) => box(0.04, 0.2, 0.04, x, COUNTER + 0.1, z, camel))));
+  return parts;
+}
 /** Everything else to eat travels in a paper bag with a coloured band. */
 const bag = (hex: number) => [box(0.3, 0.36, 0.2, 0, 0.18, 0, 0xd9b27c), box(0.305, 0.12, 0.205, 0, 0.19, 0, hex), box(0.3, 0.05, 0.04, 0, 0.385, 0, 0xc79f66), box(0.14, 0.02, 0.02, 0, 0.42, 0, 0x8a6a3c)];
 
@@ -69,6 +102,7 @@ const COUNTER = 0.78;
 /** A shop full of its goods, a restaurant counter with orders ready, or the door of a home. */
 function frontShape(kind: FrontKind, name: string, color: number) {
   return shape(`front/${kind}/${kind === "door" ? color % 3 : name}`, () => {
+    if (kind === "bazaar") return bazaarShape();
     if (kind === "door") {
       const wood = [0x6b3f24, 0x2f5d43, 0x2f4f6b][color % 3]!;
       return [
@@ -168,10 +202,10 @@ export class Front {
     this.woman = woman;
     this.color = color;
     this.body.geometry = frontShape(kind, good, color);
-    this.sign.material = signMaterial(title, kind === "door" ? "#3a2a1c" : kind === "kitchen" ? "#8a1f14" : "#123f5a");
+    this.sign.material = signMaterial(title, kind === "door" ? "#3a2a1c" : kind === "kitchen" ? "#8a1f14" : kind === "bazaar" ? "#4a1236" : "#123f5a");
     if (kind === "door") this.sign.scale.set(0.5, 0.62, 1);
-    else this.sign.scale.set(1, 1, 1);
-    this.sign.position.set(0, kind === "door" ? 2.72 : 2.95, kind === "door" ? -0.32 : 0.3);
+    else this.sign.scale.setScalar(kind === "bazaar" ? 1.7 : 1);
+    this.sign.position.set(0, kind === "door" ? 2.72 : kind === "bazaar" ? 3.5 : 2.95, kind === "door" ? -0.32 : 0.3);
     this.pieces.forEach((piece, i) => {
       piece.geometry = goodShape(good, color);
       piece.visible = stocked && kind !== "door" && (kind === "shop" || i === 0);
@@ -189,7 +223,7 @@ export class Front {
 
   /** Where its person waits. */
   staff() {
-    return this.kind === "door" ? this.point(0, 0.35) : this.point(this.kind === "shop" ? 1.75 : 0.9, 0.62);
+    return this.kind === "door" ? this.point(0, 0.35) : this.point(this.kind === "shop" ? 1.75 : this.kind === "bazaar" ? -1.7 : 0.9, this.kind === "bazaar" ? 1.1 : 0.62);
   }
 }
 
@@ -282,7 +316,7 @@ export class Porter {
         left -= gap / WALK_SPEED;
       } else {
         const need = (step.wait ?? 0) - this.waited;
-        this.actor.play("idle", 0.15);
+        this.actor.play(step.wave ? "wave" : "idle", 0.15);
         if (left < need) {
           this.waited += left;
           break;
